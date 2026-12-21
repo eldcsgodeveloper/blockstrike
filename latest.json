@@ -1,11 +1,11 @@
 {
- "version": "1.6.0",
+ "version": "1.7.0",
  "launcher": 2,
- "notes": "Big art revamp toward Call of Duty 4: photo-scanned materials, a rebuilt Dunes town with real buildings, palms, cables and cars, two new maps (Souk and Sandstorm), a new sky, colour grade and HUD, wallbangs through wood and sheet metal, a fixed Alpine route to B for CTs, and new surfaces on the guns.",
+ "notes": "Realism update: motion-captured soldiers with real animations and deaths, real first-person arms and gloved hands on every gun, knife and grenade, a coin toss that picks your side (squads in online lobbies), a new cinematic menu, the Forge and Phantom cases with full-resolution finishes (Damascus, case hardened, kintsugi, oil slick, glowing circuits), two new knives (the spring-open Stiletto and the Bowie with a toss-and-catch inspect), and retuned gun materials.",
  "files": {
   "game": {
-   "path": "releases/1.6.0/index.html",
-   "sha256": "4f7d5804f0e424c5e703786462c8565d0aaeb67f0b9bbb17460db4c7e7c04cc5"
+   "path": "releases/1.7.0/index.html",
+   "sha256": "a6f1fbb75283dd67cdd14947448e6d4db1498bcd130a0f6b3dcae50a7b878cf6"
   }
  },
  "zip": ""
