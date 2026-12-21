@@ -1,15 +1,11 @@
 {
- "version": "1.5.0",
+ "version": "1.6.0",
  "launcher": 2,
- "notes": "Flashbangs (buy with 6, press 4 to switch grenades), a reworked karambit, a metallic headshot clank, Video settings with a frame-rate limit up to Unlimited and a game window with no frame cap, an FPS and ping readout, smoother Kill House for friends, and skins that no longer go missing at round start.",
+ "notes": "Big art revamp toward Call of Duty 4: photo-scanned materials, a rebuilt Dunes town with real buildings, palms, cables and cars, two new maps (Souk and Sandstorm), a new sky, colour grade and HUD, wallbangs through wood and sheet metal, a fixed Alpine route to B for CTs, and new surfaces on the guns.",
  "files": {
   "game": {
-   "path": "releases/1.5.0/index.html",
-   "sha256": "391eb1cf87d341aa77822065d103f9c0a5e4476cab138fd54130c0ed1bf98119"
-  },
-  "core": {
-   "path": "releases/1.5.0/core.js",
-   "sha256": "8309ab52218c93612c6830d8865b07eeb6756ce97f3ea6f692f43c5f3d81e716"
+   "path": "releases/1.6.0/index.html",
+   "sha256": "4f7d5804f0e424c5e703786462c8565d0aaeb67f0b9bbb17460db4c7e7c04cc5"
   }
  },
  "zip": ""
