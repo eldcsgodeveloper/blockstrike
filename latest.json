@@ -1,0 +1,16 @@
+{
+ "version": "1.4.0",
+ "launcher": 2,
+ "notes": "Automatic updates, a tidier menu with a map dropdown, and settings split into Controls, Video, Crosshair and About.",
+ "files": {
+  "game": {
+   "path": "releases/1.4.0/index.html",
+   "sha256": "0bbdfe77a0cbe3e5e7b1843514942963fce7fafd5070747ef90a5eca5309aced"
+  },
+  "core": {
+   "path": "releases/1.4.0/core.js",
+   "sha256": "c304b282634a89bc5d37f1d5014f85766252ea6bef9de347e30ab39733d9f700"
+  }
+ },
+ "zip": ""
+}
