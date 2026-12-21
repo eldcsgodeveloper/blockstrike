@@ -1,11 +1,11 @@
 {
- "version": "1.7.0",
+ "version": "1.8.0",
  "launcher": 2,
- "notes": "Realism update: motion-captured soldiers with real animations and deaths, real first-person arms and gloved hands on every gun, knife and grenade, a coin toss that picks your side (squads in online lobbies), a new cinematic menu, the Forge and Phantom cases with full-resolution finishes (Damascus, case hardened, kintsugi, oil slick, glowing circuits), two new knives (the spring-open Stiletto and the Bowie with a toss-and-catch inspect), and retuned gun materials.",
+ "notes": "A first-person AK-47 in the classic style (glossy black receiver, orange wood, ribbed magazine, gloved hand on the handguard), smarter bots that jiggle-peek, trade kills, push early, lurk and learn which site you favour, Kill House enemies spread through every room, grenades that always throw on a quick click, and longer smoke throws.",
  "files": {
   "game": {
-   "path": "releases/1.7.0/index.html",
-   "sha256": "a6f1fbb75283dd67cdd14947448e6d4db1498bcd130a0f6b3dcae50a7b878cf6"
+   "path": "releases/1.8.0/index.html",
+   "sha256": "148616a85fd42061453fcbe589e46a3e112e7f07c38b43ac311d673d22c94a8b"
   }
  },
  "zip": ""
