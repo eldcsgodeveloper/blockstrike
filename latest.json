@@ -1,11 +1,15 @@
 {
- "version": "1.9.1",
+ "version": "1.10.0",
  "launcher": 2,
- "notes": "Fixed the first-person arms twitching and reaching for the gun over and over. Forearms sit more naturally, and both hands stay on the Desert Eagle.",
+ "notes": "Two new cases: Kinetic (animated finishes) and Genesis (999 generated patterns per finish). Final kill cam, full match history, Kill House leaderboard. Karambit, Bowie, Stiletto and rifle grips redone. Kill feed back at the top right. Sharper distance rendering. Restart the game once to finish this update.",
  "files": {
   "game": {
-   "path": "releases/1.9.1/index.html",
-   "sha256": "1d1d3e97458e77652d39386e2be34db413fb4202341fd54d8834ab0f1d1d3b09"
+   "path": "releases/1.10.0/index.html",
+   "sha256": "d6adb67c0ff1a7990314cd685def2d5280c85a4bf8b2a9da6486cf4bfd10bf96"
+  },
+  "core": {
+   "path": "releases/1.10.0/core.js",
+   "sha256": "c04c5a643b2207d0246df7f935234e31e4e88d489be51204d77e3e541a58a816"
   }
  },
  "zip": ""
