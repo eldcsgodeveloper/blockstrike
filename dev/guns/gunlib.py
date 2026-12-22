@@ -170,7 +170,7 @@ def render(path, views, W=1700, H=560, spp=20, focus=None):
     """workshop photo of the parts as they are now"""
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = spp; sc.cycles.use_denoising = True; sc.render.resolution_x = W; sc.render.resolution_y = H; sc.view_settings.view_transform = 'Standard'
     for i, (o, mat, fl, a) in enumerate(PARTS):
-        m = bpy.data.materials.get(mat) or bpy.data.materials.new(mat); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (*COL.get(mat, (.2, .2, .2)), 1); b.inputs['Metallic'].default_value = 1 if mat in ('stainless', 'bright') else .55 if mat in ('steel', 'blued', 'worn', 'dsteel') else 0; b.inputs['Roughness'].default_value = .3 if mat in ('stainless', 'blued') else .5
+        m = bpy.data.materials.get(mat) or bpy.data.materials.new(mat); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (*COL.get(mat, (.2, .2, .2)), 1); b.inputs['Metallic'].default_value = 1 if mat in ('stainless', 'bright', 'satin', 'edge', 'brass') else .55 if mat in ('steel', 'blued', 'worn', 'dsteel') else 0; b.inputs['Roughness'].default_value = .3 if mat in ('stainless', 'blued', 'satin', 'edge', 'horn') else .5
         o.data.materials.clear(); o.data.materials.append(m); act(o); 
         if not o.get('sm'): bpy.ops.object.shade_auto_smooth(angle=math.radians(a)); o['sm'] = 1
     w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (.55, .58, .62, 1); w.node_tree.nodes['Background'].inputs[1].default_value = .9
