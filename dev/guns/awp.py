@@ -23,7 +23,7 @@ def build():
     for k in range(24): cut(rl, box(318+k*10, 323.2+k*10, 32, 60, 40))
     both(lambda s: cut(rl, plate([[300, 29], [570, 29], [570, 32], [300, 32]], 3, s*11.4))); bevel(rl, .5, 1, 40); tag(rl, 'anod')
     # magazine, guard, trigger
-    mg = plate([[419, -20], [489, -20], [489, -94], ['q', 488, -99, 484, -99], [424, -99], ['q', 419, -99, 419, -94]], 29); bevel(mg, 3, 3); both(lambda s: [cut(mg, bevel(slot(430+0, 478, -66-k*9, 3, 2, s*14.8), .5, 1)) for k in range(3)]); tag(mg, 'steel', 'mag'); tag(bevel(box(416, 492, -104, -97, 31), 2, 3), 'poly', 'mag')
+    mg = plate([[419, -20], [489, -20], [489, -94], ['q', 488, -99, 484, -99], [424, -99], ['q', 419, -99, 419, -94]], 29); bevel(mg, 3, 3); both(lambda s: [cut(mg, bevel(slot(430+0, 478, -66-k*9, 3, 2, s*14.8), .5, 1)) for k in range(3)]); tag(mg, 'steel', 'mag'); tag(rod(424, 466, 5.9, -15, 0, 18), 'brass', 'mag'); tag(rod(466, 487, 4, -15, 0, 18, ch=2), 'copper', 'mag'); tag(bevel(box(416, 492, -104, -97, 31), 2, 3), 'poly', 'mag')
     tg = plate([[342, -46], [408, -50], [408, -56], ['q', 384, -80, 350, -69], ['q', 343, -64, 342, -46]], 11, n=10); cut(tg, plate([[348, -40], [402, -40], [402, -55], ['q', 380, -75, 352, -65], ['q', 348, -62, 348, -40]], 30, n=10)); bevel(tg, 1.2); tag(tg, 'steel'); tag(bevel(box(407, 415, -74, -48, 12), 1.6), 'steel')
     tr = plate([[368, -44], [377, -44], ['q', 376, -58, 369, -67], ['q', 366, -69, 362, -67], ['q', 370, -56, 368, -44]], 7); bevel(tr, 1.5, 3); tag(tr, 'steel')
     # heavy barrel with its three-port brake

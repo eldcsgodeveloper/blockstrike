@@ -33,9 +33,9 @@ def build():
     port = plate([P(905, 790), Q(912, 722, 940, 720), P(1100, 720), P(1100, 790)], 20, 14.5); cut(dc, port); cut(dc, box(u0+20, u1+5, bot-3, 25, 17)); bevel(dc, .5, 2, 40); tag(dc, 'steel', 'skin', 34)
     u, v = P(585, 744); tag(rod(u-6, u+4, 4, v, 0, 20), 'worn')                                              # recoil spring catch poking through the back
     # bolt carrier: bright, in the open port, with the hooked charging handle
-    bc = box(P(880, 0)[0], P(1090, 0)[0], 1, 19.6, 21, 1); bevel(bc, 4, 4); cut(bc, box(P(900, 0)[0], P(1000, 0)[0], -2, 6, 8, 12)); tag(bc, 'bright'); tag(rod(P(1050, 0)[0], P(1150, 0)[0], 7.6, 20), 'worn')
+    bc = box(P(880, 0)[0], P(1090, 0)[0], 1, 19.6, 21, 1); bevel(bc, 4, 4); cut(bc, box(P(900, 0)[0], P(1000, 0)[0], -2, 6, 8, 12)); tag(bc, 'bright', 'slide'); tag(rod(P(1050, 0)[0], P(1150, 0)[0], 7.6, 20), 'worn')
     u, v = P(1046, 741); ch = sweep([(u, v, 0, 5.2, 4.6, 2.4), (u+.1, v, 0, 5.2, 4.6, 2.4)], 16, 1); bpy.data.objects.remove(ch)
-    h = ring([[8, 5.6], [13, 4.8], [22, 4.2], [30, 4.6], [34, 5.8], [37.4, 5.6], [38.6, 3.6]], v, 0, 28, 'x', u); move(h, rot=(0, -9, 0), at=(u, v, 10)); tag(h, 'bright', '', 60)
+    h = ring([[8, 5.6], [13, 4.8], [22, 4.2], [30, 4.6], [34, 5.8], [37.4, 5.6], [38.6, 3.6]], v, 0, 28, 'x', u); move(h, rot=(0, -9, 0), at=(u, v, 10)); tag(h, 'bright', 'slide', 60)
     # selector: round pivot boss, long tapering plate with its bent finger tab (right side)
     pu, pv = P(703, 797); sl = plate([P(690, 776), P(716, 777), P(812, 782), P(928, 822), P(932, 836), P(884, 838), P(728, 822), Q(708, 822, 694, 814), Q(680, 796, 690, 776)], 2.6, 17.2, n=8); bevel(sl, .8, 2); tag(sl, 'steel', '', 40)
     rb = plate([P(742, 790), P(806, 793), P(886, 822), P(872, 827), P(746, 812)], 1.6, 18.8); bevel(rb, .7, 2); tag(rb, 'steel', '', 40)
@@ -62,6 +62,7 @@ def build():
     r = strip(A, B, .84, .97, 26, 0, .97); bevel(r, 1.4, 3, 25); tag(r, 'steel', 'skin mag', 60)
     r = strip(A, B, -.045, .05, 12, .16, .96); bevel(r, 1.8, 3); tag(r, 'steel', 'mag', 60)
     fp = plate([(523.5, -207.5), (563, -159.5), (567, -162.5), (527, -212.5)], 27.6); bevel(fp, 1.3, 2); tag(fp, 'steel', 'mag'); tag(bevel(strip(A, B, 0, 1, 25.4, .02, .16), 1, 2), 'steel', 'skin mag', 45)
+    tag(rod(428, 462, 5.4, -30, 0, 18), 'brass', 'mag'); tag(rod(462, 482, 3.6, -30, 0, 18, ch=2), 'copper', 'mag')   # the top round, seen when the magazine is out
     # ---- handguards with the vent gap between them, and the retainer ----
     lh = plate([P(1153, 746), P(1478, 742), P(1478, 806), P(1440, 822), P(1262, 824), Q(1232, 826, 1212, 840), Q(1176, 856, 1160, 834), P(1153, 826)], 40, n=12); bevel(lh, 12, 6, 30); sculpt(lh, 1.4, 5)
     cut(lh, rod(500, 720, 9.4, 0), *[bevel(slot(P(a, 0)[0], P(b, 0)[0], P(0, 742)[1], 6.4, 90), 1.2, 2) for a, b in ((1268, 1332), (1362, 1436))]); mod(lh, 'DECIMATE', ratio=min(1, 3200/(len(lh.data.polygons)*2))); tag(lh, 'akwood', 'skin', 55)

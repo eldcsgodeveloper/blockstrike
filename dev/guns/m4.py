@@ -19,7 +19,7 @@ def build():
     up = box(251, 470, 1.4, 14, 23); bevel(up, 1.5, 2); add(up, rod(250, 469, 12.4, 10.6, 0, 44, ch=1.2), box(262, 466, 14, 22.6, 17))
     cut(up, box(352, 424, 3.5, 16.5, 12, 11)); bevel(up, .5, 2, 45); tag(up, 'anod', 'skin', 45)
     df = plate([[334, 3], [350, 3], [350, 18], ['q', 338, 16, 334, 3]], 7, 13.5); bevel(df, 2.4, 3); tag(df, 'anod', 'skin')
-    tag(rod(350, 426, 7.4, 9.5, 3.4), 'stainless'); tag(bevel(box(404, 422, 5, 14, 3, 10.2), 1), 'worn')     # bolt carrier
+    tag(rod(350, 426, 7.4, 9.5, 3.4), 'stainless', 'slide'); tag(bevel(box(404, 422, 5, 14, 3, 10.2), 1), 'worn', 'slide')     # bolt carrier
     cv = box(353, 423, -10.5, 2.6, 1.6, 14); bevel(cv, .5); tag(cv, 'steel'); tag(rod(350, 427, 1.7, 2.6, 14), 'steel'); tag(bevel(box(366, 410, -7, -1, 1, 15), .4), 'steel')   # dust cover hanging open
     fa = rod(276, 304, 6.6, 8, 15.5, 28); tag(fa, 'anod'); tag(knurl(268, 276, 7.6, 14, 8, 15.5, 'u', 0, .6), 'steel')
     tag(bevel(plate([[290, 1.5], [312, 1.5], [308, 15], [292, 15]], 9, 12), 2.5, 3), 'anod', 'skin')
@@ -42,10 +42,10 @@ def build():
     tg = plate([[302, -35], [350, -37], [350, -45], ['q', 332, -58, 304, -50]], 9); cut(tg, plate([[307, -33], [346, -33], [346, -43], ['q', 330, -54, 307, -47]], 20)); bevel(tg, .9); tag(tg, 'anod')
     tr = plate([[316, -35], [324, -35], ['q', 323, -46, 317, -53], ['q', 314, -55, 311, -53], ['q', 318, -45, 316, -35]], 6.5); bevel(tr, 1.4, 3); tag(tr, 'steel')
     # aluminium magazine with pressed ribs
-    mg = plate([[354, -50], [416, -50], ['q', 423, -140, 437, -204], [383, -212], ['q', 369, -130, 354, -50]], 20.8, n=14); bevel(mg, 2.6, 3); tag(mg, 'anod', 'skin mag', 40)
+    mg = plate([[354, -26], [416, -26], [416, -50], ['q', 423, -140, 437, -204], [383, -212], ['q', 369, -130, 354, -50]], 20.8, n=14); bevel(mg, 2.6, 3); tag(mg, 'anod', 'skin mag', 40)
     for f in (.22, .5, .78):
         a = lambda y: 354+(y*y*29)*.9+y*2; L = [(a(t)+f*(62-t*7)-2.6, -72-t*122-(1-f)*t*4) for t in np.linspace(0, 1, 12)]; r = plate(L+[(p+5.2, q) for p, q in L[::-1]], 22.4); bevel(r, 1.1, 2, 25); tag(r, 'anod', 'skin mag', 50)
-    fp = plate([[380, -210], [440, -202], [441.5, -207], [381, -216]], 25); bevel(fp, 1.4); tag(fp, 'steel', 'mag')
+    fp = plate([[380, -210], [440, -202], [441.5, -207], [381, -216]], 25); bevel(fp, 1.4); tag(fp, 'steel', 'mag'); tag(rod(358, 396, 4.7, -22, 0, 18), 'brass', 'mag'); tag(rod(396, 414, 2.9, -22, 0, 18, ch=2), 'copper', 'mag')
     # handguard with heat-shield vents and ribs, delta ring, front sight, barrel, suppressor
     dr = ring([[466, 17], [468, 27], [477, 27], [484, 31], [487, 31], [488, 27]], 4, 0, 48); tag(dr, 'anod', '', 30)
     P = [[487, 27]]
