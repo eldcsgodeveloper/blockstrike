@@ -44,6 +44,9 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - `hitboxes()` follows the soldiers' head and hip bones.
 - First-person arms: `attachVMArms` / `gripHand` / `HOLD` for guns, `attachKnifeArms` / `fitFist` / `karFit` for knives. `untwist` moves hand roll into the forearm. Fingers start from the straight bind pose and are curled by `curlHand`.
 - Guns: `gunGroup` builds from `GUNM`; `gunMat` adds the baked shadow, edge wear and grime to any finish. The drawn guns in `gunModel` are only the fallback. In first person the AK is mirrored so the bolt faces the player, as in Counter-Strike. The R700 is a look for the AWP: a finish id ending in `~r7`, chosen by `SAVE.awpm`, with its own `GUNSPEC`, `GRIP` and `SUPPORT`.
+- Gun animations (`GUN ANIMATIONS` block): `RLD` holds each gun's timeline in seconds, `SPOT` where a hand goes in gun millimetres, `HANDCFG` the hand shapes. `animGun` moves the `mag`, `slide` and `bolt` groups (named by flags in the GLB) and hands `handAt` poses to `gripHand`; with no animation running the tuned grips are used untouched. `SFX.reload` clicks are timed to `RLD`, so change both together.
+- Ejected cases: `SHELL`, one instanced mesh.
+- Harbor, Alpine and Villa buildings (`TOWN` block): `townPlan` cuts solid cells into rectangular buildings, `townDecor` adds roofs and fronts. Looks and heights only: it must never change which cells are solid, and nothing it draws collides.
 - Skins: ids like `ak_gem#417` carry a pattern number; `SKIN[id]` resolves both kinds. Finishes with `fx` are drawn by one shader each (`FX_PAT`), with time for the animated ones.
 - Kill cam: `KC` records positions about 20 times a second and replays them through the killer's eyes.
 - Market: listings live in the server's `market.json`. Whatever a player is owed waits as a numbered receipt that the game applies once (`applyReceipts`, `settle`).

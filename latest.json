@@ -1,15 +1,15 @@
 {
- "version": "1.13.0",
+ "version": "1.14.0",
  "launcher": 2,
- "notes": "Every gun remodelled: a real AK-47, new M4, AWP and Desert Eagle with proper metal, worn edges and working-part detail. New R700 sniper look for the AWP: choose it in your loadout.",
+ "notes": "Real reloads: magazines come out and go in, bolts are worked by hand, brass flies. New buildings on Harbor, Alpine and Villa.",
  "files": {
   "game": {
-   "path": "releases/1.13.0/index.html",
-   "sha256": "285629380eb303c5c7e01f09a6423c22145be33e9b40111c3dcd654795563133"
+   "path": "releases/1.14.0/index.html",
+   "sha256": "40bcafa6a410d073bf1ca22703ec8c8ebe851665c664ba85853d2217e825b797"
   },
   "core": {
-   "path": "releases/1.13.0/core.js",
-   "sha256": "9a0476dc1f1b8e52af5a35d9fdd14a8f7a849a35cdb9fbcb60b7cec6b9c0be11"
+   "path": "releases/1.14.0/core.js",
+   "sha256": "d08831bf11e5eb3727cce7842ded6047770aa49f43a2e8b8e066413761ac708f"
   }
  },
  "zip": ""
