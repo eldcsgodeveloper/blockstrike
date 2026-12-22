@@ -23,7 +23,7 @@ This repo is public and is also the live update channel: players' copies read `l
 `npm run dev` uses its own data folder and disables the updater. Starting `pc/server.js` directly may run a downloaded release instead of your edits.
 
 Tests use installed Chrome. `SOFTWARE_GL=1` for no GPU, `CHROME_PATH` for a specific browser. Pictures go to `dev/out/`.
-- `shot-guns` (inspect view), `shot-ingame`, `shot-hands`, `shot-skins`, `shot-maps`, `killcam`: pictures. `sound-levels`, `arm-motion`, `hitboxes`, `prop-boxes`, `killhouse-spawns`, `bots`, `grenades`, `fps`: measurements.
+- `shot-guns` (inspect view), `shot-reload` (frames of a reload or bolt cycle), `shot-ingame`, `shot-hands`, `shot-skins`, `shot-maps`, `killcam`: pictures. `sound-levels`, `arm-motion`, `hitboxes`, `prop-boxes`, `killhouse-spawns`, `bots`, `grenades`, `fps`: measurements.
 - `market-trades`: trades against a real server, with lost replies, a killed server and double buys. Run it after any change to `core.js`.
 - `online`, `online-killhouse`, `online-plant-defuse`, `market-online`: two players; need `npm run dev`.
 
