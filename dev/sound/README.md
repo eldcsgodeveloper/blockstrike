@@ -1,0 +1,5 @@
+The game's sounds, built from real recordings (credits and licences: `snd/CREDITS.md`).
+- `build.py` layers each gun from several microphones (front, behind, side), lifts the body under the first spike, adds a low layer set against the recording's own energy, and limits it. It lays the real magazine, slide and bolt sounds on the times in `RLD`, so change both together. It writes seven OGG banks and `out/index.json`, which is `SNDX` in the game.
+- `rep.py` prints each sound's level and balance (seven bands, 20 Hz to 20 kHz). Nothing here was ever heard, only measured: listen before trusting it.
+- Sources go in `/tmp/snd`: `fa/w` holds the wanted WAVs from github.com/buddingmonkey/FreeFirearmsSFXLibrary (Master Tracks), `oc` the OGGs from github.com/facebookincubator/Meta-open-sound (oculus-audio-pack), `fs` the CC0 packs from github.com/Robj1925/free-sfx-library.
+- After a rebuild: copy the OGGs to `snd/`, commit, and point `SND_REF` at that commit. If they can't load, the game falls back to its generated sounds.
