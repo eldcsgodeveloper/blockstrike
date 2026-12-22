@@ -337,15 +337,17 @@ button:focus-visible,.side:focus-visible,#sens:focus-visible{outline:3px solid #
       <div id="mkBody"></div>
     </div>
     <div id="tabCases" hidden>
-      <div class="caseSel" id="caseSel"></div>
-      <div class="caseRow">
-        <div class="caseArt" id="caseArt"></div>
-        <div class="caseInfo"><b id="caseName">Dunes Case</b><p id="caseBlurb"></p>
-          <button class="btn" id="openBtn">Open · 100 coins</button></div>
+      <div id="caseSel"></div>
+      <div id="caseOne" hidden>
+        <button class="stBack" id="caseBack">All collections</button>
+        <div class="stHero" id="stHero">
+          <div class="caseArt" id="caseArt"></div>
+          <div class="caseInfo"><h2 id="caseName">Dunes Case</h2><p id="caseBlurb"></p><div id="caseOwn"></div>
+            <div class="stBuy"><button class="btn" id="openBtn">Open · 100 coins</button><span id="stCoins"></span></div></div>
+        </div>
+        <div class="odds" id="odds"></div>
+        <div id="caseGrid"></div>
       </div>
-      <div class="odds" id="odds"></div>
-      <div class="lbl">Contains · click one to inspect it</div>
-      <div class="grid" id="caseGrid"></div>
     </div>
   </div>
 </div>
@@ -1360,7 +1362,7 @@ function usePhoto(mat, id, o = {}) {
 // Models, skies and trees are CC0 from Poly Haven, cut down for the game (dev/look has the recipes). They stream in after the map
 // is built; until then, or with photo materials off, the hand-built props stand in. Collision never depends on what has loaded.
 // ======================================================================
-const LOOK_REF = '41c2fbcf8ed7a409388eccf316d3d3bf194a6e22';
+const LOOK_REF = '1e7f07a7a1b2645c258b7f1117b405a7179f138f';
 const lookBases = d => [d + '/', `https://cdn.jsdelivr.net/gh/eldcsgodeveloper/blockstrike@${LOOK_REF}/${d}/`, `https://raw.githubusercontent.com/eldcsgodeveloper/blockstrike/${LOOK_REF}/${d}/`];
 const propsOn = () => !(settings.vid && settings.vid.photo === false) && !window.__BS_NOREAL;
 const envTexCache = {};
@@ -3757,11 +3759,52 @@ function armsOnly(sceneG) {
   for (const o of drop) o.parent && o.parent.remove(o);
   return sceneG;
 }
+// ======================================================================
+// GLOVES (1.25.0). The arm models are one mesh, so the glove is picked out by the bones a point follows: aG is 1 on the hand and fades at
+// the wrist. A finish is painted over the glove's own cloth: the design gives the colour, the original picture keeps its seams, creases and
+// dirt. The design is laid along the hand in its rest pose (a = wrist to fingertips, b = across), so it bends with the fingers.
+// ======================================================================
+const GLV = { F: new THREE.Vector3(0, -0.64, 0.768), S: 5.5, box: null }, GLM = new Map();
+function gloveSplit(o) {
+  const g = o.geometry; if (g.attributes.aG) return; const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, B = o.skeleton.bones, n = g.attributes.position.count, a = new Float32Array(n), P = g.attributes.position, b = [9, 9, -9, -9];
+  for (let i = 0; i < n; i++) { let w = 0; for (let k = 0; k < 4; k++) { const q = B[si.getComponent(i, k)]; if (q && /Hand/.test(q.name)) w += sw.getComponent(i, k); } a[i] = w; if (w > 0.5) { const u = (P.getY(i) * GLV.F.y + P.getZ(i) * GLV.F.z) * GLV.S, v = Math.abs(P.getX(i)) * GLV.S; b[0] = Math.min(b[0], u); b[1] = Math.min(b[1], v); b[2] = Math.max(b[2], u); b[3] = Math.max(b[3], v); } }
+  g.setAttribute('aG', new THREE.BufferAttribute(a, 1)); if (!GLV.box) GLV.box = b;
+}
+function gloveMat(sk, base) {
+  const id = sk.id + base.uuid; if (GLM.has(id)) return GLM.get(id);
+  const m = base.clone(), v = sk.v || [0.4, 0.5, 0.5, 0.5], off = sk.off || [3.7, 9.1], b = GLV.box, c = i => new THREE.Color(sk.c[i] || sk.c[sk.c.length - 1]), nm = sk.pt || sk.fx, pat = PT[nm] || FX_PAT[nm];
+  const U = { uT: FXT, uK: FXK, uC0: { value: c(0) }, uC1: { value: c(1) }, uC2: { value: c(2) }, uC3: { value: c(3) }, uV: { value: new THREE.Vector4(...v) }, uOff: { value: new THREE.Vector2(...off) }, uB: { value: new THREE.Vector4(b[0] + off[0], b[1] + off[1], b[2] + off[0], b[3] + off[1]) } };
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aG; varying float vG; varying vec2 vFx; uniform vec2 uOff;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvG = aG; vFx = vec2(position.y * ${GLV.F.y} + position.z * ${GLV.F.z}, abs(position.x) + (position.y * .768 + position.z * .64) * .3 - .33) * ${GLV.S.toFixed(1)} + uOff;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uB; varying float vG;\n' + FX_LIB + PT_LIB)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  vec3 fxE = vec3(0.); float fxR = .6, fxM = 0., gM = smoothstep(.35, .65, vG); if (gM > 0.) { vec2 p = vFx * ${(sk.gz || 1).toFixed(2)}, n = (vFx - uB.xy) / (uB.zw - uB.xy); float bh = 0., gl = 0.; vec3 col = vec3(.5), emi = vec3(0.); float ro = .4, me = .2; {
+${pat}
+  } float L = dot(diffuseColor.rgb, vec3(.3, .59, .11)), kd = clamp(L / ${sk.lum || '.055'}, .45, 1.55); diffuseColor.rgb = mix(diffuseColor.rgb, clamp(col, 0., 1.) * kd * .92, gM); fxE = emi * gM * .85; fxR = mix(.45, 1., clamp(ro * 1.3, 0., 1.)); fxM = me * .45 * gM; }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, roughnessFactor * fxR, gM);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, fxM, gM);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += fxE;');
+  };
+  m.customProgramCacheKey = () => 'glove-' + nm + (sk.gz || 1); GLM.set(id, m); return m;
+}
+let vmGlove = null; // the finish the first-person arms are wearing
+function wearGloves(arms, sk) { if (!sk || sk.w !== 'glove') return; arms.traverse(o => { if (o.isSkinnedMesh) { gloveSplit(o); o.material = gloveMat(sk, o.material); } }); }
+// a pair of gloves on its own, for pictures and the inspect view: the hand part of the arm model in its rest pose
+let GLP = null, GLB = null;
+function gloveModel(sk) {
+  const g = new THREE.Group(); if (!REAL.arms) return g; let src = null; REAL.arms.T.traverse(o => { if (o.isSkinnedMesh) src = o; }); gloveSplit(src);
+  if (!GLP) { // right hand only, turned so the fingers point up and the back of the hand faces the viewer
+    const G = src.geometry, I = G.index.array, P = G.attributes.position, A = G.attributes.aG, keep = []; for (let i = 0; i < I.length; i += 3) { const t = [I[i], I[i + 1], I[i + 2]]; if (t.every(v => P.getX(v) < 0 && A.getX(v) > 0.12)) keep.push(...t); }
+    GLP = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'aG']) { const A0 = G.attributes[k], N = A0.itemSize, d = new Float32Array(keep.length * N); keep.forEach((v, i) => { for (let j = 0; j < N; j++) d[i * N + j] = A0.getComponent(v, j); }); GLP.setAttribute(k, new THREE.BufferAttribute(d, N)); }
+  }
+  if (!GLB) GLB = src.material.clone(); // its own copy: a material shared between two scenes makes three.js rebuild it every frame
+  const m = sk ? gloveMat(sk, GLB) : GLB, mk = s => { const h = new THREE.Group(), q = new THREE.Mesh(GLP, m); q.position.set(0.53, -1.08, -0.295); h.add(q); const t = new THREE.Group(); t.add(h); h.rotation.x = -Math.PI / 2 - 0.88; t.scale.set(s * 4, 4, 4); return t; };
+  const a = mk(1), b = mk(-1); a.position.x = 0.36; b.position.x = -0.36; a.rotation.z = 0.16; b.rotation.z = -0.16; g.add(a, b); return g;
+}
 // put real arms on a first-person gun: the arms' weapon socket goes on the gun's grip; the arms are drawn at the gun's scale
 function attachVMArms(g, type, team) {
   if (!REAL.ready || !REAL.arms || !GUNS[type]) return false;
   const mk = g.userData.mk || type, sp = GUNSPEC[mk], gr = GRIP[mk] || [300, -88], pistol = GUNS[type].pistol;
-  const arms = REAL.SKU.clone(REAL.arms[team === 'CT' ? 'CT' : 'T']); arms.matrixAutoUpdate = false;
+  const arms = REAL.SKU.clone(REAL.arms[team === 'CT' ? 'CT' : 'T']); arms.matrixAutoUpdate = false; wearGloves(arms, vmGlove);
   const bind = restOf(arms), R = handBones(arms, 'Right'), L = handBones(arms, 'Left'), mixer = new THREE.AnimationMixer(arms), act = mixer.clipAction(REAL.clips[pistol ? 'pidle' : 'idle']); act.play(); mixer.update(0.5);
   const wr = arms.getObjectByName('WeaponR'); if (!wr) return false;
   // the socket's frame in the gun's own (drawn-size) units: origin at the grip, axes turned by the inverse of setHoldReal's mount
@@ -3975,7 +4018,7 @@ function gripHand(A, H, anchor, cfg, left) {
 // inspect moves the whole real arm; the drawn hand, glove and sleeves are hidden
 function attachKnifeArms(g, type, team) {
   const ud = g.userData; if (!REAL.ready || !REAL.arms || !ud.hand) return false;
-  const arms = REAL.SKU.clone(REAL.arms[team === 'CT' ? 'CT' : 'T']); arms.matrixAutoUpdate = false;
+  const arms = REAL.SKU.clone(REAL.arms[team === 'CT' ? 'CT' : 'T']); arms.matrixAutoUpdate = false; wearGloves(arms, vmGlove);
   const bind = restOf(arms), RH = handBones(arms, 'Right'), LH = type === 'karambit' ? handBones(arms, 'Left') : null, mixer = new THREE.AnimationMixer(arms); mixer.clipAction(REAL.clips.idle).play(); mixer.update(0.5);
   const wr = arms.getObjectByName('WeaponR'); if (!wr) return false;
   const V = (x, y, z) => new THREE.Vector3(x, y, z), nade = isNadeKey(type), kar = type === 'karambit';
@@ -4320,7 +4363,7 @@ const newWeapon = (type, skin) => ({ type, skin: skin && SKIN[skin] && SKIN[skin
 // which finish each weapon of an entity has: the player's equipped skins, a friend's (sent when they join), or a random mix for bots
 function cleanSkins(o) { const r = {}; if (o && typeof o === 'object') for (const [w, id] of Object.entries(o)) if (typeof id === 'string' && SKIN[id] && SKIN[id].w === w) r[w] = id; return r; }
 function mySkins() { const r = cleanSkins(SAVE.equip); if (SAVE.awpm === 'r700') r.awp = (r.awp || 'awp') + '~r7'; return r; }
-function botSkins() { const r = {}; for (const w of ['ak', 'm4', 'awp', 'deagle', ...KNIFE_ORDER]) { if (Math.random() < (KNIVES[w] ? 0.35 : 0.55)) { const l = SKINS.filter(s => s.w === w); if (l.length) r[w] = grown(pick(l)).id; } } return r; }
+function botSkins() { const r = {}; for (const w of ['ak', 'm4', 'awp', 'deagle', 'glove', ...KNIFE_ORDER]) { if (Math.random() < (KNIVES[w] ? 0.35 : 0.55)) { const l = SKINS.filter(s => s.w === w && s.r !== 'ch'); if (l.length) r[w] = grown(pick(l)).id; } } return r; }
 
 // ======================================================================
 // AUDIO (all synthesized)
@@ -4711,7 +4754,7 @@ const RAR = {
   ch: { name: 'Challenge', col: '#f2ead2', w: 0 }, // earned, never dropped, sold or listed
 };
 const RORDER = ['gold', 'ch', 'red', 'pink', 'purple', 'blue'];
-const WNAME = { ak: 'AK-47', m4: 'M4A4-S', awp: 'AWP', deagle: 'Desert Eagle', karambit: '★ Karambit', m9: '★ M9 Bayonet', butterfly: '★ Butterfly Knife', flip: '★ Flip Knife', stiletto: '★ Stiletto', bowie: '★ Bowie Knife' };
+const WNAME = { ak: 'AK-47', m4: 'M4A4-S', awp: 'AWP', deagle: 'Desert Eagle', glove: 'Gloves', karambit: '★ Karambit', m9: '★ M9 Bayonet', butterfly: '★ Butterfly Knife', flip: '★ Flip Knife', stiletto: '★ Stiletto', bowie: '★ Bowie Knife' };
 const FADE_C = ['#3e2cff', '#9b3dff', '#ff4fa3', '#ffb03b', '#ffe36b'];
 const SKINS = [
   // ---- challenge skins: earned by playing (CHAL), in no case ----
@@ -4839,6 +4882,57 @@ const SKINS = [
   { id: 'flip_plasma', w: 'flip', name: 'Plasma Drift', r: 'gold', fx: 'plasma', anim: 1, c: ['#04122e', '#1f6bff', '#2dffc4', '#f4ff8a'], cs: 'kinetic' },
   { id: 'bowie_stars', w: 'bowie', name: 'Starfield', r: 'gold', fx: 'stars', anim: 1, c: ['#05060f', '#17457a', '#2dc6b8'], cs: 'kinetic' },
   // ---- Genesis Case: every copy is grown from its own pattern number, 1 to 999 ----
+  // ---- Eclipse Case ----
+  { id: 'dg_grav', w: 'deagle', name: 'Event Horizon', r: 'blue', fx: 'grav', anim: 1, c: ['#05070d', '#2a5fc0', '#e8f0ff'], cs: 'eclipse' },
+  { id: 'ak_pulsar', w: 'ak', name: 'Pulsar', r: 'blue', fx: 'pulsar', anim: 1, c: ['#07090f', '#2f7fd8', '#bfe6ff'], cs: 'eclipse' },
+  { id: 'm4_orbits', w: 'm4', name: 'Orrery', r: 'blue', fx: 'orbits', anim: 1, c: ['#0c0f16', '#b9863c', '#ffe3a0', '#4fa8c8'], cs: 'eclipse' },
+  { id: 'awp_meteor', w: 'awp', name: 'Meteor Shower', r: 'blue', fx: 'meteor', anim: 1, c: ['#04060e', '#2b62b8', '#ffd9a0'], cs: 'eclipse' },
+  { id: 'm4_grav', w: 'm4', name: 'Tidal Force', r: 'purple', fx: 'grav', anim: 1, c: ['#0a0410', '#7a2fd0', '#ffb0f0'], cs: 'eclipse' },
+  { id: 'dg_pulsar', w: 'deagle', name: 'Quasar', r: 'purple', fx: 'pulsar', anim: 1, c: ['#0d060c', '#c0327a', '#ffd0e0'], cs: 'eclipse' },
+  { id: 'ak_gas', w: 'ak', name: 'Pillars', r: 'purple', fx: 'gas', anim: 1, c: ['#07101a', '#1d5a66', '#c26a3a', '#ffd9a0'], cs: 'eclipse' },
+  { id: 'awp_gas', w: 'awp', name: 'Nebula', r: 'pink', fx: 'gas', anim: 1, c: ['#0a0618', '#4a1f8a', '#e0408a', '#8fd8ff'], cs: 'eclipse' },
+  { id: 'm4_prism', w: 'm4', name: 'Dichroic', r: 'pink', fx: 'prism', anim: 1, c: ['#0b0c12', '#2438d8', '#ff3f9a', '#3fffe0'], cs: 'eclipse' },
+  { id: 'ak_eclipse', w: 'ak', name: 'Totality', r: 'red', fx: 'eclipse', anim: 1, c: ['#04050a', '#ff7a28', '#fff0cc', '#ffffff'], cs: 'eclipse' },
+  { id: 'awp_awake', w: 'awp', name: 'Awakening', r: 'red', fx: 'awake', anim: 1, react: 1, c: ['#26282c', '#ff3c0c', '#ffd890'], cs: 'eclipse' },
+  { id: 'kar_eclipse', w: 'karambit', name: 'Totality', r: 'gold', fx: 'eclipse', anim: 1, c: ['#04050a', '#ff7a28', '#fff0cc', '#ffffff'], cs: 'eclipse' },
+  { id: 'm9_awake', w: 'm9', name: 'Awakening', r: 'gold', fx: 'awake', anim: 1, react: 1, c: ['#26282c', '#1f7cff', '#c8f0ff'], cs: 'eclipse' },
+  { id: 'bf_gas', w: 'butterfly', name: 'Nebula', r: 'gold', fx: 'gas', anim: 1, c: ['#0a0618', '#4a1f8a', '#e0408a', '#8fd8ff'], cs: 'eclipse' },
+  { id: 'stil_prism', w: 'stiletto', name: 'Dichroic', r: 'gold', fx: 'prism', anim: 1, c: ['#0b0c12', '#2438d8', '#ff3f9a', '#3fffe0'], cs: 'eclipse' },
+  { id: 'bowie_meteor', w: 'bowie', name: 'Meteor Shower', r: 'gold', fx: 'meteor', anim: 1, c: ['#04060e', '#2b62b8', '#ffd9a0'], cs: 'eclipse' },
+  { id: 'flip_pulsar', w: 'flip', name: 'Pulsar', r: 'gold', fx: 'pulsar', anim: 1, c: ['#07090f', '#2f7fd8', '#bfe6ff'], cs: 'eclipse' },
+  // ---- Apex Case ----
+  { id: 'm4_viper', w: 'm4', name: 'Pit Viper', r: 'blue', fx: 'viper', anim: 1, c: ['#8c7c50', '#33281a', '#6b4a28', '#d8cba0'], cs: 'apex' },
+  { id: 'dg_viper', w: 'deagle', name: 'Mangrove', r: 'blue', fx: 'viper', anim: 1, c: ['#2c5a34', '#0f2416', '#8fae3a', '#e4e6a0'], cs: 'apex' },
+  { id: 'ak_dart', w: 'ak', name: 'Dart Frog', r: 'blue', fx: 'dart', anim: 1, gen: 1, c: ['#07080a', '#1f5fe0', '#38b8ff'], cs: 'apex' },
+  { id: 'awp_prowl', w: 'awp', name: 'Snow Leopard', r: 'blue', fx: 'prowl', anim: 1, c: ['#b9bcbd', '#26282c', '#dcdcd8', '#8fb8d8'], cs: 'apex' },
+  { id: 'dg_dart', w: 'deagle', name: 'Golden Dart', r: 'purple', fx: 'dart', anim: 1, gen: 1, c: ['#0b0906', '#f0a818', '#ffd838'], cs: 'apex' },
+  { id: 'ak_plume', w: 'ak', name: 'Peacock', r: 'purple', fx: 'plume', anim: 1, c: ['#0a2a3a', '#12806a', '#1c48c8', '#c89a34'], cs: 'apex' },
+  { id: 'm4_prowl', w: 'm4', name: 'Tigress', r: 'purple', fx: 'prowl', anim: 1, c: ['#c8641c', '#120d0a', '#f0b060', '#ff9a30'], cs: 'apex' },
+  { id: 'ak_cham', w: 'ak', name: 'Chameleon', r: 'pink', fx: 'chameleon', anim: 1, c: ['#1c7a3a', '#8fc832', '#18a8b8', '#f08a28'], cs: 'apex' },
+  { id: 'dg_morpho', w: 'deagle', name: 'Blue Morpho', r: 'pink', fx: 'morpho', anim: 1, c: ['#07070a', '#1238d8', '#48d8ff', '#f2f0e8'], cs: 'apex' },
+  { id: 'm4_koi', w: 'm4', name: 'Koi Pond', r: 'red', fx: 'koi', anim: 1, c: ['#12454a', '#e8501c', '#f2ece0', '#f0b028'], cs: 'apex' },
+  { id: 'awp_jelly', w: 'awp', name: 'Moon Jelly', r: 'red', fx: 'jelly', anim: 1, c: ['#030a1c', '#3a6cff', '#c86cff', '#ffd8f0'], cs: 'apex' },
+  { id: 'kar_cham', w: 'karambit', name: 'Chameleon', r: 'gold', fx: 'chameleon', anim: 1, c: ['#3a1c8a', '#c82fa0', '#18a8b8', '#f0c028'], cs: 'apex' },
+  { id: 'bf_koi', w: 'butterfly', name: 'Koi Pond', r: 'gold', fx: 'koi', anim: 1, c: ['#12454a', '#e8501c', '#f2ece0', '#f0b028'], cs: 'apex' },
+  { id: 'stil_morpho', w: 'stiletto', name: 'Blue Morpho', r: 'gold', fx: 'morpho', anim: 1, c: ['#07070a', '#1238d8', '#48d8ff', '#f2f0e8'], cs: 'apex' },
+  { id: 'm9_jelly', w: 'm9', name: 'Moon Jelly', r: 'gold', fx: 'jelly', anim: 1, c: ['#030a1c', '#3a6cff', '#c86cff', '#ffd8f0'], cs: 'apex' },
+  { id: 'bowie_prowl', w: 'bowie', name: 'Tigress', r: 'gold', fx: 'prowl', anim: 1, c: ['#c8641c', '#120d0a', '#f0b060', '#ff9a30'], cs: 'apex' },
+  { id: 'flip_viper', w: 'flip', name: 'Coral Snake', r: 'gold', fx: 'viper', anim: 1, c: ['#b8281c', '#0c0a0a', '#f0d048', '#f0d048'], cs: 'apex' },
+  // ---- Gloves Case ----
+  { id: 'gl_digital', w: 'glove', name: 'Desert Digital', r: 'blue', pt: 'digital', c: ['#a08c64', '#6e5d40', '#c9b68c', '#4c4232'], cs: 'gloves' },
+  { id: 'gl_tiger', w: 'glove', name: 'Jungle Stripe', r: 'blue', pt: 'tigerstripe', c: ['#5d6440', '#363c24', '#14160e', '#80845a'], cs: 'gloves' },
+  { id: 'gl_splinter', w: 'glove', name: 'Arctic Splinter', r: 'blue', pt: 'splinter', c: ['#c9d1d4', '#8d99a0', '#59646b', '#eef2f2'], cs: 'gloves' },
+  { id: 'gl_flecktarn', w: 'glove', name: 'Undergrowth', r: 'blue', pt: 'camo', c: ['#6b6a45', '#3f4328', '#6a4a2c', '#1a1b12'], cs: 'gloves' },
+  { id: 'gl_hazard', w: 'glove', name: 'Hazard Crew', r: 'purple', fx: 'breach', anim: 1, c: ['#3a3d40', '#d29a1f', '#ff7a1a', '#fff0c0'], cs: 'gloves' },
+  { id: 'gl_web', w: 'glove', name: 'Crimson Web', r: 'purple', gz: 2, pt: 'web', c: ['#8c1218', '#0a0809', '#0a0809'], cs: 'gloves' },
+  { id: 'gl_viper', w: 'glove', name: 'Snakeskin', r: 'purple', fx: 'viper', anim: 1, c: ['#8c7c50', '#33281a', '#6b4a28', '#d8cba0'], cs: 'gloves' },
+  { id: 'gl_kintsugi', w: 'glove', name: 'Kintsugi', r: 'pink', pt: 'kintsugi', c: ['#0d0d10', '#2a2b31', '#d0982f', '#ffe08a'], cs: 'gloves' },
+  { id: 'gl_cham', w: 'glove', name: 'Chameleon', r: 'pink', fx: 'chameleon', anim: 1, c: ['#1c7a3a', '#8fc832', '#18a8b8', '#f08a28'], cs: 'gloves' },
+  { id: 'gl_lava', w: 'glove', name: 'Molten Grip', r: 'red', fx: 'lava', anim: 1, c: ['#0d0a09', '#ff4a0a', '#ffd46a'], cs: 'gloves' },
+  { id: 'gl_gas', w: 'glove', name: 'Nebula', r: 'red', fx: 'gas', anim: 1, c: ['#0a0618', '#4a1f8a', '#e0408a', '#8fd8ff'], cs: 'gloves' },
+  { id: 'gl_royal', w: 'glove', name: 'Filigree', r: 'gold', fx: 'filigree', anim: 1, c: ['#08080a', '#c98a22', '#ffe6a0'], cs: 'gloves' },
+  { id: 'gl_awake', w: 'glove', name: 'Awakening', r: 'gold', fx: 'awake', anim: 1, react: 1, c: ['#1d1e21', '#ff3c0c', '#ffd890'], cs: 'gloves' },
+  { id: 'gl_plasma', w: 'glove', name: 'Plasma Drift', r: 'gold', fx: 'plasma', anim: 1, c: ['#04122e', '#1f6bff', '#2dffc4', '#f4ff8a'], cs: 'gloves' },
   { id: 'awp_contour', w: 'awp', name: 'Contour', r: 'blue', fx: 'contour', gen: 1, c: ['#1f2a2e', '#4f6d5a', '#c9b57a', '#e9e2cc'], cs: 'genesis' },
   { id: 'm4_morph', w: 'm4', name: 'Morphogen', r: 'blue', fx: 'turing', gen: 1, c: ['#15171a', '#d9d2c0', '#c2452d', '#7a7f86'], cs: 'genesis' },
   { id: 'ak_terrazzo', w: 'ak', name: 'Terrazzo', r: 'purple', fx: 'terrazzo', gen: 1, c: ['#d8d2c6', '#b1543a', '#2f5d62', '#1d1f22'], cs: 'genesis' },
@@ -4865,6 +4959,9 @@ CASES.forge = { name: 'Forge Case', short: 'FORGE', col: ['#c9a24a', '#5b5f66', 
 CASES.phantom = { name: 'Phantom Case', short: 'PHNTM', col: ['#38e8ff', '#b14bff', '#101216'], blurb: 'Night-ops finishes with glowing circuits, hex reactors, aurora glass and ink-wash art, with a rare chance of the new ★ Stiletto or ★ Bowie Knife.' };
 CASES.kinetic = { name: 'Kinetic Case', short: 'KINETIC', col: ['#ff7a2c', '#7a2cff', '#0f1016'], blurb: 'Finishes that move: flowing lava, live electricity, liquid chrome, drifting stars and falling data. Point at a card to see it run. A rare chance of any of the six ★ knives.' };
 CASES.genesis = { name: 'Genesis Case', short: 'GENESIS', col: ['#2f6bff', '#c99a3a', '#1b1d22'], blurb: 'Every copy grows its own pattern from a number between 1 and 999, so two copies rarely match. About 1 in 10 is a Rare pattern and 1 in 100 is Flawless, and both sell for more. A rare chance of any of the six ★ knives.' };
+CASES.eclipse = { name: 'Eclipse Case', short: 'ECLIPSE', col: ['#ff7a28', '#1d2238', '#07080d'], shell: '#161a2a', isNew: 1, blurb: 'Deep space in motion: a black sun, bending gravity, drifting nebulae and glass that changes colour as you turn it. Awakening starts as dark stone and cracks open brighter with every kill you get in a match.' };
+CASES.apex = { name: 'Apex Case', short: 'APEX', col: ['#8fc832', '#1c5a3a', '#0c1410'], shell: '#1d3a28', isNew: 1, blurb: 'Living things: koi that swim down the barrel, a chameleon that never settles on a colour, moon jellies, vipers, big cats and butterfly wings. Dart Frog finishes carry a pattern number, so two rarely match.' };
+CASES.gloves = { name: 'Gloves Case', short: 'GLOVES', col: ['#c9b68c', '#5d4c34', '#1a1712'], shell: '#4a3f2e', isNew: 1, blurb: 'Fourteen pairs of gloves, worn with every gun and knife. Camouflage and leather up to molten rock, gold filigree and a pair that lights up as you get kills. Everyone who watches through your eyes sees them.' };
 const SELL = { ch: 0, blue: 15, purple: 40, pink: 100, red: 250, gold: 800 };
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 // SKIN[id] finds a finish. Generated finishes carry their pattern number in the id ("ak_gem#417"), so one string is all that saves,
@@ -5056,9 +5153,9 @@ function skinTex(sk) {
 // ---------- finishes drawn by a shader ----------
 // Animated finishes take the time, generated ones a set of numbers grown from the pattern number. The pattern is laid over the whole
 // weapon in model space (side view, wrapping over the top), so it runs unbroken from part to part, and there is no texture to paint.
-const FXT = { value: 0 };
+const FXT = { value: 0 }, FXK = { value: 0 };
 const FX_LIB = `
-uniform float uT; uniform vec3 uC0, uC1, uC2, uC3; uniform vec4 uV; uniform vec2 uOff; varying vec2 vFx;
+uniform float uT, uK; uniform vec3 uC0, uC1, uC2, uC3; uniform vec4 uV; uniform vec2 uOff; varying vec2 vFx;
 float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec2 h2(vec2 p){ vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1,0)), f.x), mix(h1(i + vec2(0,1)), h1(i + vec2(1,1)), f.x), f.y); }
@@ -5071,6 +5168,29 @@ vec3 pal(float t){ t = clamp(t, 0., 1.) * 3.; return t < 1. ? mix(uC0, uC1, t) :
 vec3 pick4(float k){ return k < .28 ? uC0 : k < .55 ? uC1 : k < .8 ? uC2 : uC3; }
 `;
 const FX_PAT = {
+  // ---- Eclipse Case ----
+  // uK is how many kills you have in this match: 'awake' lights up with it
+  eclipse: `vec2 S = vec2(mix(uB.x, uB.z, .42), mix(uB.y, uB.w, .66)), z = p - S; float px = fwidth(p.x) + fwidth(p.y), R = .27, d = length(z), a = atan(z.y, z.x), o = max(d - R, 0.); float n1 = fbm(vec2(a * 2.6, o * 2.2 - uT * .12)), n2 = vn(vec2(a * 17. + n1 * 4., o * 1.6 - uT * .22)); float cr = exp(-o * 5.2) * pow(smoothstep(.34, .86, n1 * .7 + n2 * .4), 1.5) * 1.1 + exp(-o * 26.) * 1.3, dia = pow(max(0., cos(a - .7 - .15 * sin(uT * .4))), 90.) * exp(-abs(d - R) * 16.) * 2.2;
+    vec3 sky = mix(uC0, uC1 * .5, smoothstep(.35, .8, fbm(p * 1.6 + 4.)) * .6); vec2 g = p * 30.; vec2 o2 = h2(floor(g)); float st = step(.88, h1(floor(g) + 5.)) * smoothstep(.13, .0, length(fract(g) - .2 - .6 * o2)) * (.5 + .5 * sin(uT * (1. + 2. * o2.x) + o2.y * 30.)); float in_ = smoothstep(px, -px, d - R); vec3 gl = mix(uC1, uC2, clamp(cr, 0., 1.)) * cr + uC3 * dia + vec3(.8, .88, 1.) * st * smoothstep(0., .3, o); col = mix(sky + gl * .4, vec3(.002), in_); emi = gl * (1. - in_) * .95; ro = .14; me = .3;`,
+  grav: `vec2 q = p; for (int i = 0; i < 3; i++){ float f = float(i); vec2 c = vec2(mix(uB.x, uB.z, .5 + .46 * sin(uT * (.13 + .05 * f) + f * 2.2)), mix(uB.y, uB.w, .62 + .2 * cos(uT * (.21 - .04 * f) + f * 1.7))); vec2 z = p - c; float d2 = dot(z, z); q -= z * .06 / (d2 + .045); emi += uC2 * .0035 / (d2 + .004) * .5; } vec2 g = abs(fract(q * 6.) - .5), w = fwidth(q * 6.) * 1.2 + .012; float ln = max(smoothstep(w.x, 0., .5 - g.x - .012), smoothstep(w.y, 0., .5 - g.y - .012)); float st = clamp(length(q - p) * 2.6, 0., 1.); col = uC0 * (.7 + .5 * vn(p * 90.)); vec3 lc = mix(uC1, uC2, st); col = mix(col, lc * .5, ln); emi += lc * ln * (.22 + st * .8); ro = .22; me = .5;`,
+  gas: `vec2 q = p * 1.35 + vec2(uT * .02, 0.); vec2 w = vec2(fbm(q + 1.7), fbm(q + 8.3 - uT * .015)); vec2 w2 = vec2(fbm(q * 1.8 + w * 2.6), fbm(q * 1.8 + w * 2.6 + 5.2 + uT * .02)); float f = fbm(q * 2.2 + w2 * 2.2), e = pow(1. - abs(2. * fbm(q * 4. + w2 * 3.) - 1.), 4.); vec3 c = mix(uC0, uC1, smoothstep(.25, .65, f)); c = mix(c, uC2, smoothstep(.48, .78, w2.x) * .85); c = mix(c, uC3, smoothstep(.62, .85, f + w2.y * .25) * .75); c *= .35 + 1.1 * f; c += uC3 * e * .28 * f; col = c; emi = c * .3 + uC3 * e * f * .12; for (int i = 0; i < 2; i++){ vec2 g = p * (20. + 17. * float(i)), id = floor(g), o = h2(id + float(i)); emi += step(.84, h1(id + 2.)) * smoothstep(.11, .0, length(fract(g) - .2 - .6 * o)) * mix(vec3(.7, .85, 1.), vec3(1., .85, .7), o.y) * (.7 + .6 * sin(uT * 2. * o.x + o.y * 40.)); } ro = .13; me = .3;`,
+  awake: `float K = clamp(uK / 12., 0., 1.); vec2 q = p * vec2(2.5, 3.) + (vec2(fbm(p * 2.6), fbm(p * 2.6 + 7.)) - .5) * .8; vec4 v = voro(q), v2 = voro(q * 2.7 + 5.); float e = v.y - v.x, e2 = v2.y - v2.x; float br = vn(p * 70.) * .5 + fbm(p * 14.) * .5; col = uC0 * (.55 + .7 * br) * (.8 + .4 * h1(v.zw)); float reach = .16 + K * .95, mask = smoothstep(reach, reach - .28, h1(v.zw + 3.) * .55 + fbm(p * 1.8 + 3.) * .6); float cr = smoothstep(.075 + .05 * K, .0, e), fi = smoothstep(.05, .0, e2) * smoothstep(.3, 1., K), pu = .75 + .25 * sin(uT * (1.4 + 3. * K) + p.x * 3.); vec3 h = mix(uC1, uC2, clamp(cr * .7 + K * .4, 0., 1.)); emi = h * (cr * mask * (.45 + 1.7 * K) + fi * mask * K * 1.1 + smoothstep(.34, .0, e) * mask * .22 * (.3 + K)) * pu; col = mix(col, vec3(.01), cr * .85); ro = .5 - .2 * br; me = .35; bh = smoothstep(.0, .14, e) * .022;`,
+  pulsar: `vec2 S = vec2(mix(uB.x, uB.z, .30), mix(uB.y, uB.w, .64)), z = p - S; float d = length(z), px = fwidth(d); float rg = 0.; vec3 e = vec3(0.); for (int i = 0; i < 4; i++){ float t = fract(uT * .16 + float(i) * .25), R = t * 3.4; float k = abs(d - R); float f = (1. - t) * (1. - t); e += mix(uC2, uC1, t) * (smoothstep(px * 1.5 + .012, 0., k) * 1.2 + exp(-k * 16.) * .16 * step(d, R)) * f; } float bm = pow(abs(cos(atan(z.y, z.x) - uT * .9)), 60.) * exp(-d * 1.5); e += uC2 * bm * .5 + uC2 * .006 / (d * d + .008); float ht = step(.5, fract(p.x * 40.)) * step(.5, fract(p.y * 40.)); col = uC0 * (.8 + .5 * ht) + uC1 * .06 * fbm(p * 3.); emi = e; ro = .24; me = .5;`,
+  meteor: `col = mix(uC0, uC1 * .35, smoothstep(.2, .9, fbm(p * vec2(1., 2.) + 3.))); vec2 dr = normalize(vec2(-1., -.42)); vec2 q = vec2(dot(p, dr), dot(p, vec2(-dr.y, dr.x))); for (int i = 0; i < 3; i++){ float f = float(i), zz = 5. + 3.5 * f; float r = floor(q.y * zz + f * .3), fy = fract(q.y * zz + f * .3) - .5; float h = h1(vec2(r, f * 7.)); float x = fract(q.x * .3 - uT * (.10 + .16 * h) + h * 5.); float hd = 1. - x, y = fy + (h1(vec2(r, 3.)) - .5) * .5; float tl = exp(-hd * 7.) * smoothstep(.13 * (1. - hd * .8), .0, abs(y)); float cr = exp(-hd * 60.) * smoothstep(.16, .0, abs(y)); emi += (mix(uC1, uC2, exp(-hd * 9.)) * tl * .8 + vec3(1., .96, .88) * cr * 1.8) * (1. - .25 * f); } vec2 g = p * 26., o = h2(floor(g)); emi += step(.86, h1(floor(g) + 9.)) * smoothstep(.11, 0., length(fract(g) - .2 - .6 * o)) * .7; col += emi * .25; ro = .2; me = .35;`,
+  prism: `vec2 q = p * 3.4; q.x += q.y * .577; q.y *= 1.1547; vec2 c = floor(q), f = fract(q); float up = step(f.x + f.y, 1.); vec2 id = c + vec2(up * .5, up * .25); vec3 b = up > .5 ? vec3(f, 1. - f.x - f.y) : vec3(1. - f, f.x + f.y - 1.); float e = min(b.x, min(b.y, b.z)), w = fwidth(e) + .004; float k = h1(id), k2 = h1(id + 5.); vec3 N = normalize(vNormal), V = normalize(vViewPosition); float fr = dot(N, V); float ph = k * 1.6 + fr * 1.3 + uT * .09 + p.x * .16 + (b.x - b.y) * .22 * k2; vec3 c1 = mix(uC1, uC2, .5 + .5 * sin(ph * 6.28)); c1 = mix(c1, uC3, pow(.5 + .5 * sin(ph * 6.28 + 2.1 + k2 * 2.), 3.)); float sp = pow(.5 + .5 * sin(ph * 9. + k * 40.), 14.); float ln = smoothstep(w, 0., e - .018); col = mix(c1 * (.35 + .75 * k2), uC0, ln); emi = c1 * sp * .55 * (1. - ln) + c1 * .05; ro = mix(.06 + .1 * k, .4, ln); me = .75; bh = smoothstep(.0, .06, e) * .012;`,
+  orbits: `vec2 n = (p - uB.xy) / (uB.zw - uB.xy); float px = fwidth(p.x) + fwidth(p.y); col = uC0 * (.85 + .3 * vn(p * 120.)); float ln = 0.; for (int k = 0; k < 2; k++){ vec2 S = vec2(mix(uB.x, uB.z, k == 0 ? .16 : .66), mix(uB.y, uB.w, k == 0 ? .66 : .72)), z = (p - S) * mat2(.94, .34, -.34, .94) * vec2(1., 1.9); float d = length(z), a = atan(z.y, z.x); emi += uC2 * smoothstep(.055, .045, d) * 1.2 + uC1 * .004 / (d * d + .006); for (int i = 1; i < 6; i++){ float f = float(i), R = .13 * f + .02; float l = smoothstep(px * 1.8, 0., abs(d - R) - .0025); float ph = uT * (1.1 / f) + f * 2.3 + float(k); float an = fract((a - ph) / 6.2832); ln = max(ln, l * (.3 + .7 * pow(an, 3.))); vec2 b = R * vec2(cos(ph), sin(ph)); float r = .014 + .008 * h1(vec2(f, float(k))); float q = length(z - b); vec3 pc = i == 3 ? uC3 : uC1; col = mix(col, pc, smoothstep(px * 1.5, -px, q - r)); emi += pc * smoothstep(px * 1.5, -px, q - r) * .7; } } col = mix(col, uC1, ln * .55); emi += uC1 * ln * .28; ro = .3; me = .35;`,
+  // ---- Apex Case ----
+  koi: `float px = fwidth(p.x) + fwidth(p.y); vec2 rp = vec2(vn(p * 7. + uT * .5), vn(p * 7. + 6. - uT * .45)) - .5; vec2 q = p + rp * .05; vec2 w = p * 4.2; w += vec2(sin(w.y * 1.3 + uT * .5), cos(w.x * 1.5 - uT * .45)) * .55; w += vec2(sin(w.y * 1.3 + uT * .5), cos(w.x * 1.5 - uT * .45)) * .55; float ca = pow(clamp(1. - abs(sin(w.x) + cos(w.y)) * .75, 0., 1.), 4.); col = mix(uC0 * .4, uC0, fbm(p * 2.2)); col *= .75 + .4 * vn(p * 11.);
+    float lh = .235, r = floor((q.y - uB.y) / lh), h = h1(vec2(r, 3.)), dir = h < .5 ? 1. : -1., P = 1.05 + .35 * h; vec2 z; float u = q.x * dir - uT * (.09 + .06 * h) + h * 7., id = floor(u / P); z.x = u - (id + .5) * P; z.y = q.y - uB.y - (r + .5) * lh; float k = h1(vec2(id, r)), sz = .30 + .05 * k; z /= sz; z.y += .15 * sin(z.x * 3.2 - uT * 3.2 + k * 6.) * smoothstep(.5, -1., z.x); float bw = .19 * sqrt(max(0., 1. - pow(abs(z.x - .1) * 1.12, 2.2))), bd = abs(z.y) - bw, tl = z.x < -.62 && z.x > -1.12 ? abs(z.y) - (-.62 - z.x) * .62 - .015 : 9., fin = length((z - vec2(.22, sign(z.y) * .23)) * vec2(1., 1.7)) - .13, s = px / sz * 1.4;
+    col *= 1. - .4 * smoothstep(.12, -.05, min(bd, tl) + .02); float t2 = smoothstep(s, -s, min(tl, fin)) * .62, pt = vn(vec2(z.x * 3.1 + k * 90., z.y * 4.2 + k * 9.)); vec3 A = k < .2 ? uC3 : k < .4 ? vec3(.02) : uC1; vec3 kc = mix(uC2, A, smoothstep(.47, .55, pt)); kc *= (.88 + .16 * sin(z.x * 60.) * sin(z.y * 60.)) * (1. - .45 * smoothstep(-.12, .0, bd)); kc = mix(kc, vec3(.01), smoothstep(.028, .018, length(vec2(z.x - .74, abs(z.y) - .075)))); col = mix(col, uC2 * .85, t2); col = mix(col, kc, smoothstep(s, -s, bd)); col += vec3(.35, .55, .55) * ca * .28; emi = vec3(.25, .5, .5) * ca * .10; ro = .07; me = .05; bh = (rp.x + rp.y) * .035;`,
+  chameleon: `vec3 hx; { vec2 s2 = vec2(1., 1.7320508), q = p * 11. + (vec2(fbm(p * 2.), fbm(p * 2. + 4.)) - .5) * 2.2, a = mod(q, s2) - s2 * .5, b = mod(q - s2 * .5, s2) - s2 * .5, g = dot(a, a) < dot(b, b) ? a : b; hx = vec3(length(g), q - g); } float k = h1(hx.yz); float d = hx.x; vec2 cp = hx.yz / 11.; float wv = fbm(cp * 1.3 + vec2(uT * .10, -uT * .06)) + .25 * sin(cp.x * 2.4 - uT * .5) + k * .12; vec3 c = pal(clamp(wv * 1.15 - .1, 0., 1.)); float dome = sqrt(max(0., 1. - d * d * 3.)); c *= .35 + .8 * dome + .15 * k; float big = step(.93, k); c = mix(c, uC3 * 1.1, big * dome * .8); float ed = smoothstep(.42, .54, d); col = mix(c, c * .18, ed); float fr = 1. - abs(dot(normalize(vNormal), normalize(vViewPosition))); col += c.gbr * pow(fr, 2.) * .4; emi = c * .06; ro = .34 - .1 * dome; me = .2; bh = dome * .02;`,
+  prowl: `vec2 q = vec2(p.x + (p.y - uB.y) * .35, p.y); q += (vec2(fbm(p * 1.5 + uT * .06), fbm(p * 1.5 + 8. - uT * .05)) - .5) * .5; float w = fbm(q * vec2(2.6, 1.8) + 3.) - .5; float s = sin((q.x * 3.3 + w * 1.7 + .12 * sin(uT * .5 + q.y * 3.)) * 6.2832); float n = clamp((p.y - uB.y) / (uB.w - uB.y), 0., 1.); float t = .45 + .6 * fbm(q * vec2(3.5, 8.)); float ed = s - t + .35 * abs(n - .55); float fw = fwidth(ed) + .05; float fur = vn(p * vec2(26., 150.) + vec2(0., vn(p * 9.) * 14.)); float m = smoothstep(-fw, fw, ed + (fur - .5) * .35); vec3 b = mix(uC0, uC2, smoothstep(.35, .85, fbm(p * 2.2)) * .7 + .3 * fur); b *= .7 + .5 * fur; col = mix(b, uC1 * (.6 + .8 * fur), m); float rim = smoothstep(.5, .0, abs(ed)) * (.5 + .5 * sin(uT * 1.3 + p.x * 2.)); emi = uC3 * rim * rim * .22; ro = .62; me = .0; bh = fur * .008;`,
+  morpho: `vec2 q = p * 1.15; vec2 c = floor(q + .5); vec2 z = q - c; float px = fwidth(p.x) + fwidth(p.y); float k = h1(c); float an = k * 6.28; z = mat2(cos(an), sin(an), -sin(an), cos(an)) * z; vec2 y = vec2(abs(z.x) + .03, z.y); float a = atan(y.y - .02, y.x), d = length(y); float vein = abs(fract(a * 3.3 + .1 * sin(d * 9.)) - .5) / 3.3 * d * 2.; float vl = smoothstep(px * 1.6 + .006, .0, vein - .006); float cr = abs(fract(d * 4.2 + .22 * cos(a * 6.6)) - .5); vl = max(vl, smoothstep(.05, .02, cr) * smoothstep(.2, .3, d) * .8); float fr = dot(normalize(vNormal), normalize(vViewPosition)); float sh = .5 + .5 * sin(fr * 5. + uT * .7 + d * 5. + a * 1.5); float gr = .85 + .3 * vn(p * vec2(300., 40.)); vec3 b = mix(uC1, uC2, sh) * gr; b = mix(b, uC1 * .4, smoothstep(.36, .62, d)); float sp = smoothstep(.035, .024, length(vec2(d - .47, (fract(a * 1.9) - .5) * d * .5))); col = mix(b, uC0, max(vl, smoothstep(.44, .54, d))); col = mix(col, uC3, sp); emi = mix(uC1, uC2, sh) * pow(sh, 5.) * .32 * (1. - vl) * step(d, .44) + uC3 * sp * .3; ro = .2; me = .55;`,
+  jelly: `col = mix(uC0 * .4, uC0, fbm(p * 1.6 - vec2(0., uT * .04))); vec3 e = vec3(0.); for (int i = 0; i < 2; i++){ float f = float(i), W = .52 + .16 * f, H = 1.25 - .2 * f; float cx = floor(p.x / W + f * .5), k = h1(vec2(cx, f + 2.)); float yy = p.y + uB.y * 0. - uT * (.05 + .035 * k) + k * 9., cy = floor(yy / H), k2 = h1(vec2(cx, cy + f * 9.)); vec2 z = vec2(p.x - (cx + .5 - f * .5) * W - .06 * sin(uT * .3 + k * 6.), yy - (cy + .66) * H); float pu = sin(uT * 1.8 + k * 6.28), R = (.13 + .05 * k2) * (1. + .07 * pu); z /= R; z.y /= 1. - .12 * pu; float d = length(z), bell = step(-.12, z.y) * smoothstep(1., .93, d), rim = bell * smoothstep(.55, 1., d), rib = bell * (.5 + .5 * cos(atan(z.x, z.y + .55) * 16.)); vec3 c = mix(uC1, uC2, k2); e += c * (bell * .22 + rim * .85 + rib * .2) + uC3 * bell * smoothstep(.34, .0, length(z - vec2(0., .32))) * .7; float t = max(-z.y, 0.), dn = step(z.y, -.05) * step(-3.6, z.y); float tx = (z.x - .08 * sin(t * 2.6 - uT * 1.8 + k * 6.) * t) * (1. + .25 * t); float th = abs(fract(tx * 3. + .5) - .5) / 3.; e += dn * (c * smoothstep(.045, .0, th) * step(abs(tx), .82) * exp(-t * .85) * .75 + uC2 * smoothstep(.16, .0, abs(tx + .08 * sin(t * 7. - uT * 2.))) * exp(-t * 1.3) * .4) * (1. - .35 * f); }
+    vec2 g = p * 17. - vec2(0., uT * .5), o = h2(floor(g)); e += uC2 * step(.8, h1(floor(g) + 4.)) * smoothstep(.12, 0., length(fract(g) - .2 - .6 * o)) * .5; emi = e; col += e * .3; ro = .1; me = .15;`,
+  viper: `vec2 q = p + vec2(0., .03 * sin(p.x * 4. - uT * 1.1)); vec2 g = q * vec2(13., 19.); g.x += step(1., mod(floor(g.y), 2.)) * .5; vec2 c = floor(g), f = fract(g) - .5; vec2 cp = vec2(c.x + .5 - step(1., mod(c.y, 2.)) * .5, c.y + .5) / vec2(13., 19.); float dx = abs(fract(cp.x * 1.5 + .25) - .5) / 1.5, dy = abs(cp.y - mix(uB.y, uB.w, .68)); float D = dx * 1.7 + dy * 1.15; float k = h1(c); vec3 cc = D < .20 ? uC2 : D < .29 ? uC1 : D < .34 ? uC3 : mix(uC0, uC0 * .7, k); float d = max(abs(f.x) * 1.25 + abs(f.y) * .55, abs(f.y) * 1.02); float hl = smoothstep(.5, .0, length(f - vec2(-.12, .14))); cc *= .55 + .3 * k + .55 * hl; col = mix(cc, cc * .15, smoothstep(.42, .52, d)); float ke = smoothstep(.05, .0, abs(f.y)) * step(abs(f.x), .32); col += cc * ke * .25; float sw = pow(.5 + .5 * sin(cp.x * 3. - uT * 1.2), 12.); emi = cc * sw * .28; ro = .3 - .1 * hl; me = .25; bh = (1. - smoothstep(.2, .5, d)) * .018 + ke * .004;`,
+  plume: `vec2 q = p * vec2(2.1, 2.5); float bst = 0.; col = uC0; for (int j = 2; j >= -1; j--) for (int i = -1; i <= 1; i++){ vec2 r = vec2(floor(q.x), floor(q.y)) + vec2(float(i), float(j)); vec2 c = r + .5 + vec2(.5 * mod(r.y, 2.), 0.); c += (h2(r) - .5) * .18; vec2 z = q - c; z.x += .05 * sin(uT * .8 + c.x * 2. + z.y * 3.); float L = length(z * vec2(1.25, .82) + vec2(0., .06)); if (L < .74){ float a = atan(z.x, -z.y - .75); float brb = .5 + .5 * sin(a * 95. + L * 6.); float fr = dot(normalize(vNormal), normalize(vViewPosition)); float s = .5 + .5 * sin(fr * 5. + uT * .6 + c.x); vec3 b = mix(uC0, uC1, brb * .7 + .2 * s) * (.55 + .7 * (.74 - L)); vec2 e = z - vec2(0., .10); float d = length(e * vec2(1.15, 1.)); b = mix(b, uC3, smoothstep(.31, .29, d)); b = mix(b, uC1 * 1.2, smoothstep(.245, .235, d)); b = mix(b, uC2, smoothstep(.175, .165, d)); b = mix(b, uC0 * .3, smoothstep(.105, .095, length(e * vec2(1.15, 1.) - vec2(0., .03)))); b *= .8 + .3 * brb; b *= mix(1., .3, smoothstep(.62, .74, L)); col = b; emi = b * pow(s, 4.) * .3 * step(d, .31); bst = 1.; } } ro = .28; me = .4;`,
+  dart: `float sc = 1.5 + uV.x * 1.3; vec2 q = p * sc + (vec2(fbm(p * 1.7), fbm(p * 1.7 + 5.)) - .5) * (.6 + uV.y); vec4 v = voro(q), v2 = voro(q * 2.3 + 9.); float r = .26 + .12 * h1(v.zw) + .04 * sin(uT * .9 + h1(v.zw) * 6.28), w = fwidth(v.x) + .012; float m = smoothstep(w, -w, v.x - r) * step(.22, h1(v.zw + 2.)), m2 = smoothstep(w * 2., -w, v2.x - .17) * step(.6, h1(v2.zw)) * (1. - smoothstep(.02, -.02, v.x - r - .13)); float M = max(m, m2); float g = fbm(p * 22.), wet = pow(fbm(p * 5. + vec2(uT * .1, 0.)), 3.); vec3 a = mix(uC1, uC2, smoothstep(.3, .75, fbm(p * 1.2 + uT * .04 + uV.z * 3.))); a = pow(a, vec3(1.6)) * 1.3; col = mix(a * (.8 + .35 * g), pow(uC0, vec3(1.8)) * (.5 + .4 * g), M); emi = a * wet * .22 * (1. - M); ro = .09 + .12 * g; me = .1; bh = g * .006 + M * .006;`,
   // ---- challenge finishes ----
   bullseye: `vec2 n = (p - uB.xy) / (uB.zw - uB.xy); float g = vn(p * 160.) * .5 + vn(p * 60.) * .5, px = fwidth(p.x) + fwidth(p.y); col = mix(uC0, uC3, fbm(p * 3.)) * (.88 + .2 * g); float ho = 0., ed = 0.;
     float k = n.x < .29 ? 0. : n.x < .57 ? 1. : 2.; vec2 c = vec2(mix(uB.x, uB.z, .16 + .27 * k), mix(uB.y, uB.w, k == 1. ? .62 : .66)), z = p - c; float R = k == 1. ? .36 : .25, d = length(z) / R, w = px / R * 1.2;
@@ -5178,7 +5298,7 @@ function fxMat(sk) {
   const w = sk.w, kn = !!KNIVES[w], kar = w === 'karambit', A = kar ? [1, 0, 0.3] : kn ? [0.3, 1, 0] : [0, 0, -1], B = kar ? [0, 1, 0.6] : kn ? [0.6, 0, 1] : [0.6, 1, 0];
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 1, metalness: 1, clearcoat: sk.fx === 'lava' ? 0.1 : sk.fx === 'gem' || sk.fx === 'chrome' ? 0.35 : sk.fx === 'ice' ? 1 : 0.8, clearcoatRoughness: sk.fx === 'ice' ? 0.03 : 0.12, envMapIntensity: 1 });
   const v = sk.v || [0.5, 0.5, 0.5, 0.5], off = sk.off || [3.7, 9.1], bx = ptBox(w), c = i => new THREE.Color(sk.c[i] || sk.c[sk.c.length - 1]);
-  const U = { uT: FXT, uC0: { value: c(0) }, uC1: { value: c(1) }, uC2: { value: c(2) }, uC3: { value: c(3) }, uV: { value: new THREE.Vector4(...v) }, uOff: { value: new THREE.Vector2(...off) },
+  const U = { uT: FXT, uK: FXK, uC0: { value: c(0) }, uC1: { value: c(1) }, uC2: { value: c(2) }, uC3: { value: c(3) }, uV: { value: new THREE.Vector4(...v) }, uOff: { value: new THREE.Vector2(...off) },
     uFA: { value: new THREE.Vector3(...A) }, uFB: { value: new THREE.Vector3(...B) }, uFS: { value: kn ? 5.5 : w === 'deagle' ? 5 : 3 }, uB: { value: new THREE.Vector4(bx[0] + off[0], bx[1] + off[1], bx[2] + off[0], bx[3] + off[1]) } };
   const ICE = sk.fx === 'ice' ? '\nvarying vec4 vIce; varying vec3 vTA, vTB;' : ''; // which way you are looking into it, and the pattern's two directions as seen
   m.onBeforeCompile = sh => {
@@ -6399,7 +6519,8 @@ const VM = { kick: 0, rot: 0, swayX: 0, swayY: 0, bob: 0, draw: 0, flashT: 0, sh
 function equippedSkin(w) { const id = mySkins()[w]; return id && SKIN[id] && SKIN[id].w === w ? SKIN[id] : null; }
 function setVM(type, team, other, skinId) {
   const sk = skinId !== undefined ? (skinId && SKIN[skinId] ? SKIN[skinId] : null) : other ? null : equippedSkin(type);
-  const k = type + team + (sk ? sk.id : '');
+  const go = vmOwner(), gs = go && go.skins && go.skins.glove; vmGlove = gs && SKIN[gs] ? SKIN[gs] : null;
+  const k = type + team + (sk ? sk.id : '') + (vmGlove ? '|' + vmGlove.id : '');
   if (k === vmKey) return;
   if (vmGun) vmRoot.remove(vmGun);
   if (vmKey === '') VMC.clear(); // something changed (models arrived, a new skin): build afresh
@@ -6993,7 +7114,7 @@ function startMatch(roster) {
   kcReset();
   game.heat = { A: 0, B: 0 }; game.ctLoc = { A: 0, B: 0 };
   for (const e of ents) dropChar(e.model);
-  ents = []; menuModels.forEach(m => m.visible = false); MCAST.forEach(m => m.root.visible = false);
+  ents = []; menuModels.forEach(m => m.visible = false);
   if (roster) {
     for (const r of roster) {
       const team = /^(T|CT|D-?\d{1,6})$/.test(r.team) ? r.team : 'T', local = r.id === NET.id, e = makeEnt(team, local ? 'You' : cleanName(r.name), local, r.side === 'CT' ? 'CT' : r.side === 'T' ? 'T' : undefined);
@@ -8004,12 +8125,12 @@ function updateCamera(dt) {
   if (KC.on) { hideSpec(); kcCamera(); return; }
   if (!player || !player.alive || game.state === 'menu') setFov(settings.vid.fov);
   if (game.state === 'menu' || !player) {
-    // the menu backdrop: a slow, breathing camera at eye level behind two soldiers, looking down the map's longest street
+    // the menu backdrop: a slow, breathing camera at eye level in the empty map, looking down its longest street
     menuAng += dt; const S = menuShot(), t = menuAng;
-    const sway = Math.sin(t * 0.21) * 0.55, bob = Math.sin(t * 0.37) * 0.04;
+    const sway = Math.sin(t * 0.11) * 0.7, bob = Math.sin(t * 0.19) * 0.05;
     camera.position.set(S.cx + S.rx * sway, 1.72 + bob, S.cz + S.rz * sway);
     camera.lookAt(S.tx + S.rx * sway * 0.4 + Math.sin(t * 0.13) * 0.3, 1.45 + Math.sin(t * 0.17) * 0.06, S.tz + S.rz * sway * 0.4);
-    setFov(48); stepMenuCast(dt);
+    setFov(48);
     camYaw = 0; return;
   }
   const p = player;
@@ -8298,7 +8419,7 @@ function drawRadarBase() {
 }
 let mapLoaded = '';
 const menuModels = [];
-let MSHOT = null, MCAST = [];
+let MSHOT = null;
 function loadMap(id) {
   if (!MAPS[id]) id = 'dunes';
   if (mapLoaded === id) return;
@@ -8509,7 +8630,7 @@ function cullMen() {
   for (const e of ents) { const m = e.model; if (!m || !m.real) continue; if (m.cull) { m.cull = false; m.root.visible = true; } m.hid = !m.root.visible; if (m.hid) continue; if (m.rag) CULL.s.center.copy(m.rag.p[0]); else { CULL.s.center.copy(m.root.position); CULL.s.center.y += 0.95; } if (!CULL.f.intersectsSphere(CULL.s)) { m.cull = true; m.root.visible = false; } }
 }
 function render() {
-  ceilGroup.visible = game.state !== 'menu';
+  ceilGroup.visible = true;
   stillMap(); if (STILL.warm && game.state !== 'menu') warmUp(); cullMen();
   if (settings.gfx !== 'low') {
     renderer.setRenderTarget(postRT); renderer.clear(); renderer.render(scene, camera);
@@ -8535,8 +8656,8 @@ let lastTs = 0;
 function frame(ts) {
   const t0 = performance.now(), T1 = ts || t0, dt = Math.max(0, Math.min(0.05, lastTs ? (T1 - lastTs) / 1000 : 0.016)); lastTs = Math.max(T1, lastTs); // with VSync ts is the exact screen refresh, so movement is even although the code runs a little early or late
   step(dt);
-  FXT.value = (FXT.value + dt) % 3600; chWatch();
-  if (stillMenu()) { if (!(fpsN++ & 15)) stepAmbience(); schedule(); return; } // the menu is a picture: leave the graphics card alone
+  FXT.value = (FXT.value + dt) % 3600; chWatch(); { const o = vmOwner(), k = o && game.state !== 'menu' ? o.kills | 0 : 5; FXK.value += (k - FXK.value) * Math.min(1, dt * 2.5); }
+  if (MPIC.on && game.state === 'menu' && !MPIC.t && (MODELS.ready || !propsOn() || performance.now() - MPIC.at > 12000)) MPIC.t = setTimeout(() => { for (const l of $('menuPic').children) l.style.opacity = 0; MPIC.on = false; }, 900); // the live map is complete: uncover it
   const replay = kcBegin(dt);
   updateCamera(dt);
   if (player && game.state !== 'menu') { updateVM(dt); if (game.state !== 'matchEnd') updateHUD(dt); }
@@ -8790,7 +8911,7 @@ function syncModeUI() {
   renderMapBtn();
   $('modeTag').textContent = menuSummary();
   menuPic(settings.mode === 'kh' ? 'killhouse' : settings.map);
-  if (game.state === 'menu') loadMap(settings.map);
+  if (game.state === 'menu') loadMap(settings.mode === 'kh' ? 'killhouse' : settings.map);
 }
 $('modeSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.mode = b.dataset.m === 'dm' || b.dataset.m === 'kh' ? b.dataset.m : 'comp'; if (b.dataset.m === 'ranked' || b.dataset.m === 'comp') settings.ranked = b.dataset.m === 'ranked'; syncModeUI(); snap(); };
 // ---- map dropdown: each map with a little overhead plan drawn from its layout ----
@@ -8835,7 +8956,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.24.0';
+const GAME_VERSION = '1.25.0';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -8909,10 +9030,11 @@ function toMenu() {
 }
 if (matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches) $('touchNote').hidden = false;
 
-// menu backdrop: the camera stands behind the T spawn, looking down the longest open line from it; two soldiers hold
-// the street ahead, one crouched at cover, one standing, rifles up
+// menu backdrop: the camera stands behind the T spawn, looking down the longest open line from it
+const MSPOT = { tube: [36.5, 15.2, 1.42], office: [36.6, 11.2, 0.75], foundry: [2.6, 17.4, -1.5] }; // hand-picked views: cell x, cell z, heading
 function menuShot() {
   if (MSHOT && MSHOT.map === curMap) return MSHOT;
+  if (MSPOT[curMap]) { const [x, z, a] = MSPOT[curMap], dx = -Math.sin(a), dz = -Math.cos(a); return (MSHOT = { map: curMap, cx: x * CELL, cz: z * CELL, tx: x * CELL + dx * 14, tz: z * CELL + dz * 14, dx, dz, rx: dz, rz: -dx }); }
   const sp = SPAWNS.T && SPAWNS.T.length ? SPAWNS.T : [[W >> 1, H >> 1]];
   let sx = 0, sz = 0; for (const [x, z] of sp) { sx += cw(x); sz += cw(z); } sx /= sp.length; sz /= sp.length;
   let best = { d: -1, a: 0 };
@@ -8923,23 +9045,7 @@ function menuShot() {
   MSHOT = { map: curMap, cx: sx - dx * back, cz: sz - dz * back, tx: sx + dx * 14, tz: sz + dz * 14, dx, dz, rx: dz, rz: -dx, sx, sz };
   return MSHOT;
 }
-function buildMenuCast() {
-  for (const m of MCAST) dropChar(m); MCAST = []; menuModels.length = 0;
-  const S = menuShot(), yaw = Math.atan2(-S.dx, -S.dz);
-  const spots = [['T', 'Yuri', 2.4, 1.0, 0.35, 'ak', 1], ['T', 'Karim', 4.2, -0.9, 2.6, 'ak', 0]];
-  for (const [team, name, f, r, yo, gun, crouch] of spots) {
-    const m = makeChar(team, name, false), e = { model: m, held: 'gun', weapon: { type: gun, skin: '' }, yaw: yaw + yo, pitch: -0.05, vel: new THREE.Vector3(), crouch, plantT: 0, defuseT: 0, alive: true, onGround: true, name };
-    m.root.position.set(S.cx + S.dx * (back0(S) + f) + S.rx * r, 0, S.cz + S.dz * (back0(S) + f) + S.rz * r); m.root.rotation.y = e.yaw;
-    m.e = e; setHold(e); poseChar(m, e, 0.016); MCAST.push(m); menuModels.push(m.root); m.root.visible = game.state === 'menu';
-  }
-}
-const back0 = S => Math.hypot(S.sx - S.cx, S.sz - S.cz);
-function stepMenuCast(dt) {
-  if (!REAL.ready && !REAL.failed) return; // never the drawn stand-ins while the real soldiers load
-  if (!MCAST.length || MCAST[0].mapId !== curMap) { buildMenuCast(); for (const m of MCAST) m.mapId = curMap; }
-  for (const m of MCAST) { m.root.visible = true; m.e.pitch = -0.05 + Math.sin(menuAng * 0.3 + m.e.yaw) * 0.04; poseChar(m, m.e, dt); }
-}
-function onRealReady() { MCAST.forEach(dropChar); MCAST = []; }
+function onRealReady() {}
 
 // ======================================================================
 // MULTIPLAYER (PC version). A small relay server runs on the host's PC; the host's game is the authority
@@ -9345,15 +9451,16 @@ function refreshSaveUI() {
 // second, offscreen renderer draws item thumbnails
 let pvR = null, pvScene = null, pvCam = null; const PV = {};
 function pvPose(key, size = 1024) {
-  const sk = SKIN[key] || null, w = sk ? sk.w : key.slice(4); let model; ptSmall = size; try { model = KNIVES[w] ? knifeModelOf(w, sk) : gunModel(w, sk); } finally { ptSmall = 0; }
-  const holder = new THREE.Group(), tilt = new THREE.Group(); tilt.add(model); holder.add(tilt);
-  if (w === 'karambit') { tilt.rotation.z = 0.15; }
+  const sk = SKIN[key] || null, w = sk ? sk.w : key.slice(4); let model; ptSmall = size; try { model = w === 'glove' ? gloveModel(sk) : KNIVES[w] ? knifeModelOf(w, sk) : gunModel(w, sk); } finally { ptSmall = 0; }
+  const holder = new THREE.Group(), tilt = new THREE.Group(); tilt.add(model); holder.add(tilt); let zoom = 1;
+  if (w === 'glove') zoom = 0.7; // already facing the viewer
+  else if (w === 'karambit') { tilt.rotation.z = 0.15; }
   else if (['m9', 'butterfly', 'flip', 'stiletto', 'bowie'].includes(w)) { model.rotation.y = -Math.PI / 2; tilt.rotation.z = 1.25; }
   else model.rotation.y = Math.PI / 2;
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
   tilt.position.sub(c);
-  return { holder, dist: Math.max(sz.x * 1.12 / 1.07, sz.y * 1.25 / 0.536) + sz.z / 2 };
+  return { holder, dist: (Math.max(sz.x * 1.12 / 1.07, sz.y * 1.25 / 0.536) + sz.z / 2) * zoom };
 }
 function pvDrop(P) { pvScene.remove(P.holder); P.holder.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
 // a live card: the weapon turns, animated finishes run, and in the case list a generated finish steps through its patterns
@@ -9387,9 +9494,9 @@ function previewOf(key) {
       pvScene.environment = studioEnv(pvR);
     }
     if (pvLive) pvLive.holder.visible = false;
-    const T0 = FXT.value, P = pvPose(key); FXT.value = 2.6;
+    const T0 = FXT.value, K0 = FXK.value, P = pvPose(key); FXT.value = 2.6; FXK.value = 7;
     pvScene.add(P.holder); pvCam.position.set(0, 0, P.dist); pvCam.lookAt(0, 0, 0);
-    pvR.setClearColor(0, 0); pvR.clear(); pvR.render(pvScene, pvCam); FXT.value = T0;
+    pvR.setClearColor(0, 0); pvR.clear(); pvR.render(pvScene, pvCam); FXT.value = T0; FXK.value = K0;
     PV[key] = pvR.domElement.toDataURL('image/webp', 0.9);
     pvDrop(P); if (pvLive) pvLive.holder.visible = true; else ptDropPv();
   } catch (e) { PV[key] = ''; }
@@ -9402,16 +9509,16 @@ function pvSrc(key) { if (PV[key]) return `src="${PV[key]}"`; pvQ.add(key); if (
 function pvPump() { for (const key of pvQ) { pvQ.delete(key); const L = document.querySelectorAll(`img[data-pv="${CSS.escape(key)}"]`); if (!L.length) continue; const u = previewOf(key); for (const im of L) { im.src = u; im.removeAttribute('data-pv'); im.classList.add('in'); } setTimeout(pvPump, 12); return; } pvBusy = false; }
 function cardHTML(key, opt = {}) {
   const sk = SKIN[key] || null, w = sk ? sk.w : key.slice(4), r = (sk && RAR[sk.r]) || DEF_RAR;
-  return `<button class="ic${opt.on ? ' on' : ''}" data-k="${key}"${opt.attr || ''} style="--rc:${r.col}"${opt.tab ? '' : ' tabindex="-1"'}><img alt="" ${pvSrc(key)}><small>${WNAME[w]}</small><b>${sk ? sk.name : 'Default'}</b>${opt.on ? `<span class="eq">${opt.badge || 'Equipped'}</span>` : ''}${opt.count > 1 ? `<span class="cnt">×${opt.count}</span>` : ''}${sk && sk.fx ? `<span class="tags">${sk.gen ? `<i class="pn t${sk.tier || 0}">${sk.n ? '#' + sk.n + (sk.tier ? ' · ' + TIERS[sk.tier].name : '') : '999 patterns'}</i>` : ''}${sk.anim ? '<i>Animated</i>' : ''}</span>` : ''}</button>`;
+  return `<button class="ic${opt.on ? ' on' : ''}" data-k="${key}"${opt.attr || ''} style="--rc:${r.col}"${opt.tab ? '' : ' tabindex="-1"'}><img alt="" ${pvSrc(key)}><small>${WNAME[w]}</small><b>${sk ? sk.name : 'Default'}</b>${opt.on ? `<span class="eq">${opt.badge || 'Equipped'}</span>` : ''}${opt.count > 1 ? `<span class="cnt">×${opt.count}</span>` : ''}${sk && sk.fx ? `<span class="tags">${sk.gen ? `<i class="pn t${sk.tier || 0}">${sk.n ? '#' + sk.n + (sk.tier ? ' · ' + TIERS[sk.tier].name : '') : '999 patterns'}</i>` : ''}${sk.anim ? '<i>Animated</i>' : ''}${sk.react ? '<i>Grows with kills</i>' : ''}</span>` : ''}</button>`;
 }
 // ---------- inventory ----------
-const SLOTW = ['ak', 'm4', 'awp', 'deagle', 'karambit', 'm9', 'butterfly', 'flip', 'stiletto', 'bowie'];
+const SLOTW = ['ak', 'm4', 'awp', 'deagle', 'glove', 'karambit', 'm9', 'butterfly', 'flip', 'stiletto', 'bowie'];
 let invFilter = 'all';
 function renderInv() {
   $('awpPick').innerHTML = ['', 'r700'].map(m => { const sk = SAVE.equip.awp, key = m ? (sk || 'awp') + '~r7' : sk || 'def_awp'; return cardHTML(key, { tab: true, on: (SAVE.awpm || '') === m, badge: 'Using', attr: ` data-awpm="${m}"` }).replace(/<small>.*?<\/small><b>.*?<\/b>/, `<small>Sniper rifle</small><b>${m ? 'R700' : 'AWP'}</b>`).replace(/<span class="tags">.*?<\/span>/, ''); }).join('');
   $('knifePick').innerHTML = KNIFE_ORDER.map(k => cardHTML(SAVE.equip[k] || 'def_' + k, { tab: true, on: settings.knife === k, badge: 'Carrying', attr: ` data-knife="${k}"` })).join('');
   $('invSlots').innerHTML = SLOTW.map(w => cardHTML(SAVE.equip[w] || 'def_' + w, { tab: true }).replace('class="ic', `data-slot="${w}" class="ic`)).join('');
-  const chips = [['all', 'All'], ['ak', 'AK-47'], ['m4', 'M4A4-S'], ['awp', 'AWP'], ['deagle', 'Deagle'], ['knife', 'Knives']];
+  const chips = [['all', 'All'], ['ak', 'AK-47'], ['m4', 'M4A4-S'], ['awp', 'AWP'], ['deagle', 'Deagle'], ['glove', 'Gloves'], ['knife', 'Knives']];
   $('invChips').innerHTML = chips.map(([k, l]) => `<button data-f="${k}" class="${invFilter === k ? 'on' : ''}">${l}</button>`).join('');
   // one card per finish; copies stack, and spare copies can be sold
   const stacks = new Map();
@@ -9573,20 +9680,33 @@ function rollSkin(cs = caseSel) {
   let list = pool(rr); for (let i = RORDER.indexOf(rr) + 1; !list.length && i < RORDER.length; i++) list = pool(RORDER[i]);
   return grown(pick(list));
 }
+// The store: every case is a collection. The first page is a wall of them, each with a tick per finish (lit when you own it); a collection's
+// own page lists its finishes by rarity, with the ones you're missing dimmed.
+const SHELVES = [['New', ['eclipse', 'apex', 'gloves']], ['Always moving, never the same twice', ['kinetic', 'genesis']], ['Places', ['dunes', 'frontier', 'metro']], ['After dark and in the forge', ['neon', 'phantom', 'forge']]];
+let caseOne = false;
+const ownBase = () => { const m = new Map(); for (const it of SAVE.inv) { const b = it.s.split('#')[0]; m.set(b, (m.get(b) || 0) + 1); } return m; };
+const csList = k => SKINS.filter(q => q.cs === k).sort((a, b) => RORDER.indexOf(a.r) - RORDER.indexOf(b.r));
+const ticks = (L, own) => `<div class="stTicks" aria-hidden="true">${L.map(q => `<i class="${own.has(q.id) ? 'on' : ''}" style="--rc:${RAR[q.r].col}"></i>`).join('')}</div>`;
 function renderCases() {
-  const C = CASES[caseSel];
-  $('caseSel').innerHTML = Object.entries(CASES).map(([k, c]) => `<button data-case="${k}" class="${k === caseSel ? 'on' : ''}"><img alt="" src="${casePic(k)}"><b>${c.name}</b>${SKINS.filter(s => s.cs === k).length} finishes</button>`).join('');
-  $('caseArt').style.backgroundImage = `url(${casePic(caseSel)})`; $('caseName').textContent = C.name; $('caseBlurb').textContent = C.blurb + ' Earn coins in matches: 10 a kill, +5 for a headshot, +15 for a knife kill, 5 a round won and 40 for winning the match. Deathmatch warmup pays 3 to 5 a kill.';
+  const own = ownBase(), C = CASES[caseSel]; $('caseSel').hidden = caseOne; $('caseOne').hidden = !caseOne;
+  if (!caseOne) {
+    const all = SKINS.filter(q => CASES[q.cs]), got = all.filter(q => own.has(q.id)).length;
+    $('caseSel').innerHTML = `<div class="shHead"><div><h2>Store</h2><p class="sub">${Object.keys(CASES).length} collections. Every case costs ${CASE_PRICE} coins and holds one finish from its collection.</p></div><div class="chSum"><b>${got}</b><span>of ${all.length} finishes owned</span></div></div>` + SHELVES.map(([name, ks], si) => `<div class="lbl">${name}</div><div class="stShelf${si ? '' : ' big'}">${ks.map(k => { const c = CASES[k], L = csList(k), n = L.filter(q => own.has(q.id)).length, top = L.filter(q => q.r === 'red' || q.r === 'pink').slice(0, si ? 2 : 3);
+      return `<button data-case="${k}" style="--c1:${c.col[0]};--c2:${c.col[1]}"><span class="stPic"><img alt="" src="${casePic(k)}"></span><span class="stFan">${top.map(q => `<img alt="" ${pvSrc(q.id)}>`).join('')}</span><span class="stTxt"><b>${c.name}</b><small>${n === L.length ? 'Complete' : `${n} of ${L.length} owned`}</small></span>${ticks(L, own)}</button>`; }).join('')}</div>`).join('');
+    return;
+  }
+  const L = csList(caseSel), n = L.filter(q => own.has(q.id)).length, tot = RORDER.reduce((a, r) => a + RAR[r].w, 0);
+  $('stHero').style.setProperty('--c1', C.col[0]); $('stHero').style.setProperty('--c2', C.col[1]);
+  $('caseArt').style.backgroundImage = `url(${casePic(caseSel)})`; $('caseName').textContent = C.name; $('caseBlurb').textContent = C.blurb;
+  $('caseOwn').innerHTML = `${ticks(L, own)}<small>${n === L.length ? 'Collection complete' : `${n} of ${L.length} owned`}</small>`; $('stCoins').textContent = `You have ${SAVE.coins}. Kills, rounds and wins earn more.`;
   $('openBtn').disabled = SAVE.coins < CASE_PRICE || opening;
   $('openBtn').textContent = SAVE.coins < CASE_PRICE ? `Need ${CASE_PRICE - SAVE.coins} more coins` : `Open · ${CASE_PRICE} coins`;
-  const tot = RORDER.reduce((a, r) => a + RAR[r].w, 0);
   $('odds').innerHTML = RORDER.filter(r => RAR[r].w).reverse().map(r => `<span style="--rc:${RAR[r].col}">${RAR[r].name} ${(RAR[r].w / tot * 100).toFixed(1)}%</span>`).join('');
-  const list = SKINS.filter(s => s.cs === caseSel && s.r !== 'gold').sort((a, b) => RORDER.indexOf(a.r) - RORDER.indexOf(b.r));
-  const knives = [...new Set(SKINS.filter(s => s.cs === caseSel && s.r === 'gold').map(s => KNIVES[s.w].name))];
-  $('caseGrid').innerHTML = list.map(s => cardHTML(s.id, { tab: true })).join('') + `<button class="ic" data-gold="1" style="--rc:${RAR.gold.col}"><img alt="" ${pvSrc((SKINS.find(s => s.cs === caseSel && s.r === 'gold') || {}).id)}><small>★ Rare Special Item</small><b>${knives.join(', ')}</b></button>`;
+  $('caseGrid').innerHTML = RORDER.map(q => { const G = L.filter(z => z.r === q); return G.length ? `<div class="stRar" style="--rc:${RAR[q].col}">${RAR[q].name}</div><div class="grid">${G.map(z => `<div class="stIt${own.has(z.id) ? ' own' : ''}">${cardHTML(z.id, { tab: true, count: own.get(z.id) || 0 })}${own.has(z.id) ? '<span class="stGot">Owned</span>' : ''}</div>`).join('')}</div>` : ''; }).join('');
 }
-$('caseGrid').onclick = e => { const c = e.target.closest('.ic'); if (!c || opening) return; const L = SKINS.filter(s => s.cs === caseSel).sort((a, b) => (a.r === 'gold') - (b.r === 'gold') || RORDER.indexOf(a.r) - RORDER.indexOf(b.r)).map(s => s.id); inspectOpen(L, Math.max(0, c.dataset.gold ? L.findIndex(id => SKIN[id].r === 'gold') : L.indexOf(c.dataset.k)), 'case'); };
-$('caseSel').onclick = e => { const b = e.target.closest('[data-case]'); if (!b || opening) return; caseSel = b.dataset.case; renderCases(); };
+$('caseGrid').onclick = e => { const c = e.target.closest('.ic'); if (!c || opening) return; const L = csList(caseSel).map(q => q.id); inspectOpen(L, Math.max(0, L.indexOf(c.dataset.k)), 'case'); };
+$('caseSel').onclick = e => { const b = e.target.closest('[data-case]'); if (!b || opening) return; caseSel = b.dataset.case; caseOne = true; renderCases(); $('stage').scrollTop = 0; };
+$('caseBack').onclick = () => { if (opening) return; caseOne = false; liveStop(); renderCases(); $('stage').scrollTop = 0; };
 let opening = false, lastWon = null;
 // ---------- the cases, and opening one ----------
 // A hard transit case, built here: a tray and a hinged lid, ribs, steel corners, two latches, foam, and a stencilled name.
@@ -9930,22 +10050,20 @@ function renderCh() {
   if (SAVE.chNew) { SAVE.chNew = 0; persist(); } $('chNew').hidden = true;
 }
 $('tabCh').onclick = e => { const q = e.target.closest('[data-cheq]'); if (q) { const id = q.dataset.cheq, w = SKIN[id].w; if (SAVE.equip[w] === id) delete SAVE.equip[w]; else SAVE.equip[w] = id; initAudio(); SFX.draw(); persist(); refreshSaveUI(); renderCh(); return; } const c = e.target.closest('.ic'); if (c) inspectOpen([c.dataset.k], 0, 'ch'); };
-// ---------- the menu's still picture of the chosen map ----------
-// Nothing behind the menu moves and nothing is drawn by the graphics card while the picture is up. Without the picture (offline, first
-// load) the live scene stands in, as before.
-const MPIC = { map: '', on: false, i: 0 };
+// ---------- the menu's picture of the chosen map ----------
+// The menu looks into the live map, empty and slowly drifting. A picture of the same view covers it while the map and its models load.
+const MPIC = { map: '', on: false, i: 0, t: 0, at: 0 };
 function envUrl(f, go, i = 0) { const b = lookBases('env'); if (i >= b.length) return go(''); const im = new Image(); im.onload = () => go(b[i] + f); im.onerror = () => envUrl(f, go, i + 1); im.src = b[i] + f; }
 function menuPic(map) {
-  if (MPIC.map === map) return; MPIC.map = map;
-  envUrl('menu_' + map + '.webp', u => { if (MPIC.map !== map) return; const L = $('menuPic').children; if (!u) { MPIC.on = false; for (const l of L) l.style.opacity = 0; return; } MPIC.i ^= 1; L[MPIC.i].style.backgroundImage = `url("${u}")`; L[MPIC.i].style.opacity = 1; L[MPIC.i ^ 1].style.opacity = 0; MPIC.on = true; });
+  if (MPIC.map === map) return; const first = !MPIC.map; MPIC.map = map; if (!first && MODELS.ready) return; // once the models are in, a map builds at once
+  envUrl('menu_' + map + '.webp', u => { if (MPIC.map !== map || !u) return; const L = $('menuPic').children; clearTimeout(MPIC.t); MPIC.t = 0; MPIC.at = performance.now(); MPIC.i ^= 1; L[MPIC.i].style.backgroundImage = `url("${u}")`; L[MPIC.i].style.opacity = 1; L[MPIC.i ^ 1].style.opacity = 0; MPIC.on = true; });
 }
-const stillMenu = () => game.state === 'menu' && MPIC.on && !window.__BS_TEST;
 // ---------- tabs ----------
 function showTab(t) {
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.t === t);
   $('tabPlay').hidden = t !== 'play'; $('stage').hidden = t === 'play';
   $('tabInv').hidden = t !== 'inv'; $('tabCases').hidden = t !== 'cases'; $('tabMarket').hidden = t !== 'market'; liveStop(); $('tabMP').hidden = t !== 'mp'; $('tabSet').hidden = t !== 'set'; $('tabProf').hidden = t !== 'prof'; $('tabCh').hidden = t !== 'ch'; $('menu').dataset.tab = t;
-  if (t === 'ch') renderCh();
+  if (t === 'ch') renderCh(); if (t === 'cases') caseOne = false;
   if (t === 'prof') renderProf();
   if (t === 'market') { mkMsg = ''; mkArm = ''; renderMarket(); if (NET.avail) mkLoad(); }
   if (t === 'set') xhUI();
@@ -10029,7 +10147,7 @@ if (!window.__BS_TEST && !window.__BS_NOREAL) { // the backdrop fades in when it
   const go = () => { if (!REAL.ready && !REAL.failed && performance.now() - t0 < 30000) return setTimeout(go, 100); pb.disabled = false; pb.textContent = 'PLAY'; setTimeout(() => { canvas.style.transition = 'opacity .7s'; canvas.style.opacity = 1; setTimeout(() => { canvas.style.transition = canvas.style.opacity = ''; }, 900); }, 250); }; go();
 }
  $('menu').dataset.tab = 'play'; chGrant(true); refreshSaveUI(); renderMP(); netConnect(); profAutoLogin();
-window.__bs = { dropCast() { MCAST.forEach(dropChar); MCAST = []; }, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, casePic, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
+window.__bs = { loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, casePic, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8d99a6); sc.environment = envFor('office');
     sc.add(new THREE.HemisphereLight(0xffffff, 0x666055, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(2, 3, 2); sc.add(d);
     const sk = skin ? SKIN[skin] : null, m = KNIVES[type] ? knifeModelOf(type, sk) : gunModel(type, sk);
@@ -10276,6 +10394,22 @@ h1,h2,h3,button,.lil{font-family:'Barlow Condensed',Impact,sans-serif;font-weigh
 .btn{letter-spacing:.03em!important;text-transform:none!important;font:600 17px 'Barlow Condensed','Arial Narrow',sans-serif!important}
 .bdg{display:inline-block;object-fit:contain;vertical-align:middle}.rk{gap:4px!important}.rk .bdg{width:26px;height:26px;margin:-6px 0}
 .shHead{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:18px}
+/* store */
+.stShelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.stShelf>button,.stBack{text-transform:none!important;letter-spacing:0!important}
+.stShelf>button{position:relative;display:grid;grid-template-rows:auto 1fr auto;min-height:176px;padding:14px 16px 0;border:0;cursor:pointer;text-align:left;color:var(--ink);overflow:hidden;background:radial-gradient(90% 120% at 84% 8%,color-mix(in srgb,var(--c1) 34%,transparent),transparent 62%),linear-gradient(200deg,color-mix(in srgb,var(--c2) 30%,#111315),#0e1012 70%);transition:filter .15s}
+.stShelf.big>button{min-height:286px}.stShelf>button:hover{filter:brightness(1.18)}
+.stTxt{position:relative;z-index:2;align-self:start;grid-row:1}.stTxt b{display:block;font:600 24px/1.05 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.01em}.big .stTxt b{font-size:33px}.stTxt small{font:400 14px/1.5 Barlow,'Segoe UI',Arial,sans-serif;color:#c0bcaf}
+.stPic{position:absolute;right:-19%;bottom:2px;width:92%;z-index:1;transition:transform .25s}.stPic img{width:100%;display:block;filter:drop-shadow(0 16px 18px rgba(0,0,0,.55))}.big .stPic{width:104%;right:-24%;bottom:6px}.stShelf>button:hover .stPic{transform:translateY(-5px)}
+.stFan{position:relative;z-index:1;grid-row:2;align-self:end;display:block;width:50%;margin-bottom:12px}.stFan img{display:block;width:100%;aspect-ratio:2.5/1;object-fit:contain;margin:-3px 0;filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}.stFan img[data-pv]{opacity:0}
+.stTicks{display:flex;gap:3px;height:6px;margin:0 0 12px;position:relative;z-index:2}.stTicks i{flex:1;background:color-mix(in srgb,var(--rc) 26%,#1c1d1f)}.stTicks i.on{background:var(--rc);box-shadow:0 0 8px color-mix(in srgb,var(--rc) 60%,transparent)}
+.stBack{background:none;border:0;padding:0 0 12px;cursor:pointer;color:#b3b0a4;font:500 16px Barlow,'Segoe UI',Arial,sans-serif}.stBack::before{content:'';display:inline-block;width:8px;height:8px;border-left:2px solid;border-bottom:2px solid;transform:rotate(45deg);margin:0 9px 1px 3px}.stBack:hover{color:#fff}
+.stHero{display:grid;grid-template-columns:minmax(260px,40%) 1fr;gap:18px;align-items:center;padding:10px 30px 16px 10px;background:radial-gradient(60% 130% at 18% 40%,color-mix(in srgb,var(--c1) 30%,transparent),transparent 70%),linear-gradient(100deg,color-mix(in srgb,var(--c2) 30%,#111315),#0e1012 70%)}
+.stHero .caseArt{width:100%!important;background:center/contain no-repeat;min-height:170px}.stHero h2{font-size:46px!important;color:#fff!important}.stHero p{margin:0 0 14px;max-width:62ch;font:400 15px/1.5 Barlow,'Segoe UI',Arial,sans-serif!important;color:#c7c3b6!important}
+#caseOwn{max-width:460px;margin-bottom:16px}#caseOwn .stTicks{margin:0 0 6px}#caseOwn small{font:400 14px Barlow,'Segoe UI',Arial,sans-serif;color:#b3b0a4}.stBuy{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.stBuy span{font:400 14px Barlow,'Segoe UI',Arial,sans-serif;color:#a9a69b}
+#openBtn{background:var(--acc)!important;color:#14140f!important;border:0!important;font:600 21px 'Barlow Condensed','Arial Narrow',sans-serif!important;letter-spacing:.03em!important;padding:12px 26px!important}#openBtn:disabled{background:rgba(255,255,255,.12)!important;color:#c7c3b6!important}
+.stRar{margin:24px 0 9px;padding-left:11px;box-shadow:inset 3px 0 0 var(--rc);font:600 19px/1.2 'Barlow Condensed','Arial Narrow',sans-serif;color:var(--ink)}
+.stIt{position:relative}.stIt .ic{width:100%}.stIt:not(.own) .ic>img{filter:brightness(.72) saturate(.75)!important}.stIt:hover .ic>img{filter:none!important}.stGot{position:absolute;left:9px;top:8px;font:500 13px Barlow,'Segoe UI',Arial,sans-serif;color:#cfe8d2;text-shadow:0 1px 3px #000}
+@media (max-width:1180px){.stHero{grid-template-columns:1fr}.stShelf{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* challenges */
 .chSum{text-align:right;white-space:nowrap;color:#a9a69b;font:400 14px Barlow,'Segoe UI',Arial,sans-serif}.chSum b{font:600 40px/1 'Barlow Condensed','Arial Narrow',sans-serif;color:var(--ink);margin-right:8px}
 .chGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(262px,1fr));gap:12px}.chCard{background:#111315;display:flex;flex-direction:column}

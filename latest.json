@@ -1,15 +1,15 @@
 {
- "version": "1.24.0",
+ "version": "1.25.0",
  "launcher": 2,
- "notes": "New menu: a still picture of each map, a plain list and one bar to start a match, and it no longer works your graphics card. New rank medals, profile and progress bar. Twelve challenges, each with its own animated skin you can only earn by playing.",
+ "notes": "Three new cases: Eclipse (deep space in motion), Apex (living animals) and Gloves, worn with every weapon. Awakening finishes crack open brighter with every kill. A new store that shows every collection and how much of it you own. The menu looks into the live map again, now without soldiers.",
  "files": {
   "game": {
-   "path": "releases/1.24.0/index.html",
-   "sha256": "5a687b831c01b95cafeb6aa90b03a4a2bbf92b3b7f5b754f7876b84366240e50"
+   "path": "releases/1.25.0/index.html",
+   "sha256": "66ae7c40601897afde111753d04fe0f89b9d4d9cbd4e58fd89da663e5e6a120c"
   },
   "core": {
-   "path": "releases/1.24.0/core.js",
-   "sha256": "3f123c1c33da458c56201b44b9f3e70889efdc62840557f95aa3e66ea63ee26b"
+   "path": "releases/1.25.0/core.js",
+   "sha256": "38c28b8498fafcc931490fa28abfad59eb8589b72bb4d828c92c72e4513c4dd0"
   }
  },
  "zip": ""
