@@ -1,15 +1,15 @@
 {
- "version": "1.21.3",
+ "version": "1.22.0",
  "launcher": 2,
- "notes": "The old stand-in soldiers no longer flash up in the menu while the game loads. Soldiers from earlier matches are now cleared from graphics memory, so long sessions stay smooth.",
+ "notes": "Smokes and flashes always throw now. New HE grenade (7 in the buy menu, up to 50 damage, cover stops it). Crouch walking no longer stops you dead. The kill cam shows the crosshair and AWP scope. New M4 front end and arm, slimmer karambit, corrected M9 blade, new inspects for five knives, and Frostbite is now glacier ice.",
  "files": {
   "game": {
-   "path": "releases/1.21.3/index.html",
-   "sha256": "3bfd7138e74e9d4cff71a7e5a1483f64f5407e13b1125544031a12de406e9b95"
+   "path": "releases/1.22.0/index.html",
+   "sha256": "2afd75908b921ab67d373d3ef5e09762b52bebd8ca9a89f56738c0e057c9c041"
   },
   "core": {
-   "path": "releases/1.21.3/core.js",
-   "sha256": "d3e1ecd0c969c40d217b465be0e740e4d59fdab1a823bdc3fbd37869eaef22c2"
+   "path": "releases/1.22.0/core.js",
+   "sha256": "0ad668eb205f01f9cd607d228adc5009bf436e0914d1156add8b9ec5e50ec226"
   }
  },
  "zip": ""
