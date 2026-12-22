@@ -64,6 +64,7 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - Kill cam: `KC` records positions about 20 times a second and replays them through the killer's eyes.
 - Market: listings live in the server's `market.json`. Whatever a player is owed waits as a numbered receipt that the game applies once (`applyReceipts`, `settle`).
 - Sound: `REALSFX` replaces the generated `SFX` methods once the banks are in; the generated ones are only the fallback. `snd(key, pos, volume)` plays a take. Levels were balanced by measurement (loudest 100 ms), own guns on top. `actFoley` plays plant and defuse sounds for everyone.
+- Volume sliders: `AUD` lists them, `AUDCAT` maps a sound bank's name to a slider, `applyVol` sets the master and ambience. A new bank needs an `AUDCAT` entry. The settings panel (`#tabSet`) moves into `#setOver` during a match (`matchSettings`).
 - Smoothness (`STILL` block): the map's shadows are drawn once and copied each frame, then only soldiers are drawn into them; `mapGroup` positions are frozen, so anything that moves inside it must update its own matrix. New scenery triggers a refresh and a hidden warm-up frame. Off-screen soldiers are skipped (`cullMen`).
 - Avoid: refracting glass (`transmission`) and one material shared between two scenes or between skinned and plain meshes. Each makes three.js redo work every frame.
 - Online movement: `updateNetEnt` plays received positions back about 0.1 s late at an even speed.

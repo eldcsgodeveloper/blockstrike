@@ -1,15 +1,15 @@
 {
- "version": "1.19.1",
+ "version": "1.20.0",
  "launcher": 2,
- "notes": "Crouching with Ctrl while scrolling no longer zooms the browser.",
+ "notes": "Audio settings: separate sliders for weapons, footsteps, bomb and grenades, hits, ambience, music and menus. Settings can now be opened from the pause screen during a match.",
  "files": {
   "game": {
-   "path": "releases/1.19.1/index.html",
-   "sha256": "3b0da8b9c70e02e9df37d0e1bc1d9a362a753a913df533472db0c5585397c0f0"
+   "path": "releases/1.20.0/index.html",
+   "sha256": "85ef25a03b64c44a16332c305a180c95591fff88bd5c097df1d28ddf4fee77c4"
   },
   "core": {
-   "path": "releases/1.19.1/core.js",
-   "sha256": "70e4bba95ae64230b92335abf01d58a98940fbec21f69666b9f929aba9bece09"
+   "path": "releases/1.20.0/core.js",
+   "sha256": "d69a2fe5466d66f5dd4e2905bcf369bb6667ab04c55fab3da73bfe8824b8365b"
   }
  },
  "zip": ""
