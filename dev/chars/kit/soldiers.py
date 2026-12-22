@@ -204,6 +204,6 @@ def k_t_b(g, TS, HS, SH, PN): # raider: black carrier over a grey jacket, knitte
 SOLDIERS = dict(ct_a=dict(kit=k_ct_a, top='cloA', bot='cloA', boot='boot', glove='glovT', skin=tone((.86, .8, .74), .5, 1)), ct_b=dict(kit=k_ct_b, top='cloB', bot='panB', boot='boot', glove='glovT', skin=tone((.84, .78, .71), .4, 2)),
     t_a=dict(kit=k_t_a, top='cloC', bot='panC', boot='bootK', glove='glovK', skin=tone((.8, .74, .67), .45, 3), grow=.12), t_b=dict(kit=k_t_b, top='cloD', bot='panD', boot='bootK', glove='glovK', skin=tone((.86, .8, .74), .4, 4), grow=.12))
 import re
-for n in sys.argv[1:]:
+for n in (sys.argv[1:] if __name__ == '__main__' else []):
     try: run(n)
     except Exception: import traceback; print('FAIL', n); traceback.print_exc()

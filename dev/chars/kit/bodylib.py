@@ -127,11 +127,19 @@ def finish_soldier(g, name, cloth, drop, keep, px=2048, kit_tris=13000, skinfix=
         w = np.zeros(len(bones)); 
         for _, i, d in kt.find_n(p, k): w[T0] += D[i][T0]/(d+3)
         return w/w.sum()
+    ka = kdtree.KDTree(len(PP)); [ka.insert(p, i) for i, p in enumerate(PP)]; ka.balance()
+    def near(p, k=8):
+        w = np.zeros(len(bones)); 
+        for _, i, d in ka.find_n(p, k): w += D[i]/(d+.15)
+        return w/w.sum()
     lows, highs, ngear = [], [], 0
     def flag(o, v): a = o.data.attributes.new('cloth', 'INT', 'FACE'); a.data.foreach_set('value', [v]*len(o.data.polygons))
-    for h, n, m in cloth:
-        lo = copyo(h); full = sum(len(p.vertices)-2 for p in lo.data.polygons); mod(lo, 'TRIANGULATE'); mod(lo, 'DECIMATE', ratio=min(1, n/full)); apply_all(lo); lo.data.materials.clear(); lo.data.materials.append(mat(m)); lo.data.shade_smooth(); flag(lo, 1); lows.append(lo)
-        mod(h, 'SUBSURF', levels=1); apply_all(h); h.data.materials.clear(); h.data.materials.append(mat(m)); h.data.shade_smooth(); highs.append(h)
+    for h, n, m, *own in cloth:
+        lo = own[0] if own else copyo(h); full = sum(len(p.vertices)-2 for p in lo.data.polygons); mod(lo, 'TRIANGULATE'); mod(lo, 'DECIMATE', ratio=min(1, n/full)); apply_all(lo); lo.data.materials.clear(); lo.data.materials.append(mat(m if isinstance(m, str) else m[0][0])); lo.data.shade_smooth(); flag(lo, 1); lows.append(lo)
+        (mod(h, 'SUBSURF', levels=1) if not own else None); apply_all(h); h.data.materials.clear()
+        if isinstance(m, str): h.data.materials.append(mat(m))
+        else: [h.data.materials.append(mat(q)) for q in m[0]]; h.data.polygons.foreach_set('material_index', m[1])   # several materials: names, and which one each face has
+        h.data.shade_smooth(); highs.append(h)
     KL = []
     for k, (m, n) in keep.items(): o = obj(g, [k]); full = len(o.data.polygons); (mod(o, 'DECIMATE', ratio=n/full) if n < full else None); apply_all(o); KL.append((o, m, 60, None))
     # kit: join by how it moves, weights first
@@ -144,6 +152,7 @@ def finish_soldier(g, name, cloth, drop, keep, px=2048, kit_tris=13000, skinfix=
             for b in bones: o.vertex_groups.new(name=b)
             P = co(o); 
             if w == 'rigid': c = torso(P.mean(0), 40); L = [(i, c) for i in range(len(P))]
+            elif w == 'near': L = [(i, near(p)) for i, p in enumerate(P)]
             elif w == 'torso': L = [(i, torso(p)) for i, p in enumerate(P)]
             else: c = np.zeros(len(bones)); [c.__setitem__(bones.index(b), v) for b, v in w.items()]; L = [(i, c) for i in range(len(P))]
             for i, c in L:
