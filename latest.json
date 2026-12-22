@@ -1,15 +1,15 @@
 {
- "version": "1.21.1",
+ "version": "1.21.2",
  "launcher": 2,
- "notes": "Fix for hosting: the invite link no longer fails silently. It retries by itself, tries a second kind of connection on networks that block the first, and says what went wrong if it can't connect. Press restart after updating.",
+ "notes": "Hosting: Cloudflare is currently slow to switch new invite links on, so links looked ready but didn't open. The game now waits until a link really works, and there is a new backup link button that uses a different service. Leftover copies of the server close themselves. Press restart after updating.",
  "files": {
   "game": {
-   "path": "releases/1.21.1/index.html",
-   "sha256": "2dae1bb3f2e43764ac6044341e83ed877ed9a843118768f52aba08d225027c73"
+   "path": "releases/1.21.2/index.html",
+   "sha256": "0dcfa88070cc222cc4523e541aad49612d74ea6d0d4c2b16e634d6ace2fc7913"
   },
   "core": {
-   "path": "releases/1.21.1/core.js",
-   "sha256": "1329a9fbc22e2c27049796912bd02952e881bb1f136f786e556e724cc4ddd389"
+   "path": "releases/1.21.2/core.js",
+   "sha256": "508af6bedb8eead9c93e1ce76bff0e7cf745396d014d8c26cd78175419f9073b"
   }
  },
  "zip": ""

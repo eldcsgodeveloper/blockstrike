@@ -8566,7 +8566,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.21.1';
+const GAME_VERSION = '1.21.2';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -8972,6 +8972,8 @@ const TUNWHY = { // what went wrong with the invite link, and what to do
   cloudflare: 'Cloudflare refused to make a link. Its free links are sometimes down for a while: try again in a few minutes.',
   udp: 'A link was made, but this network blocked its connection. Turn off any VPN or firewall, or try another network, then try again.',
   blocked: 'Windows or your antivirus stopped cloudflared from running. Allow it, then try again.',
+  nossh: 'The backup link needs Windows\' own SSH program. In Windows Settings, open Optional features and add OpenSSH Client, then try again.',
+  backup: 'The backup link (localhost.run) didn\'t pass its test. Try it again, or try the normal link.',
   exited: 'Cloudflare\'s tool closed by itself. Try again; BlockStrike-log.txt in the game folder has the reason.' };
 async function tunApi(op) {
   try { const r = await fetch('/api/tunnel', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op }) } : {}); TUNS = await r.json(); } catch (e) { TUNS = { state: 'error', err: 'server', url: '' }; }
@@ -8979,16 +8981,19 @@ async function tunApi(op) {
 }
 function renderTun() {
   const box = $('tunBox'); if (!box) { clearTimeout(tunPoll); return; }
-  const T = TUNS, url = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(T.url || '') ? T.url : '';
+  const T = TUNS, url = /^https:\/\/[a-z0-9-]+\.(trycloudflare\.com|lhr\.life|lhr\.rocks|lhrtunnel\.link|localhost\.run)$/.test(T.url || '') ? T.url : '', bk = T.via === 'backup', bkBtn = `<button class="btn alt" id="tunBackup">Use the backup link</button>`, bkSay = '<p class="sub" style="margin:8px 0 0">The backup goes through localhost.run, a different free service. Nothing to install.</p>';
   let h = '';
   if (T.state === 'live' && url) h = `<p>Send your friends this link. They open it, press Join and they're in:</p><div class="tunLink"><code>${url}</code><button class="btn" id="tunCopy">Copy link</button></div><p class="sub" style="margin:6px 0 0">The link stays up while the game is running. You get a new one each time you start it.${tunMsg ? ' ' + tunMsg : ''}</p><div class="profForm"><button class="btn alt" id="tunStop">Stop link</button></div>`;
+  else if (T.state === 'publishing' && url) h = `<p>${T.wait < 45 ? 'Connected. Waiting for Cloudflare to switch the address on…' : `<b>Your link is made, but Cloudflare hasn't switched its address on yet</b> (${T.wait < 90 ? 'about a minute' : Math.round(T.wait / 60) + ' minutes'} so far). This is a delay on Cloudflare's side, not your PC. It can take 20 minutes or more. Leave this open and it will change to ready by itself.`}</p><div class="tunLink"><code style="opacity:.5">${url}</code></div><div class="profForm">${T.wait < 45 ? '' : bkBtn}<button class="btn alt" id="tunStop">Cancel</button></div>${T.wait < 45 ? '' : bkSay}`;
+  else if (bk && (T.state === 'starting' || T.state === 'connecting')) h = `<p>${T.state === 'starting' ? 'Starting the backup link…' : 'Backup link made. Testing it from the outside…'}</p><div class="profForm"><button class="btn alt" id="tunStop">Cancel</button></div>`;
   else if (T.state === 'connecting') h = `<p>Link made, waiting for it to go live (usually 10 to 60 seconds)…</p><div class="tunLink"><code style="opacity:.6">${url}</code></div><div class="profForm"><button class="btn alt" id="tunStop">Cancel</button></div>`;
   else if (T.state === 'starting') h = `<p>${T.tries > 1 ? `Cloudflare didn't connect that time. Trying again (${T.tries} of 5)…` : 'Starting the invite link…'}</p><div class="profForm"><button class="btn alt" id="tunStop">Cancel</button></div>`;
   else if (T.err === 'missing') h = `<p>The invite link uses Cloudflare's free <b>cloudflared</b> tool, which isn't installed on this PC yet.</p>${T.win ? `<div class="profForm"><button class="btn" id="tunInstall">Install it</button><button class="btn alt" id="tunGo">I've installed it, get the link</button></div><p class="sub" style="margin:6px 0 0">Install it opens a PowerShell window that installs it for you. When it says Done, press the second button.</p>` : `<p class="sub">Install it from cloudflare.com (search "cloudflared download"), then press the button.</p><div class="profForm"><button class="btn" id="tunGo">Get invite link</button></div>`}`;
   else if (T.err === 'installing') h = `<p>A PowerShell window is installing cloudflared. When it says <b>Done</b>, press the button.</p><div class="profForm"><button class="btn" id="tunGo">Get invite link</button></div>`;
-  else h = `<p>One click makes a free link to this PC that works over the internet, no router or VPN setup.${T.state === 'error' && TUNWHY[T.err || 'exited'] ? '</p><p class="mpStatus">No link this time. ' + TUNWHY[T.err || 'exited'] : ''}</p><div class="profForm"><button class="btn" id="tunGo">Get invite link</button></div>`;
+  else h = `<p>One click makes a free link to this PC that works over the internet, no router or VPN setup.${T.state === 'error' && TUNWHY[T.err || 'exited'] ? '</p><p class="mpStatus">No link this time. ' + TUNWHY[T.err || 'exited'] : ''}</p><div class="profForm"><button class="btn" id="tunGo">Get invite link</button>${T.state === 'error' ? bkBtn : ''}</div>${T.state === 'error' ? bkSay : ''}`;
   box.innerHTML = h;
   if ($('tunGo')) $('tunGo').onclick = () => { tunMsg = ''; TUNS = { ...TUNS, state: 'starting', err: '' }; renderTun(); tunApi('start'); };
+  if ($('tunBackup')) $('tunBackup').onclick = () => { tunMsg = ''; TUNS = { ...TUNS, state: 'starting', via: 'backup', err: '' }; renderTun(); tunApi('backup'); };
   if ($('tunStop')) $('tunStop').onclick = () => tunApi('stop');
   if ($('tunInstall')) $('tunInstall').onclick = () => tunApi('install');
   if ($('tunCopy')) $('tunCopy').onclick = () => { (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => { tunMsg = 'Copied.'; renderTun(); }, () => { const r = document.createRange(); r.selectNodeContents(box.querySelector('code')); getSelection().removeAllRanges(); getSelection().addRange(r); tunMsg = 'Press Ctrl+C to copy.'; renderTun(); }); };
@@ -9845,6 +9850,7 @@ h1,h2,h3,button,.lil{font-family:'Barlow Condensed',Impact,sans-serif;font-weigh
 #openBtn{background:rgba(200,176,106,.1)!important;border:1px solid var(--acc)!important;color:var(--ink)!important;border-radius:0!important;box-shadow:none!important;font:600 16px 'Barlow Condensed','Arial Narrow',sans-serif!important;letter-spacing:.3em!important}
 #openBtn:hover:not(:disabled){background:var(--acc)!important;color:#15140f!important}
 .mpCard,.mpRow input,.profForm input{border-radius:0!important}
+.mpCard{background:rgba(255,255,255,.035)!important;border:1px solid var(--line)}.mpCard code,.tunLink code{background:#0b0c0a!important;color:#e6d49a!important;border-radius:0!important}.mpP{border-bottom-color:var(--line)!important}.mpP.empty{background:none!important;text-align:left;padding:6px 0!important}.mpStatus{background:rgba(160,50,38,.22)!important;border-left:2px solid #c9685a;border-radius:0!important;color:#eec5bd!important}.profForm:has(#tunBackup){margin-top:12px}
 /* coin toss */
 #coinToss{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:60;pointer-events:none;background:radial-gradient(circle at 50% 45%,rgba(0,0,0,.25),rgba(0,0,0,.62))}
 #coinToss[hidden]{display:none}

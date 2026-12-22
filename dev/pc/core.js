@@ -28,7 +28,7 @@ function fatal(msg, err) {
 }
 process.on('uncaughtException', err => { if (BS.onCrash) BS.onCrash(err); fatal('unexpected error', err); });
 
-const CORE_VERSION = '1.21.1';
+const CORE_VERSION = '1.21.2';
 const VERSION = BS.version || CORE_VERSION;
 const START_PORT = Number(process.env.BS_PORT || process.env.PORT || process.argv[2] || 27015);
 const PORTS = [START_PORT, 27016, 27017, 27018, 27019, 27020, 28015, 28960, 29015, 31415, 37015, 41015, 0];
@@ -121,13 +121,13 @@ function profileApi(body, addr) {
   return { ok: false, why: 'bad' };
 }
 // requests that come through a tunnel (Cloudflare etc.) arrive from this PC but are really from the internet
-const viaProxy = req => !!(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.headers['cf-ray']);
+const viaProxy = req => !!(req.fromTunnel || req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.headers['cf-ray']);
 const clientAddr = req => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 
 // ---------- one-click invite link: run a Cloudflare quick tunnel for the player ----------
 // cloudflared prints a random https://....trycloudflare.com address that forwards to this server. The game's Online tab
 // starts and stops it, so nobody has to type commands into PowerShell.
-const TUN = { proc: null, url: '', state: 'off', err: '', checkT: null, tries: 0, tail: [] };
+const TUN = { proc: null, url: '', state: 'off', err: '', checkT: null, tries: 0, tail: [], since: 0, via: 'cloudflare' };
 const TUN_TRIES = 5, TUN_WAIT = Number(process.env.BS_TUN_WAIT) || 25000;
 function cloudflaredBin() {
   const c = [];
@@ -140,7 +140,7 @@ function cloudflaredBin() {
 }
 function startTunnel() {
   if (TUN.proc || TUN.state === 'starting' || TUN.state === 'connecting') return;
-  Object.assign(TUN, { state: 'starting', url: '', err: '', tries: 0, tail: [] }); runTunnel();
+  Object.assign(TUN, { state: 'starting', url: '', err: '', tries: 0, tail: [], since: 0, via: 'cloudflare' }); runTunnel();
 }
 // One attempt. Cloudflare sometimes refuses or drops a new link, and some networks block its usual connection (QUIC over UDP),
 // so a failed attempt is followed by another, every second one over plain HTTPS (http2). The player only hears about it if all fail.
@@ -171,9 +171,8 @@ function runTunnel() {
     if (m && !TUN.url) { TUN.url = m[0]; TUN.state = 'connecting'; log('  Invite link: ' + TUN.url + ' (going live...)'); probeT = setTimeout(probe, 9000); }
     if (/\b429\b|Too Many Requests/i.test(t)) why = 'busy';
     else if (/failed to request quick Tunnel|Unauthorized/i.test(t)) why = /dial tcp|lookup|timeout|refused|no such host|TLS|certificate/i.test(t) ? 'network' : 'cloudflare';
-    // connected to Cloudflare. A new name takes a few seconds to appear, and asking too early makes the PC remember "no such name",
-    // so wait before checking it, and trust the connection if this PC still can't look the name up
-    if (!up && TUN.url && /Registered tunnel connection|Connection [0-9a-f-]+ registered/i.test(t)) { up = true; clearTimeout(TUN.checkT); TUN.checkT = setTimeout(() => checkLive(p, live, 0), Math.min(4000, TUN_WAIT)); }
+    // connected. The address may still not exist for anyone: Cloudflare publishes the name separately, sometimes many minutes later
+    if (!up && TUN.url && /Registered tunnel connection|Connection [0-9a-f-]+ registered/i.test(t)) { up = true; clearTimeout(TUN.checkT); clearTimeout(probeT); TUN.state = 'publishing'; TUN.since = Date.now(); log('  Invite link: connected. Waiting for Cloudflare to publish the address...'); waitName(p, live); }
   };
   const onData = d => { buf += d; const L = buf.split(/\r?\n/); buf = L.pop().slice(-4000); for (const t of L) onLine(t); };
   p.stdout.on('data', onData); p.stderr.on('data', onData);
@@ -184,10 +183,63 @@ function runTunnel() {
     failed(why || 'exited');
   });
 }
-function checkLive(p, live, n) {
-  if (TUN.proc !== p || !TUN.url) return; let done = false;
-  const next = ok => { if (done || TUN.proc !== p) return; done = true; if (ok || n >= 5) return live(); TUN.checkT = setTimeout(() => checkLive(p, live, n + 1), 2500); };
-  const r = https.get(TUN.url + '/api/info', { timeout: 4000 }, x => { x.resume(); next(x.statusCode === 200); }); r.on('error', () => next(false)); r.on('timeout', () => r.destroy());
+// Is the name in public DNS? Asked over HTTPS from Google and Cloudflare, never this PC's own lookup: asking that too early makes it
+// remember "no such name". true, false, or null when neither could be asked.
+function nameExists(host, cb) {
+  const Q = process.env.BS_DNS ? [process.env.BS_DNS] : ['https://dns.google/resolve', 'https://cloudflare-dns.com/dns-query']; let left = Q.length, said = null, done = false;
+  const got = v => { if (done) return; if (v !== null) said = said || v; if (v || !--left) { done = true; cb(said); } };
+  for (const u of Q) {
+    let once = false; const one = v => { if (!once) { once = true; got(v); } };
+    const q = (u.startsWith('http:') ? http : https).get(u + '?type=A&name=' + host, { headers: { Accept: 'application/dns-json' }, timeout: 5000 }, x => { let d = ''; x.on('data', c => { d += c; }); x.on('end', () => { try { const j = JSON.parse(d); one(j.Status === 0 && Array.isArray(j.Answer) && j.Answer.length > 0 ? true : j.Status === 3 || j.Status === 0 ? false : null); } catch (e) { one(null); } }); });
+    q.on('error', () => one(null)); q.on('timeout', () => q.destroy());
+  }
+}
+function waitName(p, live) {
+  if (TUN.proc !== p || !TUN.url) return;
+  nameExists(new URL(TUN.url).host, yes => {
+    if (TUN.proc !== p || TUN.state !== 'publishing') return; if (yes) return live();
+    if (yes === null) { // this network can't ask: try the link itself
+      const q = https.get(TUN.url + '/api/info', { timeout: 4000 }, x => { x.resume(); if (x.statusCode === 200 && TUN.proc === p) live(); }); q.on('error', () => {}); q.on('timeout', () => q.destroy());
+    }
+    TUN.checkT = setTimeout(() => waitName(p, live), Date.now() - TUN.since < 60000 ? 4000 : 12000);
+  });
+}
+// ---------- the backup link: localhost.run, through the SSH program that comes with Windows, macOS and Linux ----------
+// Only started when the player presses its button. It gets a door of its own, so visitors through it can never pass for the person
+// at this PC, and it is tried from the outside (page and game connection) before it is shown as live.
+let tunDoor = null;
+function openDoor(cb) {
+  if (tunDoor) return cb(tunDoor.address().port);
+  const d = http.createServer((q, a) => { q.fromTunnel = true; server.emit('request', q, a); });
+  d.on('upgrade', (q, k, h) => { q.fromTunnel = true; server.emit('upgrade', q, k, h); });
+  d.on('error', () => cb(0)); d.listen(0, '127.0.0.1', () => { tunDoor = d; cb(d.address().port); });
+}
+function sshBin() { const f = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe'); try { if (process.platform === 'win32' && fs.statSync(f).isFile()) return f; } catch (e) {} return 'ssh'; }
+function startBackup() {
+  stopTunnel(); Object.assign(TUN, { state: 'starting', err: '', tries: 1, tail: [], since: Date.now(), via: 'backup' });
+  openDoor(door => {
+    if (TUN.via !== 'backup' || TUN.state !== 'starting' || TUN.proc) return; if (!door) { TUN.state = 'error'; TUN.err = 'backup'; return; }
+    try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
+    let p, over = false, buf = '';
+    const failed = why => { if (over || (p && TUN.proc !== p)) return; over = true; clearTimeout(TUN.checkT); TUN.proc = null; TUN.url = ''; TUN.state = 'error'; TUN.err = why; try { if (p) p.kill(); } catch (e) {} log('  Backup link failed (' + why + ').' + (TUN.tail.length ? ' ssh said: ' + TUN.tail.slice(-3).join(' | ') : '')); };
+    try { p = spawn(sshBin(), ['-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile="' + path.join(DATA_DIR, 'backup-link-host').replace(/\\/g, '/') + '"', '-o', 'ServerAliveInterval=30', '-o', 'ExitOnForwardFailure=yes', '-o', 'ConnectTimeout=15', '-R', '80:127.0.0.1:' + door, 'nokey@localhost.run'], { windowsHide: true }); }
+    catch (e) { return failed('nossh'); }
+    TUN.proc = p; p.on('error', e => failed(e.code === 'ENOENT' ? 'nossh' : 'backup')); p.stdin.on('error', () => {});
+    const onLine = t => {
+      if (!t.trim()) return; TUN.tail.push(t.trim().slice(0, 200)); if (TUN.tail.length > 12) TUN.tail.shift();
+      const m = t.match(/tunneled with tls termination,?\s*(https:\/\/[a-z0-9-]+\.(?:lhr\.life|lhr\.rocks|lhrtunnel\.link|localhost\.run))/); if (!m || m[1] === TUN.url) return;
+      TUN.url = m[1]; TUN.state = 'connecting'; clearTimeout(TUN.checkT); log('  Backup link: ' + TUN.url + ' (testing it...)'); tryOut(0); // the service changes the address every few hours
+    };
+    const tryOut = n => {
+      if (over || TUN.proc !== p) return; const W = (BS.ws || require('ws')).WebSocket || BS.ws, url = TUN.url; let done = false, w;
+      const end = ok => { if (done || over || TUN.proc !== p || TUN.url !== url) return; done = true; try { w.close(); } catch (e) {} if (ok) { TUN.state = 'live'; log('  Backup link is live: ' + url); } else if (n < 8) TUN.checkT = setTimeout(() => tryOut(n + 1), 2500); else failed('backup'); };
+      try { w = new W((process.env.BS_BACKUP_WS || url.replace('https:', 'wss:')) + '/ws', { handshakeTimeout: 6000 }); } catch (e) { return end(false); }
+      w.on('message', m => { let j = {}; try { j = JSON.parse(m); } catch (e) {} if (j.t === 'welcome') end(true); }); w.on('error', () => end(false)); w.on('close', () => end(false));
+    };
+    const onData = d => { buf += d; const L = buf.split(/\r?\n/); buf = L.pop().slice(-4000); for (const t of L) onLine(t); };
+    p.stdout.on('data', onData); p.stderr.on('data', onData); TUN.checkT = setTimeout(() => failed('backup'), 30000);
+    p.on('close', () => { if (buf) onLine(buf); failed('backup'); });
+  });
 }
 function stopTunnel() { clearTimeout(TUN.checkT); const p = TUN.proc; TUN.proc = null; TUN.url = ''; TUN.state = 'off'; TUN.err = ''; if (p) try { p.kill(); } catch (e) {} }
 function installCloudflared() {
@@ -345,16 +397,21 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (url === '/api/quit' && req.method === 'POST') { // a newer copy starting up asks a leftover one to close. The header keeps web pages from asking
+    if (!isLoopback(req.socket.remoteAddress) || viaProxy(req) || req.headers['x-block-strike'] !== '1') return send(403, 'application/json', '{"ok":false}');
+    if (clients.size) return send(200, 'application/json', '{"ok":false,"why":"in use"}');
+    send(200, 'application/json', '{"ok":true}'); log('  A newer copy started; closing this one.'); return void setTimeout(() => { stopTunnel(); process.exit(0); }, 200);
+  }
   if (url === '/api/tunnel') {
     // only the person sitting at this PC can start or stop the link
     const local = isLoopback(req.socket.remoteAddress) && !viaProxy(req);
-    const status = () => send(200, 'application/json', JSON.stringify({ state: TUN.state, url: TUN.url, err: TUN.err, tries: TUN.tries, win: process.platform === 'win32', local }));
+    const status = () => send(200, 'application/json', JSON.stringify({ state: TUN.state, url: TUN.url, err: TUN.err, tries: TUN.tries, via: TUN.via, wait: TUN.since ? Math.round((Date.now() - TUN.since) / 1000) : 0, win: process.platform === 'win32', local }));
     if (req.method !== 'POST') return status();
     if (!local) return send(403, 'application/json', '{"ok":false}');
     let body = ''; req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
     req.on('end', () => {
       let j = {}; try { j = JSON.parse(body || '{}'); } catch (e) {}
-      if (j.op === 'start') startTunnel(); else if (j.op === 'stop') stopTunnel(); else if (j.op === 'install') { if (!installCloudflared()) return send(200, 'application/json', '{"ok":false}'); TUN.err = 'installing'; }
+      if (j.op === 'start') startTunnel(); else if (j.op === 'backup') startBackup(); else if (j.op === 'stop') stopTunnel(); else if (j.op === 'install') { if (!installCloudflared()) return send(200, 'application/json', '{"ok":false}'); TUN.err = 'installing'; }
       status();
     });
     return;
@@ -444,11 +501,23 @@ function openBrowser(url) {
 // Windows can reserve whole port ranges (Hyper-V, WSL, Docker) and games such as Steam titles may use 27015,
 // so try a list of ports and finally let Windows pick a free one.
 let pi = 0;
+// the port is taken: if it's a forgotten copy of this game with nobody in it, ask it to close
+function closeLeftover(at) {
+  const q = http.get({ host: '127.0.0.1', port: at, path: '/api/info', timeout: 2500 }, x => {
+    let d = ''; x.on('data', c => { d += c; if (d.length > 5000) q.destroy(); }); x.on('end', () => {
+      let j; try { j = JSON.parse(d); } catch (e) { return; } if (!j || !j.version || !Array.isArray(j.lan)) return;
+      const say = ok => log(ok ? '  Closed an older copy of Block Strike (' + j.version + ') left running on port ' + at + '.' : '  Another Block Strike (' + j.version + ') is still running on port ' + at + '. If you don\'t need it, end it in Task Manager.');
+      const w = http.request({ host: '127.0.0.1', port: at, path: '/api/quit', method: 'POST', headers: { 'X-Block-Strike': '1' }, timeout: 2500 }, y => { let e = ''; y.on('data', c => { e += c; }); y.on('end', () => say(/"ok":true/.test(e))); }); w.on('error', () => say(false)); w.on('timeout', () => w.destroy()); w.end();
+    });
+  }); q.on('error', () => {}); q.on('timeout', () => q.destroy());
+}
+// a copy started by the Restart button has no window to close, so it ends by itself once no game page has been open for five minutes
+if (process.env.BS_WAIT_PORT) { let idle = 0; setInterval(() => { idle = clients.size ? 0 : idle + 1; if (idle >= 5) { log('  No game page open: closing.'); stopTunnel(); process.exit(0); } }, Number(process.env.BS_IDLE_MS) || 60000).unref(); }
 function listen() {
   port = PORTS[pi];
   const onErr = err => {
     server.removeListener('listening', onOk);
-    log('  Port ' + port + ' unavailable (' + err.code + ').');
+    log('  Port ' + port + ' unavailable (' + err.code + ').'); if (err.code === 'EADDRINUSE' && !process.env.BS_WAIT_PORT) closeLeftover(port);
     if (process.env.BS_WAIT_PORT && pi === 0 && (listen.tries = (listen.tries | 0) + 1) < 25) return setTimeout(listen, 200);
     if (pi < PORTS.length - 1) { pi++; setTimeout(listen, 50); }
     else fatal('no network port could be opened. ' + err.message, err);
