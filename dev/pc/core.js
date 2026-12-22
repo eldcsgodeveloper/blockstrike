@@ -28,7 +28,7 @@ function fatal(msg, err) {
 }
 process.on('uncaughtException', err => { if (BS.onCrash) BS.onCrash(err); fatal('unexpected error', err); });
 
-const CORE_VERSION = '1.21.0';
+const CORE_VERSION = '1.21.1';
 const VERSION = BS.version || CORE_VERSION;
 const START_PORT = Number(process.env.BS_PORT || process.env.PORT || process.argv[2] || 27015);
 const PORTS = [START_PORT, 27016, 27017, 27018, 27019, 27020, 28015, 28960, 29015, 31415, 37015, 41015, 0];
@@ -127,7 +127,8 @@ const clientAddr = req => String(req.headers['cf-connecting-ip'] || req.headers[
 // ---------- one-click invite link: run a Cloudflare quick tunnel for the player ----------
 // cloudflared prints a random https://....trycloudflare.com address that forwards to this server. The game's Online tab
 // starts and stops it, so nobody has to type commands into PowerShell.
-const TUN = { proc: null, url: '', state: 'off', err: '', checkT: null };
+const TUN = { proc: null, url: '', state: 'off', err: '', checkT: null, tries: 0, tail: [] };
+const TUN_TRIES = 5, TUN_WAIT = Number(process.env.BS_TUN_WAIT) || 25000;
 function cloudflaredBin() {
   const c = [];
   if (process.platform === 'win32') {
@@ -138,27 +139,55 @@ function cloudflaredBin() {
   return 'cloudflared';
 }
 function startTunnel() {
-  if (TUN.proc) return;
-  TUN.state = 'starting'; TUN.url = ''; TUN.err = '';
-  let p;
-  try { p = spawn(cloudflaredBin(), ['tunnel', '--no-autoupdate', '--url', 'http://localhost:' + port], { windowsHide: true }); }
-  catch (e) { TUN.state = 'error'; TUN.err = 'missing'; return; }
-  TUN.proc = p;
-  p.on('error', e => { if (TUN.proc !== p) return; TUN.proc = null; TUN.state = 'error'; TUN.err = e.code === 'ENOENT' ? 'missing' : e.message; log('  Invite link: cloudflared ' + (e.code === 'ENOENT' ? 'is not installed' : 'failed: ' + e.message)); });
-  const onData = d => {
-    const t = d.toString(), m = t.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
-    if (m && !TUN.url) { TUN.url = m[0]; TUN.state = 'connecting'; log('  Invite link: ' + TUN.url + ' (going live...)'); waitLive(p); }
-    if (/failed to request quick Tunnel|error="?Unauthorized|429 Too Many Requests/i.test(t) && !TUN.url) { TUN.err = 'cloudflare'; }
-  };
-  p.stdout.on('data', onData); p.stderr.on('data', onData);
-  p.on('exit', code => { if (TUN.proc !== p) return; TUN.proc = null; clearTimeout(TUN.checkT); if (TUN.state !== 'error') { TUN.state = TUN.err ? 'error' : 'off'; TUN.err = TUN.err || (TUN.url ? '' : 'exited'); } TUN.url = ''; log('  Invite link stopped.'); });
+  if (TUN.proc || TUN.state === 'starting' || TUN.state === 'connecting') return;
+  Object.assign(TUN, { state: 'starting', url: '', err: '', tries: 0, tail: [] }); runTunnel();
 }
-// the new address takes a little while to resolve: check it from here until it answers
-function waitLive(p, tries = 0) {
-  if (TUN.proc !== p || !TUN.url) return;
-  https.get(TUN.url + '/api/info', { timeout: 4000 }, r => { r.resume(); if (TUN.proc !== p) return; if (r.statusCode === 200) { TUN.state = 'live'; log('  Invite link is live: ' + TUN.url); } else TUN.checkT = setTimeout(() => waitLive(p, tries + 1), 2500); })
-    .on('error', () => { if (TUN.proc === p) TUN.checkT = setTimeout(() => waitLive(p, tries + 1), tries < 40 ? 2500 : 6000); })
-    .on('timeout', function () { this.destroy(); });
+// One attempt. Cloudflare sometimes refuses or drops a new link, and some networks block its usual connection (QUIC over UDP),
+// so a failed attempt is followed by another, every second one over plain HTTPS (http2). The player only hears about it if all fail.
+function runTunnel() {
+  clearTimeout(TUN.checkT); const http2 = TUN.tries++ % 2 === 1; let p, up = false, over = false, probeT = null; TUN.url = ''; TUN.state = 'starting';
+  // the first attempt is the plain command. From the third on, cloudflared gets an empty settings file of ours, because one left
+  // by another use of it stops free links from working
+  const cfg = path.join(DATA_DIR, 'cloudflared-empty.yml'); let conf = []; if (TUN.tries === 3 || TUN.tries === 4) try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(cfg, ''); conf = ['--config', cfg]; } catch (e) {}
+  const failed = why => { // this attempt is over: try again, or say why not
+    if (over || (p && TUN.proc !== p)) return; over = true; clearTimeout(TUN.checkT); clearTimeout(probeT); TUN.proc = null; TUN.url = ''; try { if (p) p.kill(); } catch (e) {}
+    log('  Invite link: attempt ' + TUN.tries + ' failed (' + why + ').' + (TUN.tail.length ? ' cloudflared said: ' + TUN.tail[TUN.tail.length - 1] : ''));
+    if (why !== 'missing' && why !== 'blocked' && TUN.tries < TUN_TRIES) { TUN.state = 'starting'; TUN.checkT = setTimeout(runTunnel, why === 'busy' ? 6000 : 1500); return; }
+    TUN.state = 'error'; TUN.err = why;
+  };
+  TUN.proc = null;
+  try { p = spawn(cloudflaredBin(), ['tunnel', ...conf, '--no-autoupdate', ...(http2 ? ['--protocol', 'http2'] : []), '--url', 'http://localhost:' + port], { windowsHide: true }); }
+  catch (e) { return failed(e.code === 'ENOENT' ? 'missing' : 'blocked'); }
+  TUN.proc = p;
+  p.on('error', e => failed(e.code === 'ENOENT' ? 'missing' : ['EACCES', 'EPERM', 'UNKNOWN'].includes(e.code) ? 'blocked' : 'exited'));
+  const live = () => { if (over || TUN.proc !== p) return; clearTimeout(TUN.checkT); clearTimeout(probeT); if (TUN.state === 'live') return; TUN.state = 'live'; log('  Invite link is live: ' + TUN.url); };
+  // a version of cloudflared that words its messages differently: if the link itself answers, it is live
+  const probe = () => { if (over || TUN.proc !== p || !TUN.url || TUN.state === 'live') return; const q = https.get(TUN.url + '/api/info', { timeout: 4000 }, x => { x.resume(); if (x.statusCode === 200) live(); else probeT = setTimeout(probe, 3000); }); q.on('error', () => { probeT = setTimeout(probe, 3000); }); q.on('timeout', () => q.destroy()); };
+  let why = '', buf = '';
+  const onLine = t => {
+    if (!t.trim()) return; if (/ERR|error|failed|WRN/i.test(t)) { TUN.tail.push(t.trim().slice(0, 300)); if (TUN.tail.length > 12) TUN.tail.shift(); }
+    // cloudflared names its own service (api.trycloudflare.com) when a request fails: that is not a link
+    const m = t.match(/https:\/\/(?!api\.)[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com/);
+    if (m && !TUN.url) { TUN.url = m[0]; TUN.state = 'connecting'; log('  Invite link: ' + TUN.url + ' (going live...)'); probeT = setTimeout(probe, 9000); }
+    if (/\b429\b|Too Many Requests/i.test(t)) why = 'busy';
+    else if (/failed to request quick Tunnel|Unauthorized/i.test(t)) why = /dial tcp|lookup|timeout|refused|no such host|TLS|certificate/i.test(t) ? 'network' : 'cloudflare';
+    // connected to Cloudflare. A new name takes a few seconds to appear, and asking too early makes the PC remember "no such name",
+    // so wait before checking it, and trust the connection if this PC still can't look the name up
+    if (!up && TUN.url && /Registered tunnel connection|Connection [0-9a-f-]+ registered/i.test(t)) { up = true; clearTimeout(TUN.checkT); TUN.checkT = setTimeout(() => checkLive(p, live, 0), Math.min(4000, TUN_WAIT)); }
+  };
+  const onData = d => { buf += d; const L = buf.split(/\r?\n/); buf = L.pop().slice(-4000); for (const t of L) onLine(t); };
+  p.stdout.on('data', onData); p.stderr.on('data', onData);
+  TUN.checkT = setTimeout(() => failed(TUN.url ? 'udp' : why || 'network'), TUN_WAIT); // no connection: try the other way
+  p.on('close', () => {
+    if (buf) onLine(buf); if (over || TUN.proc !== p) return;
+    if (TUN.state === 'live') { TUN.tries = 0; log('  Invite link dropped.'); } // it worked and then stopped: make a new one
+    failed(why || 'exited');
+  });
+}
+function checkLive(p, live, n) {
+  if (TUN.proc !== p || !TUN.url) return; let done = false;
+  const next = ok => { if (done || TUN.proc !== p) return; done = true; if (ok || n >= 5) return live(); TUN.checkT = setTimeout(() => checkLive(p, live, n + 1), 2500); };
+  const r = https.get(TUN.url + '/api/info', { timeout: 4000 }, x => { x.resume(); next(x.statusCode === 200); }); r.on('error', () => next(false)); r.on('timeout', () => r.destroy());
 }
 function stopTunnel() { clearTimeout(TUN.checkT); const p = TUN.proc; TUN.proc = null; TUN.url = ''; TUN.state = 'off'; TUN.err = ''; if (p) try { p.kill(); } catch (e) {} }
 function installCloudflared() {
@@ -319,7 +348,7 @@ const server = http.createServer((req, res) => {
   if (url === '/api/tunnel') {
     // only the person sitting at this PC can start or stop the link
     const local = isLoopback(req.socket.remoteAddress) && !viaProxy(req);
-    const status = () => send(200, 'application/json', JSON.stringify({ state: TUN.state, url: TUN.url, err: TUN.err, win: process.platform === 'win32', local }));
+    const status = () => send(200, 'application/json', JSON.stringify({ state: TUN.state, url: TUN.url, err: TUN.err, tries: TUN.tries, win: process.platform === 'win32', local }));
     if (req.method !== 'POST') return status();
     if (!local) return send(403, 'application/json', '{"ok":false}');
     let body = ''; req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });

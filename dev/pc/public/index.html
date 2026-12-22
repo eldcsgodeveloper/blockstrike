@@ -8566,7 +8566,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.21.0';
+const GAME_VERSION = '1.21.1';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -8965,6 +8965,14 @@ function netLeave() {
 // ---------------- lobby UI ----------------
 // ---------- one-click invite link (PC version): the server runs a Cloudflare quick tunnel ----------
 let TUNS = { state: 'off', url: '', err: '', win: true }, tunPoll = 0, tunMsg = '';
+const TUNWHY = { // what went wrong with the invite link, and what to do
+  server: 'The game server isn\'t answering. Close Block Strike, start it again and host again.',
+  network: 'This PC couldn\'t reach Cloudflare. Check the internet connection, and turn off any VPN or firewall that might block it, then try again.',
+  busy: 'Cloudflare is limiting new links right now. Wait a few minutes and try again.',
+  cloudflare: 'Cloudflare refused to make a link. Its free links are sometimes down for a while: try again in a few minutes.',
+  udp: 'A link was made, but this network blocked its connection. Turn off any VPN or firewall, or try another network, then try again.',
+  blocked: 'Windows or your antivirus stopped cloudflared from running. Allow it, then try again.',
+  exited: 'Cloudflare\'s tool closed by itself. Try again; BlockStrike-log.txt in the game folder has the reason.' };
 async function tunApi(op) {
   try { const r = await fetch('/api/tunnel', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op }) } : {}); TUNS = await r.json(); } catch (e) { TUNS = { state: 'error', err: 'server', url: '' }; }
   renderTun();
@@ -8975,10 +8983,10 @@ function renderTun() {
   let h = '';
   if (T.state === 'live' && url) h = `<p>Send your friends this link. They open it, press Join and they're in:</p><div class="tunLink"><code>${url}</code><button class="btn" id="tunCopy">Copy link</button></div><p class="sub" style="margin:6px 0 0">The link stays up while the game is running. You get a new one each time you start it.${tunMsg ? ' ' + tunMsg : ''}</p><div class="profForm"><button class="btn alt" id="tunStop">Stop link</button></div>`;
   else if (T.state === 'connecting') h = `<p>Link made, waiting for it to go live (usually 10 to 60 seconds)…</p><div class="tunLink"><code style="opacity:.6">${url}</code></div><div class="profForm"><button class="btn alt" id="tunStop">Cancel</button></div>`;
-  else if (T.state === 'starting') h = `<p>Starting the invite link…</p><div class="profForm"><button class="btn alt" id="tunStop">Cancel</button></div>`;
+  else if (T.state === 'starting') h = `<p>${T.tries > 1 ? `Cloudflare didn't connect that time. Trying again (${T.tries} of 5)…` : 'Starting the invite link…'}</p><div class="profForm"><button class="btn alt" id="tunStop">Cancel</button></div>`;
   else if (T.err === 'missing') h = `<p>The invite link uses Cloudflare's free <b>cloudflared</b> tool, which isn't installed on this PC yet.</p>${T.win ? `<div class="profForm"><button class="btn" id="tunInstall">Install it</button><button class="btn alt" id="tunGo">I've installed it, get the link</button></div><p class="sub" style="margin:6px 0 0">Install it opens a PowerShell window that installs it for you. When it says Done, press the second button.</p>` : `<p class="sub">Install it from cloudflare.com (search "cloudflared download"), then press the button.</p><div class="profForm"><button class="btn" id="tunGo">Get invite link</button></div>`}`;
   else if (T.err === 'installing') h = `<p>A PowerShell window is installing cloudflared. When it says <b>Done</b>, press the button.</p><div class="profForm"><button class="btn" id="tunGo">Get invite link</button></div>`;
-  else h = `<p>One click makes a free link to this PC that works over the internet, no router or VPN setup.${T.state === 'error' && T.err && T.err !== 'missing' ? ' <b>The last try didn\'t work' + (T.err === 'server' ? ' (no game server)' : '') + '. Try again.</b>' : ''}</p><div class="profForm"><button class="btn" id="tunGo">Get invite link</button></div>`;
+  else h = `<p>One click makes a free link to this PC that works over the internet, no router or VPN setup.${T.state === 'error' && TUNWHY[T.err || 'exited'] ? '</p><p class="mpStatus">No link this time. ' + TUNWHY[T.err || 'exited'] : ''}</p><div class="profForm"><button class="btn" id="tunGo">Get invite link</button></div>`;
   box.innerHTML = h;
   if ($('tunGo')) $('tunGo').onclick = () => { tunMsg = ''; TUNS = { ...TUNS, state: 'starting', err: '' }; renderTun(); tunApi('start'); };
   if ($('tunStop')) $('tunStop').onclick = () => tunApi('stop');

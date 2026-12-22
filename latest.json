@@ -1,15 +1,15 @@
 {
- "version": "1.21.0",
+ "version": "1.21.1",
  "launcher": 2,
- "notes": "Every still skin repainted with real paint, metal and wear to match the new models. Loadout, case and market pictures are now shot from the real models. Opening a case is a new 3D scene with its own sounds for each rarity.",
+ "notes": "Fix for hosting: the invite link no longer fails silently. It retries by itself, tries a second kind of connection on networks that block the first, and says what went wrong if it can't connect. Press restart after updating.",
  "files": {
   "game": {
-   "path": "releases/1.21.0/index.html",
-   "sha256": "9d08a798a11d57aa19eefd31bc5bf08179dfc243f7a40fb6223bf0e6bda9e2c4"
+   "path": "releases/1.21.1/index.html",
+   "sha256": "2dae1bb3f2e43764ac6044341e83ed877ed9a843118768f52aba08d225027c73"
   },
   "core": {
-   "path": "releases/1.21.0/core.js",
-   "sha256": "1155d448345fc8736f1ad841a9135f2688235bca40f5f6841f433084e6f4f767"
+   "path": "releases/1.21.1/core.js",
+   "sha256": "1329a9fbc22e2c27049796912bd02952e881bb1f136f786e556e724cc4ddd389"
   }
  },
  "zip": ""
