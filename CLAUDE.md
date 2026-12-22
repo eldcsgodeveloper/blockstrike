@@ -12,8 +12,9 @@ This repo is public and is also the live update channel: players' copies read `l
 - `guns/`: gun models with baked shading, loaded at `GUN_REF`. Made in Blender by `dev/guns/`.
 - `dev/props/`: recipes for our own Blender props (the last row of `PROP_FILES`): tram, burnt car, kiosk, ladle, containers, sandbags, grenades, bomb and more.
 - `snd/`: seven sound banks built from real recordings by `dev/sound/build.py`, loaded at `SND_REF`; `SNDX` in the game says where each take starts. Credits in `snd/CREDITS.md` (one source is CC BY: keep the credit there and in Settings).
+- `fx/`: effect flipbooks and bullet holes, loaded at `FX_REF`. `dev/fx/` has the gas simulator that made them.
 - `releases/`, `latest.json`: written by the release tool. Never edit by hand.
-- `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures. `dev/chars/kit/` dresses them in Blender: draped cloth, gear and baked textures.
+- `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures. `dev/chars/kit/` dresses them in Blender: draped cloth, gear and baked textures; `arms.py` there does the first-person gloves and sleeves (`vm_*.glb`).
 - `dev/knives/`: the six knives, made in Blender like the guns (`guns/k_*.glb`, loaded at `GUN_REF`).
 
 ## Run and test
@@ -27,6 +28,7 @@ This repo is public and is also the live update channel: players' copies read `l
 
 Tests use installed Chrome. `SOFTWARE_GL=1` for no GPU, `CHROME_PATH` for a specific browser. Pictures go to `dev/out/`.
 - `shot-guns` (inspect view), `shot-reload` (frames of a reload or bolt cycle), `shot-ingame`, `shot-hands`, `shot-skins`, `shot-maps`, `killcam`: pictures. `sound-levels`, `arm-motion`, `hitboxes`, `prop-boxes`, `killhouse-spawns`, `bots`, `grenades`, `fps`: measurements.
+- `shot-effects out.jpg map '["hit9","blood14","vm_ak","boom1","smoke"]'` and `shot-arms out.jpg map '["CT ak","T k_karambit"]'`: effects and first-person holds.
 - `market-trades`: trades against a real server, with lost replies, a killed server and double buys. Run it after any change to `core.js`.
 - `online`, `online-killhouse`, `online-plant-defuse`, `market-online`: two players; need `npm run dev`.
 
@@ -50,6 +52,8 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - Gun animations (`GUN ANIMATIONS` block): `RLD` holds each gun's timeline in seconds, `SPOT` where a hand goes in gun millimetres, `HANDCFG` the hand shapes. `animGun` moves the `mag`, `slide` and `bolt` groups (named by flags in the GLB) and hands `handAt` poses to `gripHand`; with no animation running the tuned grips are used untouched. `SFX.reload` clicks are timed to `RLD`, so change both together.
 - Other soldiers' hands: `holdHands`, called from `poseReal`, reaches the left arm onto the gun (`TPSUP`) and closes the fingers, cached per man and gun; it also does their reload. `CLIP` poses are restored before each mixer update.
 - Knives: `KNIFEM` turns the Blender models into the frame the hands were fitted to, `knifeGroup` assembles them (`bladeG`, `hA` move). The drawn models are only the fallback.
+- Effects (`EFFECTS` block): `puff()` adds one particle to a single instanced batch that the graphics card animates from its start values; `FT` names the tiles. Recipes: `hitFx`, `bloodFx`, `muzzleFx`, `blastFx`, `flashFx`. `mark()` places bullet holes, blood and scorch marks. `vmFlash` is the flash on your own gun. Particles must draw before smoke grenades (`renderOrder` 2, smoke 3), or shots inside a smoke show through it.
+- Round resets happen in three places: `startRound`, the Kill House wave start and `clientRound` (the joining player). Change all three.
 - Ejected cases: `SHELL`, one instanced mesh.
 - Harbor, Alpine and Villa buildings (`TOWN` block): `townPlan` cuts solid cells into rectangular buildings, `townDecor` adds roofs and fronts. Looks and heights only: it must never change which cells are solid, and nothing it draws collides.
 - Foundry and Tramline: original layouts (`foundryGrid`, `tramlineGrid`), themed by `ruinTheme`, dressed by `ruinDecor` and `cityFront`, props in `foundryProp` and `tramlineProp`. `TRAM` is the wreck's rectangle; its collision is sliced to follow the tilt. New maps must be our own designs, not copies of another game's.

@@ -1,15 +1,15 @@
 {
- "version": "1.17.0",
+ "version": "1.18.0",
  "launcher": 2,
- "notes": "Smoother: far less work per frame, even shadows, instant weapon switching and steadier online movement. All-new sound from real recordings: real AK, M4, sniper and pistol shots, real reloads, footsteps for every surface, bullet impacts and near misses, body falls, and wind, sea and machinery on the maps.",
+ "notes": "New combat effects: real muzzle flashes, dust, sparks, splinters, blood, bullet holes, explosions and smoke. New first-person gloves and sleeves that match the soldiers.",
  "files": {
   "game": {
-   "path": "releases/1.17.0/index.html",
-   "sha256": "f1d50f78c0dfa1f83b864bd56fd4c098189b7784d4321d000d870ed271e03161"
+   "path": "releases/1.18.0/index.html",
+   "sha256": "db446686a01c65d729759f105d14534f7424c65218d7cac4686dedca68fccd22"
   },
   "core": {
-   "path": "releases/1.17.0/core.js",
-   "sha256": "a41dbe576414cacfa35f499f159c28ff91636502014112d60546197554aff3ad"
+   "path": "releases/1.18.0/core.js",
+   "sha256": "149d9a01c3a38b00b1ca596d6b776747689f6d757c3b80c44e6d8ca37518256d"
   }
  },
  "zip": ""
