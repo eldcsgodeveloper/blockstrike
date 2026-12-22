@@ -1,0 +1,14 @@
+{
+  "name": "block-strike-dev",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "test": "node tests/solo-match.mjs all CT comp dunes",
+    "test:errors": "node tests/page-errors.mjs",
+    "test:online": "node tests/online.mjs",
+    "test:online-kh": "node tests/online-killhouse.mjs"
+  },
+  "dependencies": { "ws": "^8.18.0" },
+  "devDependencies": { "playwright": "^1.50.0", "sharp": "^0.33.5", "three": "0.160.0" }
+}

@@ -1,0 +1,41 @@
+{
+ "kind": "ara-character",
+ "version": 1,
+ "params": {
+  "name": "vm_t",
+  "seed": 61,
+  "gender": 1,
+  "ageYears": 30,
+  "muscle": 0.7,
+  "weight": 0.45,
+  "height": 0.55,
+  "rig": "game",
+  "restPose": "A",
+  "faceShapes": false,
+  "teeth": "none",
+  "tongue": false,
+  "shoes": "combat_boots",
+  "outfit": "none",
+  "hair": "none",
+  "bottom": "cargo_pants",
+  "caucasian": 0.45,
+  "asian": 0.35,
+  "african": 0.35,
+  "skinTint": "#d9b598",
+  "top": "tank_top",
+  "accessories": [
+   "gloves",
+   "watch"
+  ],
+  "garmentStyles": {
+   "tank_top": {
+    "pattern": "solid",
+    "color": "#4a4636"
+   },
+   "gloves": {
+    "pattern": "leather",
+    "color": "#16161a"
+   }
+  }
+ }
+}

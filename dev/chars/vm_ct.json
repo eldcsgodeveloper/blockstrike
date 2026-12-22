@@ -1,0 +1,41 @@
+{
+ "kind": "ara-character",
+ "version": 1,
+ "params": {
+  "name": "vm_ct",
+  "seed": 62,
+  "gender": 1,
+  "ageYears": 30,
+  "muscle": 0.7,
+  "weight": 0.45,
+  "height": 0.55,
+  "rig": "game",
+  "restPose": "A",
+  "faceShapes": false,
+  "teeth": "none",
+  "tongue": false,
+  "shoes": "combat_boots",
+  "outfit": "none",
+  "hair": "none",
+  "bottom": "cargo_pants",
+  "caucasian": 1,
+  "african": 0.1,
+  "asian": 0.1,
+  "top": "fatigue_shirt",
+  "accessories": [
+   "gloves",
+   "watch"
+  ],
+  "garmentStyles": {
+   "fatigue_shirt": {
+    "pattern": "camo",
+    "color": "#8f8466",
+    "color2": "#5b5443"
+   },
+   "gloves": {
+    "pattern": "leather",
+    "color": "#16161a"
+   }
+  }
+ }
+}

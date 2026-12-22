@@ -1,0 +1,24 @@
+import { LAUNCH, GAME_URL, THREE_DIR, CHARS_DIR, TEX_DIR, PC_DIR, OUT } from './env.mjs';
+import { pathToFileURL, fileURLToPath } from 'url';
+import fs from 'fs';
+import { chromium } from 'playwright';
+import sharp from 'sharp';
+const three = fs.readFileSync(THREE_DIR + 'build/three.module.js');
+const browser = await chromium.launch(LAUNCH);
+const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
+page.on('pageerror', e => console.log('pageerror', e.message, (e.stack||'').split('\n')[1])); page.on('console', m => { if (/Shader|ERROR:|CONTEXT/.test(m.text())) console.log(m.text().slice(0, 500)); });
+await page.route('**/*', r => { { const lu = r.request().url(); const mj = lu.match(/three@[\d.]+\/examples\/jsm\/(.*)$/); if (mj) return r.fulfill({ body: fs.readFileSync(THREE_DIR + 'examples/jsm/' + mj[1]), contentType: 'application/javascript' }); const mc = lu.match(/\/chars\/([\w.-]+\.glb)$/); if (mc && fs.existsSync(CHARS_DIR + '' + mc[1])) return r.fulfill({ body: fs.readFileSync(CHARS_DIR + '' + mc[1]), contentType: 'model/gltf-binary', headers: { 'access-control-allow-origin': '*' } }); const mt = lu.match(/\/tex\/([\w.-]+\.jpg)$/); if (mt && fs.existsSync(TEX_DIR + '' + mt[1])) return r.fulfill({ body: fs.readFileSync(TEX_DIR + '' + mt[1]), contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' } }); }  const u = r.request().url(); if (u.includes('three.module.js')) return r.fulfill({ body: three, contentType: 'application/javascript' }); if (u.startsWith('file:')) return r.continue(); { const m = u.match(/\/tex\/([\w.-]+\.jpg)$/); if (m && fs.existsSync(TEX_DIR + '' + m[1])) return r.fulfill({ body: fs.readFileSync(TEX_DIR + '' + m[1]), contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' } }); } return r.fulfill({ body: '' }); });
+await page.addInitScript(() => { window.__BS_TEST = true; window.__BS_NOREAL = 1; });
+await page.goto(GAME_URL); await page.waitForFunction(() => window.__bs, null, { timeout: 200000 });
+
+const E = (f, a) => page.evaluate(f, a);
+await E(() => { const b = __bs; b.settings.map = 'dunes'; b.settings.mode = 'comp'; document.getElementById('play').click(); for (let i = 0; i < 170; i++) b.step(1 / 30); b.game.state = 'live'; b.forceControl(); b.initAudio(); b.updateCamera(.016); });
+await page.waitForFunction(() => __bs.GBUF.awp && __bs.GBUF.awp.length === 3, null, { timeout: 60000 });
+console.log(await E(async () => { const b = __bs, T = b.THREE, out = []; const m = async (n, fn, sec = 1.2) => { const d = await b.audioProbe(fn, sec); let pk = 0, e = 0, last = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); pk = Math.max(pk, a); if (i < 9600) e += a * a; if (a > .003) last = i; } out.push(n.padEnd(26) + ' peak ' + pk.toFixed(2) + '  loudness(200ms) ' + Math.sqrt(e / 9600).toFixed(3) + '  length ' + (last / 48000).toFixed(2) + 's'); };
+  const at = d => { const c = b.camera.position; return new T.Vector3(c.x, 40, c.z + d); }; b.camera.position.y = 40;
+  for (const w of ['ak', 'm4', 'deagle', 'awp']) { await m(w + ' yours', () => b.SFX.shot(w, null), 3); await m(w + ' 25 m away', () => b.SFX.shot(w, at(25)), 3); }
+  await m('footstep 8 m (reference)', () => b.SFX.step(at(8), .6, 'stone')); for (const d of [0, 8, 20, 35]) { const p = d ? at(d) : null; await m('plant start ' + d + ' m', () => b.SFX.plantStart(p)); await m('keypad ' + d + ' m', () => b.SFX.keypad(p, 4)); await m('defuse start ' + d + ' m', () => b.SFX.defuseStart(p)); await m('defuse tools ' + d + ' m', () => b.SFX.defuse(p, 3)); } await m('planted', () => b.SFX.planted()); await m('defused', () => b.SFX.defused()); return out.join('\n'); }));
+console.log(await E(() => { const b = __bs, S = b.SFX, log = []; const wrap = k => { const o = S[k]; S[k] = function (p, n) { log.push(k + (p ? '@' + p.distanceTo(b.camera.position).toFixed(0) : '')); return o.call(this, p, n); }; }; ['plantStart', 'keypad', 'defuseStart', 'defuse', 'planted'].forEach(wrap);
+  const e = b.ents.find(x => !x.isPlayer && x.team !== b.player.team), run = n => { for (let i = 0; i < n; i++) { for (const x of b.ents) if (x !== e) x.protectT = 1e9; b.step(1 / 60); } }; b.bomb.state = 'planted'; b.game.state = 'planted'; b.bomb.timer = 40; b.bomb.pos.set(b.player.pos.x + 60, 0, b.player.pos.z);
+  const p = b.player; b.bomb.pos.copy(p.pos); const team = p.team; if (team !== 'CT') p.team = 'CT'; b.keysDown.KeyE = true; run(2); b.keysDown.KeyE = false; run(40); const tap = log.splice(0).join(' '); b.keysDown.KeyE = true; run(150); b.keysDown.KeyE = false; run(3); p.team = team; return 'quick tap: ' + tap + ' | held 2.5 s: ' + log.join(' '); }));
+await browser.close();

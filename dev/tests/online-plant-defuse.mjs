@@ -1,0 +1,50 @@
+import { LAUNCH, GAME_URL, THREE_DIR, CHARS_DIR, TEX_DIR, PC_DIR, OUT } from './env.mjs';
+import { pathToFileURL, fileURLToPath } from 'url';
+import { chromium } from 'playwright';
+import fs from 'fs';
+const three = fs.readFileSync(THREE_DIR + 'build/three.module.js');
+const browser = await chromium.launch(LAUNCH);
+const mk = async (url, tag) => {
+  const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
+  const page = await ctx.newPage(); page.setDefaultTimeout(120000);
+  page.on('pageerror', e => console.log(tag, 'pageerror:', e.message, e.stack.split('\n')[1]));
+  page.on('console', m => { if (m.type() === 'error') console.log(tag, 'console error:', m.text()); });
+  await page.route('**/*', r => { { const lu = r.request().url(); const mj = lu.match(/three@[\d.]+\/examples\/jsm\/(.*)$/); if (mj) return r.fulfill({ body: fs.readFileSync(THREE_DIR + 'examples/jsm/' + mj[1]), contentType: 'application/javascript' }); const mc = lu.match(/\/chars\/([\w.-]+\.glb)$/); if (mc && fs.existsSync(CHARS_DIR + '' + mc[1])) return r.fulfill({ body: fs.readFileSync(CHARS_DIR + '' + mc[1]), contentType: 'model/gltf-binary', headers: { 'access-control-allow-origin': '*' } }); const mt = lu.match(/\/tex\/([\w.-]+\.jpg)$/); if (mt && fs.existsSync(TEX_DIR + '' + mt[1])) return r.fulfill({ body: fs.readFileSync(TEX_DIR + '' + mt[1]), contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' } }); }  const u = r.request().url(); if (u.includes('fonts.g')) return r.fulfill({ body: '' }); if (u.includes('three.module.js')) return r.fulfill({ body: three, contentType: 'application/javascript' }); if (!u.includes('127.0.0.1') && !u.includes('localhost')) return r.fulfill({ status: 404, body: '' }); return r.continue(); });
+  await page.goto(url, { timeout: 180000, waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__bs, null, { timeout: 180000 });
+  await page.evaluate(() => document.querySelector('#gfxSeg [data-g="low"]').click());
+  return page;
+};
+const PORT = 27115;
+const A = await mk(`http://localhost:${PORT}/`, 'HOST');
+const B = await mk(`http://127.0.0.1:${PORT}/`, 'FRIEND');
+await A.waitForTimeout(800);
+await A.evaluate(() => { Object.assign(__bs.SAVE.equip, { ak: 'ak_gem#417', m4: 'm4_glass#45', awp: 'awp_arc', deagle: 'dg_opal#7' }); }); await B.evaluate(() => { Object.assign(__bs.SAVE.equip, { ak: 'ak_lava', m4: 'm4_morph#88', awp: 'awp_marble#9', deagle: 'dg_agate#321' }); });
+// friend makes a server profile with a few items
+await B.evaluate(() => { __bs.SAVE.coins = 777; __bs.SAVE.inv.push({ u: 'abc1', s: 'flip_doppler', t: 1 }); });
+await B.evaluate(() => document.getElementById('rankChip').click()); await B.waitForTimeout(1500); await B.fill('#profName', 'Buddy'); await B.fill('#profPin', '4321'); await B.click('#profNew'); await B.waitForTimeout(800);
+console.log('profile:', await B.evaluate(() => document.getElementById('profSave').innerText.split('\n').slice(0, 3).join(' | ')));
+await A.click('#tabs button[data-t="mp"]'); await A.fill('#mpName', 'Kyle'); await A.click('#mpHost'); await A.waitForTimeout(500);
+await B.click('#tabs button[data-t="mp"]'); await B.waitForSelector('#mpJoin'); await B.click('#mpJoin'); await B.waitForTimeout(600);
+await B.click('button[data-team="CT"]'); await A.waitForTimeout(400);
+await A.click('#mpDiff button[data-d="hard"]'); await A.waitForTimeout(400);
+console.log('HOST lobby:', await A.evaluate(() => document.querySelector('.mpTeams').innerText.replace(/\n+/g, ' | ')));
+console.log('FRIEND sees:', await B.evaluate(() => document.querySelector('#mpBody').innerText.match(/Bots: [a-z]+/)?.[0]));
+await A.click('#mpStart');
+await B.waitForFunction(() => window.__bs.player && window.__bs.game.state !== 'menu', null, { timeout: 90000, polling: 200 });
+for (const P of [A, B]) await P.evaluate(() => __bs.forceControl());
+await A.waitForTimeout(3000); const ff = s => A.evaluate(s => { for (let i = 0; i < s * 30; i++) __bs.step(1 / 30); }, s);
+await ff(5.2); await A.waitForFunction(() => __bs.game.state === 'live', null, { timeout: 60000, polling: 100 });
+const teams = P => P.evaluate(() => __bs.ents.map(e => `${e.name}:${e.team}`).join(' '));
+const J = (P, f, a) => P.evaluate(f, a); for (const P of [A, B]) await P.setViewportSize({ width: 400, height: 240 });
+for (const P of [A, B]) await J(P, () => { window.__log = []; for (const k of ['plantStart', 'defuseStart', 'defuse', 'keypad', 'planted', 'defused']) { const o = __bs.SFX[k]; __bs.SFX[k] = function (p, n) { window.__log.push(k + (p ? '@' + p.distanceTo(__bs.camera.position).toFixed(0) + 'm' : '')); return o.call(this, p, n); }; } });
+await J(A, () => { const b = __bs; window.__hold = setInterval(() => { for (const e of b.ents) e.protectT = b.now + 99; }, 50); });
+const T = await J(B, () => __bs.player.team), who = T === 'CT' ? 'defuse' : 'plant';
+await J(A, (T) => { const b = __bs, f = b.ents.find(e => e.human && !e.isPlayer); if (T === 'CT') { b.bomb.carrier = null; b.bomb.state = 'planted'; b.bomb.timer = 40; b.bomb.pos.copy(f.pos); b.game.state = 'planted'; } else { b.bomb.state = 'carried'; b.bomb.carrier = f; } b.player.pos.set(f.pos.x, f.pos.y, f.pos.z); for (const e of b.ents) if (!e.human) e.pos.set(f.pos.x, 0, f.pos.z); }, T);
+await B.waitForTimeout(3000); const st = await J(B, () => [__bs.game.state, __bs.bomb.state, Math.hypot(__bs.player.pos.x - __bs.bomb.pos.x, __bs.player.pos.z - __bs.bomb.pos.z).toFixed(1)].join());
+if (T !== 'CT') { // put the planter on a site
+  await J(B, () => { const b = __bs, G = b.GR; for (let z = 0; z < G.length; z++) { const x = G[z].indexOf('A'); if (x > 0) { b.player.pos.set(x * 2 + 1, 0, z * 2 + 1); break; } } }); await B.waitForTimeout(2500); }
+await J(A, () => { const b = __bs, f = b.ents.find(e => e.human && !e.isPlayer); b.player.pos.set(f.pos.x + 6, f.pos.y, f.pos.z); window.__log.length = 0; }); await A.waitForTimeout(2000); console.log('host is', await J(A, () => __bs.player.pos.distanceTo(__bs.ents.find(e => e.human && !e.isPlayer).pos).toFixed(1)), 'm away');
+await J(B, () => { __bs.keysDown.KeyE = true; const p = __bs.player; const t = setInterval(() => { if (p.plantT > 0 || p.defuseT > 0) { __bs.keysDown.KeyE = false; clearInterval(t); } }, 1); }); await B.waitForTimeout(5000);
+console.log('friend is', T, '(' + who + ' tap)', st, '| friend heard:', await J(B, () => window.__log.splice(0).join(' ')), '| HOST heard:', await J(A, () => window.__log.splice(0).join(' ')));
+await browser.close();

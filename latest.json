@@ -1,15 +1,15 @@
 {
- "version": "1.10.0",
+ "version": "1.11.0",
  "launcher": 2,
- "notes": "Two new cases: Kinetic (animated finishes) and Genesis (999 generated patterns per finish). Final kill cam, full match history, Kill House leaderboard. Karambit, Bowie, Stiletto and rifle grips redone. Kill feed back at the top right. Sharper distance rendering. Restart the game once to finish this update.",
+ "notes": "Player market: list any skin for any price and buy from others on your server. Inspect view for every skin. New AWP, Desert Eagle and M4 sounds. Planting and defusing can be heard nearby, even a quick tap. Restart the game once to finish this update.",
  "files": {
   "game": {
-   "path": "releases/1.10.0/index.html",
-   "sha256": "d6adb67c0ff1a7990314cd685def2d5280c85a4bf8b2a9da6486cf4bfd10bf96"
+   "path": "releases/1.11.0/index.html",
+   "sha256": "3baa5829d069e572c7d97f0b1810bc4b017b372553be8cde3f2bdcfe8507d537"
   },
   "core": {
-   "path": "releases/1.10.0/core.js",
-   "sha256": "c04c5a643b2207d0246df7f935234e31e4e88d489be51204d77e3e541a58a816"
+   "path": "releases/1.11.0/core.js",
+   "sha256": "71ce758e7aa723cb8cb1b5827315389e613b30b8c2dc6b40d7c6c97756cf3895"
   }
  },
  "zip": ""

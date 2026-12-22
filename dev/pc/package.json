@@ -1,0 +1,27 @@
+{
+  "name": "block-strike",
+  "version": "1.4.0",
+  "description": "Block Strike: blocky 3v3 bomb defusal. Runs a local server that hosts the game and multiplayer lobbies.",
+  "main": "server.js",
+  "bin": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "pkg": {
+    "assets": [
+      "public/**/*"
+    ],
+    "outputPath": "dist",
+    "scripts": [
+      "core.js"
+    ]
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "devDependencies": {
+    "@yao-pkg/pkg": "^6.26.3"
+  }
+}

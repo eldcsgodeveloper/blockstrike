@@ -1,0 +1,60 @@
+{
+ "kind": "ara-character",
+ "version": 1,
+ "params": {
+  "name": "t_a",
+  "seed": 31,
+  "gender": 1,
+  "ageYears": 30,
+  "muscle": 0.62,
+  "weight": 0.5,
+  "height": 0.55,
+  "rig": "game",
+  "restPose": "A",
+  "faceShapes": false,
+  "expression": "determined",
+  "eyebrows": "eyebrow004",
+  "eyelashes": "eyelashes01",
+  "teeth": "none",
+  "tongue": false,
+  "shoes": "combat_boots",
+  "caucasian": 0.6,
+  "asian": 0.4,
+  "african": 0.2,
+  "skinTint": "#e8d2bc",
+  "facialHair": "mustache_stubble",
+  "beardColor": "#1e1814",
+  "hair": "none",
+  "hat": "keffiyeh",
+  "top": "fatigue_shirt",
+  "bottom": "cargo_pants",
+  "accessories": [
+   "crossed_straps",
+   "utility_belt",
+   "gloves"
+  ],
+  "garmentStyles": {
+   "fatigue_shirt": {
+    "pattern": "khaki",
+    "color": "#5f5842"
+   },
+   "cargo_pants": {
+    "pattern": "khaki",
+    "color": "#5e5440"
+   },
+   "crossed_straps": {
+    "pattern": "leather",
+    "color": "#4a4232"
+   },
+   "utility_belt": {
+    "pattern": "khaki",
+    "color": "#3a3428"
+   },
+   "gloves": {
+    "pattern": "leather",
+    "color": "#3a2c1f"
+   }
+  },
+  "outfit": "none"
+ }
+}

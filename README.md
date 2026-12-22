@@ -5,3 +5,4 @@ Releases for the Block Strike PC version. The game checks `latest.json` while it
 - `latest.json`: the current version, its files and their hashes
 - `releases/<version>/index.html`: the game
 - `releases/<version>/core.js`: the PC server (only in releases that change it)
+- `dev/`: the game's source, server and tests. See `CLAUDE.md`

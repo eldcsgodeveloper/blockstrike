@@ -1,0 +1,62 @@
+{
+ "kind": "ara-character",
+ "version": 1,
+ "params": {
+  "name": "ct_b",
+  "seed": 23,
+  "gender": 1,
+  "ageYears": 30,
+  "muscle": 0.62,
+  "weight": 0.5,
+  "height": 0.55,
+  "rig": "game",
+  "restPose": "A",
+  "faceShapes": false,
+  "expression": "determined",
+  "eyebrows": "eyebrow004",
+  "eyelashes": "eyelashes01",
+  "teeth": "none",
+  "tongue": false,
+  "shoes": "combat_boots",
+  "african": 1,
+  "caucasian": 0.3,
+  "asian": 0,
+  "hair": "none",
+  "facialHair": "mustache_stubble",
+  "beardColor": "#1d1712",
+  "top": "fatigue_shirt",
+  "bottom": "fatigue_pants",
+  "accessories": [
+   "tactical_vest",
+   "helmet",
+   "gloves",
+   "utility_belt",
+   "sunglasses_sleek"
+  ],
+  "garmentStyles": {
+   "fatigue_shirt": {
+    "pattern": "camo",
+    "color": "#8f8466",
+    "color2": "#5b5443"
+   },
+   "fatigue_pants": {
+    "pattern": "camo",
+    "color": "#8f8466",
+    "color2": "#5b5443"
+   },
+   "tactical_vest": {
+    "pattern": "solid",
+    "color": "#4a4d3c"
+   },
+   "helmet": {
+    "pattern": "solid",
+    "color": "#6f6a52"
+   },
+   "gloves": {
+    "pattern": "leather",
+    "color": "#2a2a26"
+   }
+  },
+  "outfit": "none"
+ }
+}

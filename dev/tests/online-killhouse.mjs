@@ -1,0 +1,51 @@
+import { LAUNCH, GAME_URL, THREE_DIR, CHARS_DIR, TEX_DIR, PC_DIR, OUT } from './env.mjs';
+import { pathToFileURL, fileURLToPath } from 'url';
+import fs from 'fs';
+import { chromium } from 'playwright';
+const browser = await chromium.launch(LAUNCH);
+const mk = async (url, tag) => {
+  const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
+  const page = await ctx.newPage(); page.setDefaultTimeout(120000);
+  page.on('pageerror', e => console.log(tag, 'pageerror:', e.message, e.stack.split('\n')[1]));
+  page.on('console', m => { if (m.type() === 'error') console.log(tag, 'console error:', m.text()); });
+  await page.route('**/*', r => { { const lu = r.request().url(); const mj = lu.match(/three@[\d.]+\/examples\/jsm\/(.*)$/); if (mj) return r.fulfill({ body: fs.readFileSync(THREE_DIR + 'examples/jsm/' + mj[1]), contentType: 'application/javascript' }); const mc = lu.match(/\/chars\/([\w.-]+\.glb)$/); if (mc && fs.existsSync(CHARS_DIR + '' + mc[1])) return r.fulfill({ body: fs.readFileSync(CHARS_DIR + '' + mc[1]), contentType: 'model/gltf-binary', headers: { 'access-control-allow-origin': '*' } }); const mt = lu.match(/\/tex\/([\w.-]+\.jpg)$/); if (mt && fs.existsSync(TEX_DIR + '' + mt[1])) return r.fulfill({ body: fs.readFileSync(TEX_DIR + '' + mt[1]), contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' } }); }  const u = r.request().url(); if (u.includes('fonts.g')) return r.fulfill({ body: '' }); if (u.includes('three.module.js')) return r.fulfill({ body: fs.readFileSync(THREE_DIR + 'build/three.module.js'), contentType: 'application/javascript' }); if (!u.includes('127.0.0.1') && !u.includes('localhost') && !u.includes('/chars/') && !u.includes('/tex/') && !u.includes('examples/jsm')) return r.fulfill({ status: 404, body: '' }); return r.continue(); });
+  await page.goto(url, { timeout: 180000, waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.__bs);
+  await page.evaluate(() => document.querySelector('#gfxSeg [data-g="low"]').click());
+  return page;
+};
+const PORT = 27115;
+const A = await mk(`http://localhost:${PORT}/`, 'HOST');
+const B = await mk(`http://127.0.0.1:${PORT}/`, 'FRIEND');
+await A.waitForTimeout(800);
+// friend makes a server profile with a few items
+await B.evaluate(() => { __bs.SAVE.coins = 777; __bs.SAVE.inv.push({ u: 'abc1', s: 'flip_doppler', t: 1 }); });
+await B.click('#rankChip'); await B.fill('#profName', 'Buddy'); await B.fill('#profPin', '4321'); await B.click('#profNew'); await B.waitForTimeout(800);
+console.log('profile:', await B.evaluate(() => document.getElementById('profSave').innerText.split('\n').slice(0, 3).join(' | ')));
+await A.click('#tabs button[data-t="mp"]'); await A.fill('#mpName', 'Kyle'); await A.click('#mpHost'); await A.waitForTimeout(500);
+await B.click('#tabs button[data-t="mp"]'); await B.waitForSelector('#mpJoin'); await B.click('#mpJoin'); await B.waitForTimeout(600);
+await B.click('button[data-team="CT"]'); await A.waitForTimeout(400);
+await A.click('#mpDiff button[data-d="hard"]'); await A.waitForTimeout(400);
+await A.click('#mpMode button[data-m="kh"]'); await A.waitForTimeout(400);
+console.log('FRIEND sees:', await B.evaluate(() => document.querySelector('#mpBody').innerText.match(/Kill House[^\n]*/)?.[0]));
+await A.click('#mpStart');
+await B.waitForFunction(() => window.__bs.player && window.__bs.game.state !== 'menu', null, { timeout: 90000, polling: 100 });
+for (const P of [A, B]) await P.evaluate(() => __bs.forceControl());
+await A.waitForTimeout(2500);
+const sig = P => P.evaluate(() => ({ mode: __bs.game.mode, wave: __bs.game.round, grid: __bs.GR.map(r => r.join('')).join('').length + ':' + __bs.GR.map(r => r.join('')).join('').split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7), me: __bs.player.team + '@' + __bs.player.pos.x.toFixed(1) + ',' + __bs.player.pos.z.toFixed(1), alive: __bs.ents.filter(e => e.alive).map(e => e.team).join(''), hud: document.getElementById('tScore').textContent + '/' + document.getElementById('ctScore').textContent }));
+console.log('wave1 host', JSON.stringify(await sig(A)), await A.evaluate(() => [__bs.game.state, __bs.game.freeze, __bs.now, __bs.game.paused].join()));
+await A.evaluate(() => { for (let i = 0; i < 40; i++) __bs.step(1 / 30); }); console.log('after 40', await A.evaluate(() => [__bs.game.state, __bs.game.freeze, __bs.now].join())); console.log('wave1 friend', JSON.stringify(await sig(B)));
+await B.waitForTimeout(4500);
+console.log('ping friend:', await B.evaluate(() => __bs.NETp ? 0 : document.getElementById('netStat').innerText.replace(/\n/g,' ')), '| host sees:', await A.evaluate(() => __bs.ents.filter(e => e.human).map(e => e.name + ':' + (e.ping | 0)).join(' ')));
+// host kills every enemy: wave 2 should start on both with the same new house
+await A.evaluate(() => { const k = __bs.player; for (const e of __bs.ents) if (e.team === 'T' && e.alive) __bs.damage(e, 300, k, true, 'AK-47', 0); });
+await A.evaluate(() => { for (let i = 0; i < 320; i++) __bs.step(1 / 30); }); await B.waitForTimeout(2500);
+console.log('wave2 host', JSON.stringify(await sig(A))); console.log('wave2 friend', JSON.stringify(await sig(B)));
+// both players die: the run ends on both
+await A.evaluate(() => { for (let i = 0; i < 200 && __bs.game.state !== 'live'; i++) __bs.step(1 / 30); });
+await A.evaluate(() => { for (const e of __bs.ents) if (e.team === 'CT' && e.alive) { e.protectT = 0; __bs.damage(e, 300, __bs.ents.find(x => x.team === 'T' && x.alive), false, 'AK-47', 0); } });
+await A.evaluate(() => { for (let i = 0; i < 200; i++) __bs.step(1 / 30); }); await B.waitForTimeout(2000);
+console.log('end host:', await A.evaluate(() => __bs.game.state + ' | ' + document.getElementById('endH').innerText + ' | ' + document.getElementById('endP').innerText));
+console.log('end friend:', await B.evaluate(() => __bs.game.state + ' | ' + document.getElementById('endH').innerText + ' | ' + document.getElementById('endP').innerText));
+await new Promise(r => setTimeout(r, 2500)); console.log('BOARD', await A.evaluate(() => fetch('/api/leaderboard').then(r => r.text()))); for (const P of [A, B]) console.log('KH', await P.evaluate(() => JSON.stringify([__bs.SAVE.kh, __bs.SAVE.log[0]])));
+await browser.close();

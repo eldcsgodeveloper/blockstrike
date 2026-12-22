@@ -1,0 +1,58 @@
+{
+ "kind": "ara-character",
+ "version": 1,
+ "params": {
+  "name": "t_b",
+  "seed": 47,
+  "gender": 1,
+  "ageYears": 30,
+  "muscle": 0.62,
+  "weight": 0.5,
+  "height": 0.55,
+  "rig": "game",
+  "restPose": "A",
+  "faceShapes": false,
+  "expression": "determined",
+  "eyebrows": "eyebrow004",
+  "eyelashes": "eyelashes01",
+  "teeth": "none",
+  "tongue": false,
+  "shoes": "combat_boots",
+  "caucasian": 0.7,
+  "asian": 0.3,
+  "african": 0.1,
+  "facialHair": "none",
+  "hair": "none",
+  "top": "techwear_jacket",
+  "bottom": "cargo_pants",
+  "accessories": [
+   "face_mask",
+   "crossed_straps",
+   "utility_belt",
+   "gloves"
+  ],
+  "garmentStyles": {
+   "techwear_jacket": {
+    "pattern": "solid",
+    "color": "#4e4a3a"
+   },
+   "cargo_pants": {
+    "pattern": "khaki",
+    "color": "#6a5f48"
+   },
+   "face_mask": {
+    "pattern": "solid",
+    "color": "#1c1c1e"
+   },
+   "crossed_straps": {
+    "pattern": "leather",
+    "color": "#4a4232"
+   },
+   "gloves": {
+    "pattern": "leather",
+    "color": "#2a2420"
+   }
+  },
+  "outfit": "none"
+ }
+}

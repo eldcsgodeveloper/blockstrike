@@ -1,0 +1,60 @@
+# Block Strike
+
+A browser FPS in the spirit of CS:GO with a realistic, Call of Duty 4 look. three.js r160, one HTML file, plus a small Node server that turns it into a PC game with online lobbies.
+
+This repo is public and is also the live update channel: players' copies read `latest.json` on `main`. Pushing a changed `latest.json` ships to everyone, so only do it as a release.
+
+## Where things are
+- `dev/pc/public/index.html`: THE game source (all code, CSS and markup, ~7,600 lines). Edit this one.
+- `dev/pc/server.js`, `dev/pc/core.js`: launcher and server (lobbies, profiles, updater).
+- `tex/`, `chars/`: photo textures (Poly Haven, CC0) and soldier models. The game loads these from jsDelivr at pinned commits (`PHOTO_REF`, `CHAR_REF`). After changing an asset: commit and push it, then point the constant at that commit.
+- `releases/`, `latest.json`: written by the release tool. Never edit by hand.
+- `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures.
+
+## Run and test
+    cd dev && npm install
+    npm run dev            # http://localhost:27115, restart it after an edit
+    npm test               # full solo match against bots
+    npm run test:online    # two players; needs `npm run dev` running
+    npm run test:online-kh # co-op Kill House; same
+
+`npm run dev` uses its own data folder and disables the updater. Starting `pc/server.js` directly may run a downloaded release instead of your edits.
+
+Tests use installed Chrome. `SOFTWARE_GL=1` for no GPU, `CHROME_PATH` for a specific browser. Pictures go to `dev/out/`.
+- `shot-ingame`, `shot-hands`, `shot-skins`, `shot-maps`, `killcam`: pictures. `sound-levels`, `arm-motion`, `hitboxes`, `prop-boxes`, `killhouse-spawns`, `bots`, `grenades`, `fps`: measurements.
+- `market-trades`: trades against a real server, with lost replies, a killed server and double buys. Run it after any change to `core.js`.
+- `online`, `online-killhouse`, `online-plant-defuse`, `market-online`: two players; need `npm run dev`.
+
+The page exposes `window.__bs` (step, settings, player, vmPose and more) for tests.
+
+## Release
+1. Bump `GAME_VERSION` in `index.html` and `CORE_VERSION` in `core.js` to the same version. Every release ships both: a release without the server makes updated players fall back to the server from their original download.
+2. Run the solo, online and market tests against the local build. A server started without `npm run dev` may serve a downloaded release instead.
+3. `python3 dev/pc/tools/make_release.py . X.Y.Z --notes "..."` from the repo root.
+4. Commit and push to `main`, then check that `latest.json` on GitHub shows the new version. The game's update button reads it from there.
+
+There is also a claude.ai artifact copy of the game. It doesn't update from this repo.
+
+## How the main systems work
+- Maps are character grids with 2 m cells (`CELL`). `HM` holds heights. Props collide with the boxes of their drawn pieces (`buildPB`, `maxH`, `rayPB`), not the whole cell.
+- `fire()` handles hitscan and wallbangs (`penAt`). Kill-feed flag 8 means through a wall.
+- `hitboxes()` follows the soldiers' head and hip bones.
+- First-person arms: `attachVMArms` / `gripHand` / `HOLD` for guns, `attachKnifeArms` / `fitFist` / `karFit` for knives. `untwist` moves hand roll into the forearm. Fingers start from the straight bind pose and are curled by `curlHand`.
+- Skins: ids like `ak_gem#417` carry a pattern number; `SKIN[id]` resolves both kinds. Finishes with `fx` are drawn by one shader each (`FX_PAT`), with time for the animated ones.
+- Kill cam: `KC` records positions about 20 times a second and replays them through the killer's eyes.
+- Market: listings live in the server's `market.json`. Whatever a player is owed waits as a numbered receipt that the game applies once (`applyReceipts`, `settle`).
+- Gunshots: `synthShot` builds AWP, Deagle and M4 shots into sample buffers. `actFoley` plays plant and defuse sounds for everyone.
+- Online: the host simulates; clients send their state and claimed hits.
+
+## What the owner has asked for
+- Realism, military, CoD4 style. Never blocky or cartoony.
+- Keep the AK-47 model and position from 1.7.0. The 1.8.0 redesign was rejected.
+- Karambit: index finger through the ring, hook out past the little finger, spins round the finger.
+- No hitmarker or hit sound for hits through a surface.
+- Stay on three.js.
+
+## Known rough edges
+- The owner likes the hands as they are now, and the M9, Butterfly and Flip in particular. Don't retune them without being asked.
+- Everything was tuned from still frames and measurements in a software renderer, never heard or seen live.
+- Other players' hands on their guns have not had the first-person rework.
+- A friend reported a distance rendering glitch. It was never reproduced; the depth range was tightened in 1.10.0.
