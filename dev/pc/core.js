@@ -28,7 +28,7 @@ function fatal(msg, err) {
 }
 process.on('uncaughtException', err => { if (BS.onCrash) BS.onCrash(err); fatal('unexpected error', err); });
 
-const CORE_VERSION = '1.23.0';
+const CORE_VERSION = '1.24.0';
 const VERSION = BS.version || CORE_VERSION;
 const START_PORT = Number(process.env.BS_PORT || process.env.PORT || process.argv[2] || 27015);
 const PORTS = [START_PORT, 27016, 27017, 27018, 27019, 27020, 28015, 28960, 29015, 31415, 37015, 41015, 0];
@@ -84,7 +84,7 @@ function marketApi(b, p) {
   if (b.op === 'sell') {
     const price = Number(b.price); if (!Number.isInteger(price) || price < 1 || price > 1e6) return { ok: false, why: 'price' };
     if (market.filter(l => l.by === p.name).length >= 30) return { ok: false, why: 'full' };
-    const inv = p.data && Array.isArray(p.data.inv) ? p.data.inv : [], i = inv.findIndex(x => x && x.u === b.u && x.s === b.s); if (i < 0 || typeof b.s !== 'string' || !/^[a-z0-9_]{2,24}(#[1-9]\d{0,2})?$/.test(b.s)) return { ok: false, why: 'item' };
+    const inv = p.data && Array.isArray(p.data.inv) ? p.data.inv : [], i = inv.findIndex(x => x && x.u === b.u && x.s === b.s); if (i < 0 || typeof b.s !== 'string' || b.s.startsWith('ch_') || !/^[a-z0-9_]{2,24}(#[1-9]\d{0,2})?$/.test(b.s)) return { ok: false, why: 'item' };
     inv.splice(i, 1); p.gone = [...(p.gone || []), String(b.u)].slice(-2000); market.push({ id: id(), s: b.s, p: price, by: p.name, t: Date.now() }); return done({ strip: [String(b.u)] });
   }
   const k = market.findIndex(l => l.id === b.id), l = market[k]; if (!l) return { ok: false, why: 'gone' };

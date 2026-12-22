@@ -1,15 +1,15 @@
 {
- "version": "1.23.0",
+ "version": "1.24.0",
  "launcher": 2,
- "notes": "Tube and Office rebuilt in the new look: photographed tiles, concrete and carpet, a real underground train, desks, server racks, ticket gates, ducts, broken ceilings and a city outside the windows. Amalfi Sunset and Solar Flare are now animated red skins, and Thunderhead has real storm clouds.",
+ "notes": "New menu: a still picture of each map, a plain list and one bar to start a match, and it no longer works your graphics card. New rank medals, profile and progress bar. Twelve challenges, each with its own animated skin you can only earn by playing.",
  "files": {
   "game": {
-   "path": "releases/1.23.0/index.html",
-   "sha256": "7ed26c2efd7974f95fded9f3b41b33df1691a288502a0f9c69a7fc2f30c8f109"
+   "path": "releases/1.24.0/index.html",
+   "sha256": "5a687b831c01b95cafeb6aa90b03a4a2bbf92b3b7f5b754f7876b84366240e50"
   },
   "core": {
-   "path": "releases/1.23.0/core.js",
-   "sha256": "4b80adef477d5950c83fa6b840ac501c01457912b45499f1738dc79d968cb60f"
+   "path": "releases/1.24.0/core.js",
+   "sha256": "3f123c1c33da458c56201b44b9f3e70889efdc62840557f95aa3e66ea63ee26b"
   }
  },
  "zip": ""
