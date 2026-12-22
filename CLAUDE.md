@@ -29,6 +29,7 @@ This repo is public and is also the live update channel: players' copies read `l
 Tests use installed Chrome. `SOFTWARE_GL=1` for no GPU, `CHROME_PATH` for a specific browser. Pictures go to `dev/out/`.
 - `shot-guns` (inspect view), `shot-reload` (frames of a reload or bolt cycle), `shot-ingame`, `shot-hands`, `shot-skins`, `shot-maps`, `killcam`: pictures. `sound-levels`, `arm-motion`, `hitboxes`, `prop-boxes`, `killhouse-spawns`, `bots`, `grenades`, `fps`: measurements.
 - `shot-effects out.jpg map '["hit9","blood14","vm_ak","boom1","smoke"]'` and `shot-arms out.jpg map '["CT ak","T k_karambit"]'`: effects and first-person holds.
+- `shot-deaths out.jpg map '["chest front","head side","blast front"]' 0.12,0.3,0.55,0.9,2.5` and `shot-hud out.jpg map`: falls over time, and every in-match screen.
 - `market-trades`: trades against a real server, with lost replies, a killed server and double buys. Run it after any change to `core.js`.
 - `online`, `online-killhouse`, `online-plant-defuse`, `market-online`: two players; need `npm run dev`.
 
@@ -53,6 +54,8 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - Other soldiers' hands: `holdHands`, called from `poseReal`, reaches the left arm onto the gun (`TPSUP`) and closes the fingers, cached per man and gun; it also does their reload. `CLIP` poses are restored before each mixer update.
 - Knives: `KNIFEM` turns the Blender models into the frame the hands were fitted to, `knifeGroup` assembles them (`bladeG`, `hA` move). The drawn models are only the fallback.
 - Effects (`EFFECTS` block): `puff()` adds one particle to a single instanced batch that the graphics card animates from its start values; `FT` names the tiles. Recipes: `hitFx`, `bloodFx`, `muzzleFx`, `blastFx`, `flashFx`. `mark()` places bullet holes, blood and scorch marks. `vmFlash` is the flash on your own gun. Particles must draw before smoke grenades (`renderOrder` 2, smoke 3), or shots inside a smoke show through it.
+- Deaths (`DEATHS` block): `ragStart` turns the dying pose into 16 joined weights (`RG`, `RGL`), `ragStep` moves them against `maxH`, `ragPose` puts the bones on them, `ragEnd` must restore the bones before the animation mixer takes over again. `strike()` records where a man was hit: it throws the body and drives `flinch`. Looks only, never sent online.
+- In-match display: styles in `<style id="hud19">` (last word over the older HUD rules), gun outlines from `sil()`. `showMsg` colours only pick a class (`MSGC`).
 - Round resets happen in three places: `startRound`, the Kill House wave start and `clientRound` (the joining player). Change all three.
 - Ejected cases: `SHELL`, one instanced mesh.
 - Harbor, Alpine and Villa buildings (`TOWN` block): `townPlan` cuts solid cells into rectangular buildings, `townDecor` adds roofs and fronts. Looks and heights only: it must never change which cells are solid, and nothing it draws collides.

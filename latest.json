@@ -1,15 +1,15 @@
 {
- "version": "1.18.0",
+ "version": "1.19.0",
  "launcher": 2,
- "notes": "New combat effects: real muzzle flashes, dust, sparks, splinters, blood, bullet holes, explosions and smoke. New first-person gloves and sleeves that match the soldiers.",
+ "notes": "Bodies now fall by where they were shot, slump on walls and react to blasts; soldiers flinch when hit. New military-style HUD, kill feed, scoreboard, equipment menu and end screen.",
  "files": {
   "game": {
-   "path": "releases/1.18.0/index.html",
-   "sha256": "db446686a01c65d729759f105d14534f7424c65218d7cac4686dedca68fccd22"
+   "path": "releases/1.19.0/index.html",
+   "sha256": "556b4565bf0f5edcc99c170f20b55fc74a90c0b58cb1a8e1a5271454b5a7d2e8"
   },
   "core": {
-   "path": "releases/1.18.0/core.js",
-   "sha256": "149d9a01c3a38b00b1ca596d6b776747689f6d757c3b80c44e6d8ca37518256d"
+   "path": "releases/1.19.0/core.js",
+   "sha256": "aad2161ecdd998c97f6d796cfb28f9ab7125bc2e360f85d5407fcd59302434ee"
   }
  },
  "zip": ""
