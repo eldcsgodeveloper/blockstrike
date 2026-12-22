@@ -222,6 +222,155 @@ def charge():
     for k in range(4): t(ring([[8.6, .5], [11, .5], [11.4, .3]], 0, 9, 12, 'v', -12+k*8.1), 'alu')
 JOBS = dict(container=(lambda: container(600), 1024, 5200, 60), container_s=(lambda: container(200, 196, 243), 1024, 3600, 60), tank=(tank, 1024, 4200, 45), coil=(coil, 1024, 3200, 40), ladle=(ladle, 1024, 5200, 45), beams=(beams, 1024, 1500, 30), sandwall=(sandwall, 1024, 4200, 22), rubble=(rubble, 1024, 5200, 26),
     skip=(skip, 1024, 3200, 40), carburnt=(carburnt, 1024, 7000, 50), tram=(tram, 2048, 15000, 70), kiosk=(kiosk, 1024, 2600, 50), fountain=(fountain, 1024, 5200, 40), mill=(mill, 1024, 5200, 45), genset=(genset, 1024, 4200, 40), smoke=(smoke, 512, 2600, 3), flash=(flash, 512, 3600, 3), he=(he, 512, 3000, 3), charge=(charge, 1024, 7000, 6))
+# ---------- Tube and Office (1.23.0) ----------
+def swivel(u, x, ry, tilt=0):
+    n0 = len(T); s = bx(-23, 23, 44, 51, -22, 22); bevel(s, 3, 3); t(s, 'cloth', 50)
+    b = plate([[-20, 58], ['q', -23, 78, -19, 98], ['q', 0, 102, 19, 98], ['q', 23, 78, 20, 58], ['q', 0, 55, -20, 58]], 6, 23, n=6); bevel(b, 2, 2); t(b, 'cloth', 50)
+    bx(-4, 4, 40, 72, 25, 28, 'dark', 1); bx(-8, 8, 40, 44, -10, 26, 'dark', 1); t(rod(16, 41, 2.4, 0, 0, 12, 'v'), 'steel'); t(rod(10, 24, 3.6, 0, 0, 12, 'v'), 'dark')
+    for s in S2: bx(s*27-2.5, s*27+2.5, 65, 68, -14, 12, 'dark', 1.2); bx(s*27-1.4, s*27+1.4, 46, 66, -2, 3, 'dark', .6)
+    for k in range(5): a = k*1.2566; tube([(0, 13, 0), (15*math.cos(a), 10, 15*math.sin(a)), (28*math.cos(a), 7, 28*math.sin(a))], 2, 'dark', 6); t(ring([[-2.4, 3.2], [2.4, 3.2]], 3.3, 28*math.sin(a), 10, 'x', 28*math.cos(a)), 'rubber')
+    from mathutils import Euler
+    M = Matrix.Translation((u, -x, 0)) @ Euler((0, tilt, ry)).to_matrix().to_4x4()
+    for o, _, _ in T[n0:]: o.data.transform(M)
+def screen(u, v, x, side, ry=0):
+    n0 = len(T); s = bx(-27, 27, 14, 46, -1.6, 1.6); cut(s, bx(-25.6, 25.6, 16.6, 44.6, 1, 3)); bevel(s, .5); t(s, 'dark'); bx(-25.6, 25.6, 16.6, 44.6, .6, 1, 'glass'); bx(-14, 14, 20, 40, -4, -1.4, 'dark', 1.4)
+    bx(-2.6, 2.6, 1, 26, -5, -3, 'dark', .5); t(bevel(bx(-12, 12, 0, 1.4, -10, 7), .6), 'dark')
+    M = Matrix.Translation((u, -x, v)) @ Matrix.Rotation((0 if side > 0 else math.pi)+ry, 4, 'Z')
+    for o, _, _ in T[n0:]: o.data.transform(M)
+def keys(u, v, x, side):
+    bx(u-21, u+21, v, v+1.8, x-6.5, x+6.5, 'dark', .5)
+    for r in range(4): bx(u-20, u+(12 if r < 3 else 20), v+1.8, v+2.5, x-5.4+r*2.8, x-3.2+r*2.8, 'putty2', .15)
+    t(bevel(bx(u+26*side-3, u+26*side+3, v, v+3, x-5, x+5), 1.3, 2), 'dark', 50)
+def deskpod():
+    R = random.Random(7); bx(-97, 97, 62, 118, -2, 2, 'cloth', .8); bx(-98, 98, 117, 120, -2.6, 2.6, 'alu', .6); [bx(e*97-1.5, e*97+1.5, 2, 120, -2.8, 2.8, 'alu', .5) for e in S2]
+    for s in S2:
+        bx(-97, 97, 71.5, 75, min(s*3, s*80), max(s*3, s*80), 'oak', .7); bx(-90, 90, 34, 70, s*8-1, s*8+1, 'putty2')
+        for e in S2: bx(e*92-2, e*92+2, 4, 71, min(s*8, s*14), max(s*8, s*14), 'alu', .5); bx(e*92-2, e*92+2, 0, 4, min(s*6, s*76), max(s*6, s*76), 'alu', .6); bx(e*92-2, e*92+2, 67, 71, min(s*6, s*74), max(s*6, s*74), 'alu', .5)
+        a, b = sorted((s*20, s*74)); p = bx(-20, 20, 3, 60, a, b); bevel(p, .8); t(p, 'putty2')
+        for k in range(3): z = 5+k*18.4; bx(-19, 19, z, z+17.4, s*74-.4, s*74+1.6, 'putty2', .5); bx(-6, 6, z+12, z+13.6, s*75.4-.4, s*75.4+1.8, 'steel', .3)
+        for e in S2:
+            u = e*50+R.uniform(-4, 4); screen(u, 75, s*26, s, R.uniform(-.22, .22)); keys(u, 75, s*54, s*e)
+        for k in range(6): o = bx(-10.5, 10.5, 0, .35, -14.8, 14.8, 'paper'); place(o, R.uniform(-30, 30), 75.1+k*.35, s*R.uniform(40, 62), 0, 0, R.uniform(-.7, .7))
+        for k in range(4): bx(-13+k*5.2, -8.4+k*5.2, 75, 75+R.uniform(26, 31), min(s*8, s*34), max(s*8, s*34), ['blue', 'dark', 'paintR', 'putty2'][(k+(s > 0)) % 4], .3) if s > 0 else None
+        t(ring([[75, 3.6], [84, 4.1], [84, 3.6], [77, 3.2]], 0, s*66, 18, 'v', -78 if s > 0 else 80), 'white', 50)
+        swivel(-48+R.uniform(-5, 5), s*74, (0 if s > 0 else math.pi)+R.uniform(-.3, .3)); swivel(50+R.uniform(-5, 5), s*73, (0 if s > 0 else math.pi)+R.uniform(-.5, .5))
+def srvrack():
+    R = random.Random(5)
+    for s in S2:
+        for k in (-1, 0, 1):
+            u = k*65; a, b = sorted((s*2, s*94)); o = bx(u-32, u+32, 4, 190, a, b); cut(o, bx(u-26, u+26, 12, 184, min(s*84, s*120), max(s*84, s*120))); bevel(o, 1); t(o, 'dark'); bx(u-30, u+30, 0, 4, min(s*6, s*90), max(s*6, s*90), 'dark')
+            z = 13
+            while z < 178:
+                h = [4.4, 8.9, 8.9, 13.3, 17.8][R.randrange(5)]
+                if z+h > 184: break
+                kd = R.randrange(5); x0 = s*84; x1 = s*(88+R.uniform(0, 2.2)); a, b = sorted((x0, x1))
+                if kd: bx(u-25.5, u+25.5, z+.3, z+h-.3, a, b, ['dark', 'black', 'steel', 'black'][kd-1])
+                if kd and h > 8: 
+                    n = 7 if h > 12 else 9
+                    for q in range(n): w = 44/n; bx(u-23+q*w, u-23+q*w+w*.8, z+1.4, z+h-1.4, *sorted((x1, x1+s*.9)), 'steel' if kd == 1 else 'black')
+                elif kd: [bx(u-22+q*3.4, u-20+q*3.4, z+1.2, z+3.2, *sorted((x1, x1+s*.5)), 'black') for q in range(9)]
+                for e in S2:
+                    if kd: bx(u+e*25-1, u+e*25+1, z+.8, z+h-.8, *sorted((x1, x1+s*1.4)), 'steel')
+                z += h
+            fuse()
+            if k != 0: tube([(u-20, 150, s*88), (u-22, 130, s*96), (u-18, 90, s*95), (u-21, 40, s*96), (u-20, 20, s*89)], .7, 'blue', 6); tube([(u-22, 160, s*88), (u-23.5, 120, s*95.5), (u-20, 70, s*96), (u-22, 32, s*89)], .7, 'paintY', 6)
+def cabinets():
+    R = random.Random(3)
+    for s in S2:
+        for k in S2:
+            u = k*49; o = bx(u-47.5, u+47.5, 4, 188, *sorted((s*1, s*92))); bevel(o, .8); t(o, 'putty2'); bx(u-46, u+46, 0, 4, *sorted((s*4, s*88)), 'dark')
+            if (k > 0) == (s > 0): # drawers
+                for q in range(4): z = 7+q*45; pull = 9 if q == 2 and s > 0 else 0; bx(u-45, u+45, z, z+43, *sorted((s*88, s*(94+pull))), 'putty2', .7); bx(u-12, u+12, z+32, z+35, *sorted((s*(94+pull), s*(97+pull))), 'steel', .6); bx(u-8, u+8, z+22, z+28, *sorted((s*(94+pull), s*(94.8+pull))), 'paper', .2)
+            else:
+                for d in S2: bx(u+d*23-22, u+d*23+22, 8, 184, *sorted((s*91, s*94)), 'putty2', .7); bx(u+d*3-1, u+d*3+1, 88, 108, *sorted((s*94, s*97)), 'steel', .5); [bx(u+d*23-12, u+d*23+12, 168+j*3, 169.4+j*3, *sorted((s*93.6, s*94.5)), 'dark') for j in range(4)]
+    pass
+def boardtable():
+    o = plate([[-255, 0], ['q', -262, 0, -262, 0], [262, 0], [262, 4], [-262, 4]], 150); 
+    for p in o.data.vertices: pass
+    bpy.data.objects.remove(o)
+    o = bx(-262, 262, 71, 75.5, -72, 72); 
+    bevel(o, 1.2, 3); t(o, 'oak'); bx(-250, 250, 66, 71, -60, 60, 'dark', 1)
+    for u in (-170, 0, 170): bx(u-32, u+32, 4, 66, -9, 9, 'dark', 2); bx(u-38, u+38, 0, 5, -46, 46, 'steel', 1.6)
+    R = random.Random(11)
+    for k in range(5):
+        for s in S2:
+            if (k, s) == (3, 1): continue
+            swivel(-208+k*104+R.uniform(-8, 8), s*(92+R.uniform(-4, 14)), (0 if s > 0 else math.pi)+R.uniform(-.5, .5))
+    for k in range(12): o = bx(-10.5, 10.5, 0, .4, -14.8, 14.8, 'paper'); place(o, R.uniform(-230, 230), 75.6, R.uniform(-50, 50), 0, 0, R.uniform(-1.5, 1.5))
+    for u, x in ((-150, 30), (60, -34), (190, 26)): bx(u-17, u+17, 75.5, 77.4, x-12, x+12, 'dark', .5); o = bx(-17, 17, 0, 1.2, 0, 23, 'dark', .4); place(o, u, 77.2, x-12*(1 if x > 0 else -1), -1.25 if x > 0 else 1.25, 0, 0 if x > 0 else math.pi)
+    t(ring([[75.5, 9], [77, 16], [79, 17], [81, 9], [81.5, 0.1]], 0, 0, 3, 'v'), 'dark', 40); [t(ring([[75.5, 3.6], [84, 4.1], [84, 3.6], [77, 3.2]], 0, x, 18, 'v', u), 'white', 50) for u, x in ((-100, 45), (20, -50), (120, 48), (-220, -40))]
+def counter():
+    b = bx(-98, 98, 10, 86, -84, 84); bevel(b, .6); t(b, 'white'); bx(-94, 94, 0, 10, -78, 78, 'dark'); w = bx(-99, 99, 86, 90, -92, 92); cut(w, bx(-70, -14, 80, 100, -30, 18)); bevel(w, .9, 3); t(w, 'graphite')
+    k = bx(-71, -13, 72, 90.6, -31, 19); cut(k, bx(-68, -16, 74, 100, -28, 16)); bevel(k, 1); t(k, 'steel'); tube([(-42, 90, -36), (-42, 122, -36), (-42, 128, -30), (-42, 126, -14), (-42, 118, -12)], 1.5, 'steel', 10); bx(-50, -46, 90, 95, -38, -34, 'steel', .8)
+    for s in S2:
+        for q in range(4): u = -73+q*48.6; bx(u-23.4, u+23.4, 12, 84, *sorted((s*83, s*86)), 'white', .6); bx(u-9, u+9, 77, 79, *sorted((s*86, s*88.6)), 'steel', .5)
+    m = bx(20, 74, 90, 121, -34, 8); cut(m, bx(24, 60, 95, 117, 5, 12)); bevel(m, 1.4); t(m, 'dark'); bx(24, 60, 95, 117, 4, 5.4, 'glass'); bx(62, 72, 94, 118, 7.6, 9, 'black', .4); t(ring([[90, 6.4], [94, 8.4], [108, 8], [112, 6], [113, 4]], 0, 44, 22, 'v', 60), 'steel', 50); [t(ring([[90, 3.6], [99, 4.1], [99, 3.6], [92, 3.2]], 0, 40+k*9, 16, 'v', 10+k*7), ['white', 'blue', 'paintR'][k], 50) for k in range(3)]
+def vending():
+    for s in S2:
+        a, b = sorted((s*2, s*90)); o = bx(-92, 92, 8, 188, a, b); cut(o, bx(-84, 40, 40, 178, *sorted((s*40, s*120)))); cut(o, bx(-70, 26, 14, 30, *sorted((s*70, s*120)))); bevel(o, 2, 2); t(o, 'blue' if s > 0 else 'paintR'); bx(-88, 88, 0, 8, *sorted((s*6, s*84)), 'dark')
+        bx(-84, 40, 40, 178, *sorted((s*88, s*88.8)), 'glass'); [bx(-84, 40, 54+q*25, 55.6+q*25, *sorted((s*42, s*86)), 'steel') for q in range(5)]; R = random.Random(int(s)+3)
+        bx(48, 86, 60, 170, *sorted((s*90, s*92.5)), 'dark', .8); bx(54, 80, 136, 158, *sorted((s*92.4, s*93.2)), 'glass'); [bx(55+i*8, 61+i*8, 100+j*8, 106+j*8, *sorted((s*92.4, s*93.6)), 'steel', .3) for i in range(3) for j in range(4)]; bx(58, 76, 70, 80, *sorted((s*92.4, s*94)), 'steel', .5); bx(-68, 24, 15, 29, *sorted((s*71, s*73)), 'black')
+        bx(-86, 86, 178.6, 187, *sorted((s*89.6, s*91)), 'white', .3)
+def bench():
+    for e in S2: bx(e*94-3, e*94+3, 0, 104, -4, 4, 'steel', 1)
+    o = bx(-91, 91, 12, 98, -5, 5); cut(o, bx(-86, 86, 17, 93, 3.6, 9), bx(-86, 86, 17, 93, -9, -3.6)); bevel(o, .8); t(o, 'dark'); bx(-96, 96, 99, 104, -6, 6, 'steel', 1.4)
+    for s in S2:
+        for k in range(4):
+            u = -69+k*46; p = plate([[2, 45], ['q', 4, 42, 10, 42], [42, 42.6], ['q', 47, 43, 48, 40], [48, 38.4], ['q', 46, 41, 42, 41], [10, 40.4], ['q', 2, 40, 0, 46], [-7, 76], [-5, 76.6]], 42, 0, n=5)
+            p.data.transform(Matrix.Translation((u, -s*18, 0)) @ Matrix.Rotation(-s*math.pi/2, 4, 'Z')); mod(p, 'SOLIDIFY', thickness=.1); bevel(p, .3, 1); t(p, 'seatblue', 40)
+        bx(-94, 94, 34, 39, *sorted((s*34, s*40)), 'steel', 1)
+        for u in (-80, 0, 80): bx(u-3, u+3, 0, 35, *sorted((s*33, s*40)), 'steel', .8); bx(u-6, u+6, 0, 1.6, *sorted((s*24, s*52)), 'steel', .4)
+        for u in (-46, 0, 46): tube([(u, 42, s*24), (u, 62, s*26), (u, 63, s*50), (u, 42, s*56)], 1.3, 'steel', 8)
+def ticketgate():
+    for s in S2:
+        x = s*82; o = plate([[-88, 0], [88, 0], [88, 80], ['q', 88, 98, 70, 98], [-70, 98], ['q', -88, 98, -88, 80]], 30, x, n=8); bevel(o, 2, 3); t(o, 'steel'); bx(-86, 86, 0, 6, x-16, x+16, 'dark', .6); bx(-66, 66, 98, 100.4, x-13, x+13, 'black', .8)
+        for e in S2: q = bx(-13, 13, 0, 1.6, -9, 9); bevel(q, .5); t(place(q, e*56, 100.2, x, 0, 0, 0), 'paintY'); bx(e*87.8-.6, e*87.8+.9, 56, 78, x-10, x+10, 'glass', .3)
+        for y in S2: bx(-60, 60, 30, 84, x+y*15-.6, x+y*15+.6, 'dark', .3)
+        p = plate([[-1, 14], [1, 14], [1, 90], ['q', 1, 96, -1, 96]], 58, s*36); 
+        p.data.transform(Matrix.Identity(4)); bevel(p, .4); t(p, 'redw'); bx(-3, 3, 10, 96, s*66-2.5, s*66+2.5, 'steel', .8)
+def ticketmachine():
+    for s in S2:
+        for k in S2:
+            u = k*49; o = plate([[0, 0], [92, 0], [92, 96], [80, 150], [80, 188], [0, 188]], 94, 0); o.data.transform(Matrix.Translation((u, 0, 0)) @ Matrix.Rotation(-s*math.pi/2, 4, 'Z')); bevel(o, 1.6); t(o, 'blue')
+            def face(a, b, c, d, h, m, r=.4): q = bx(a, b, 0, h, c, d); bevel(q, r) if r else 0; q.data.transform(Matrix.Translation((u, -s*92, 96)) @ Matrix.Rotation(0 if s > 0 else math.pi, 4, 'Z') @ Matrix.Rotation(math.radians(90-12.5), 4, 'X')); t(q, m)
+            face(-42, 42, -53, -2, .8, 'steel'); face(-38, 16, -50, -14, 1.6, 'glass'); face(22, 38, -48, -40, 1.8, 'dark'); [face(22+i*5.6, 26.6+i*5.6, -35+j*5.4, -31+j*5.4, 1.6, 'steel', .2) for i in range(3) for j in range(4)]; face(-36, -10, -10, -5, 1.8, 'black'); face(20, 38, -10, -5, 1.8, 'paintY')
+            z = s*92; bx(u-42, u+42, 8, 88, *sorted((z, z+s*1.2)), 'steel', .4); bx(u-26, u+26, 30, 46, *sorted((z+s*.4, z+s*2.6)), 'dark', .8); bx(u-22, u+22, 33, 43, *sorted((z+s*2, z+s*3)), 'black'); bx(u-44, u+44, 156, 182, *sorted((s*79, s*81.4)), 'white', .4); bx(u-46, u+46, 0, 6, *sorted((s*4, s*94)), 'dark')
+def helppoint():
+    t(ring([[0, 27], [4, 28], [6, 25], [84, 27], [88, 30], [92, 30], [94, 26], [90, 22]], 0, 0, 28, 'v', -48), 'dark', 35); [bx(-48+27*math.cos(a)-1.4, -48+27*math.cos(a)+1.4, 10, 82, 27*math.sin(a)-1.4, 27*math.sin(a)+1.4, 'steel', .4) for a in [q*.5236 for q in range(12)]]
+    o = bx(10, 80, 0, 100, -20, 20); bevel(o, 2.4, 3); t(o, 'white'); [bx(12, 78, 6, 42, *sorted((s*19.6, s*20.8)), 'blue', .4) for s in S2]
+    for s in S2: bx(16, 74, 47, 96, *sorted((s*19.6, s*21.4)), 'steel', .8); t(ring([[0, 6], [2.4, 6], [3, 4]] if s > 0 else [[-3, 4], [-2.4, 6], [0, 6]], 76, s*21.4, 20, 'x', 32), 'paintR'); t(ring([[0, 6], [2.4, 6], [3, 4]] if s > 0 else [[-3, 4], [-2.4, 6], [0, 6]], 76, s*21.4, 20, 'x', 56), 'blue'); [bx(26+j*5, 28+j*5, 84, 93, *sorted((s*21, s*21.8)), 'black') for j in range(7)]
+def carside():
+    # one two-metre bay of an underground train: +x is the outside, seats and glass at -x
+    P = [[100, 32], ['q', 101, 60, 101, 120], ['q', 101, 210, 84, 262], ['q', 74, 284, 50, 292], [-100, 292], [-100, 262], [-50, 262], [-50, 46], [-100, 46], [-100, 8], [40, 8], [60, 20], [90, 26]]
+    o = plate(P, 200, n=8); o.data.transform(Matrix.Rotation(-math.pi/2, 4, 'Z')); w = plate([[-76, 118], [76, 118], [84, 126], [84, 206], [76, 214], [-76, 214], [-84, 206], [-84, 126]], 70, 100); cut(o, w); cut(o, plate([[-80, 112], [80, 112], [84, 118], [84, 200], [80, 204], [-80, 204], [-84, 200], [-84, 118]], 30, -50)); t(o, 'white', 30)
+    g = bx(-84, 84, 118, 214, 90, 91, 'glass'); g2 = bx(-84, 84, 112, 204, -44, -43, 'glass'); [bx(-86, 86, z-1.4, z+1.4, 91, 100-(3 if z > 150 else 0), 'black', .5) for z in (118, 213)]; [bx(e*85-1.4, e*85+1.4, 118, 214, 91, 99, 'black', .5) for e in S2]; [bx(-86, 86, z-1.4, z+1.4, -53, -45, 'steel', .5) for z in (112, 203)]
+    bx(-100, 100, 36, 92, 100.2, 102, 'redw', .3); bx(-100, 100, 95, 101, 100.4, 102, 'blue', .3); bx(-100, 100, 224, 230, 97, 100, 'dark', .6); bx(-1, 1, 34, 260, 96, 101.6, 'dark')
+    for k in range(4):
+        u = -75+k*50; c = bx(u-23, u+23, 45, 53, -99, -52); bevel(c, 3, 3); t(c, 'moquette', 50); b = bx(u-23, u+23, 54, 104, -60, -51); bevel(b, 3, 3); t(b, 'moquette', 50)
+        if k: bx(u-26.5, u-23.5, 62, 66, -96, -56, 'handY', 1.2)
+    bx(-100, 100, 10, 44, -100.6, -99.6, 'dark'); tube([(-100, 224, -92), (100, 224, -92)], 1.7, 'handY', 10); [tube([(e*50, 224, -92), (e*50, 260, -92)], 1.3, 'handY', 8) for e in S2]; bx(-98, 98, 214, 250, -53, -51.6, 'adcard', .4)
+    bx(-92, 92, 0, 30, -30, 70, 'dark', 3); [t(ring([[-8, 26], [8, 26]], 27, 74, 26, 'x', e*46), 'steel') for e in S2]
+def cab():
+    # the driving end, six metres wide: +u is forward
+    P = [[-100, 8], [70, 8], ['q', 98, 20, 99, 60], ['q', 100, 120, 92, 170], ['q', 80, 250, 40, 280], ['q', 20, 292, -20, 292], [-100, 292]]
+    o = plate(P, 600, n=9); bevel(o, 26, 5, 50); cut(o, bx(40, 140, 124, 232, -268, -84), bx(40, 140, 124, 232, 84, 268), bx(66, 140, 40, 240, -64, 64)); t(o, 'white', 40)
+    for x0, x1 in ((-268, -84), (84, 268)): bx(64, 66, 122, 234, x0, x1, 'glass'); [bx(58, 96-(z > 150)*22, z-2, z+2, x0, x1, 'black', .8) for z in (124, 232)]; [bx(58, 84, 124, 232, x-2, x+2, 'black', .8) for x in (x0, x1)]; tube([(98, 128, (x0+x1)/2+20), (84, 190, (x0+x1)/2-30)], 1.3, 'black', 7)
+    bx(66, 70, 42, 238, -62, 62, 'redw', 1); bx(69.6, 71, 126, 226, -44, 44, 'glass', .4); bx(70, 75, 96, 100, 34, 52, 'steel', .8); [bx(66, 97, 40, 238, x-2, x+2, 'steel', .8) for x in (-64, 64)]
+    bx(80, 100.6, 46, 104, -296, -68, 'redw', 1); bx(80, 100.6, 46, 104, 68, 296, 'redw', 1)
+    for x in (-236, -200, 200, 236): t(ring([[90, 14], [102, 14], [104, 12], [101, 10]], 74, x, 22, 'u'), 'steel', 40); t(ring([[98, 10.6], [101.6, 10.6]], 74, x, 22, 'u'), 'cream' if abs(x) < 210 else 'redw')
+    o = bx(56, 72, 242, 270, -110, 110); bevel(o, 1.5); t(o, 'black'); bx(80, 122, 20, 40, -16, 16, 'dark', 4); bx(60, 92, 6, 34, -250, 250, 'dark', 4); [tube([(90, 30, x), (108, 22, x+4), (104, 4, x+14)], 2.4, 'rubber', 8) for x in (-60, -44, 46)]
+    bx(-98, 60, 0, 10, -200, 200, 'dark')
+def wallkit():
+    # a two-metre length of wall services: cable tray, bundled cables, conduit and a junction box; -x is the wall
+    [bx(-100, 100, 30+z, 32+z, -14, 8, 'steel', .4) for z in (0, 26)]; [bx(u-2, u+2, 20, 66, -14, -11, 'steel', .5) for u in (-70, 0, 70)]
+    R = random.Random(6); 
+    for z in (33.6, 59.6):
+        for k in range(5): r = R.uniform(1.2, 1.9); x = -9+k*3.7; tube([(-100+q*25, z+r*.6+(0 if q in (0, 8) else R.uniform(-.2, .5)), x+(0 if q in (0, 8) else R.uniform(-.6, .6))) for q in range(9)], r, ['black', 'dark', 'black', 'redw', 'blue'][(k+int(z)) % 5], 7)
+    for z, r, m in ((8, 3.2, 'dark'), (0, 2, 'steel')): tube([(-100, z, -9), (100, z, -9)], r, m, 10); [t(ring([[-2, r+1], [2, r+1]], z, -9, 12, 'u', ), 'steel').data.transform(Matrix.Translation((u, 0, 0))) for u in (-60, 60)]
+MAT.update(handY=('c79a1e', 'b88d1a', .4, .1, 0, 'd8c070', .4, .3, .3, .04), adcard=('8f9c9a', 'c0a684', .6, 0, 0, 'd0ccc0', .2, .4, .08, .02), cloth=('3c4654', '343d4a', .96, 0, 0, '5a6472', .1, .35, 2, .3), oak=('a5835c', '94744f', .5, 0, 0, 'b99a74', .3, .4, .3, .08), putty2=('b4b5b0', 'a5a6a1', .5, .0, .08, '77736b', .5, .45, .3, .06), paper=('dcdad2', 'cfccc2', .9, 0, 0, 'dcdad2', 0, .3, .5, .02), black=('121315', '191a1c', .5, .1, 0, '3a3b3d', .3, .3, .3, .05),
+    card=('9a7a54', '8a6c48', .95, 0, 0, 'ab8c66', .3, .4, .6, .1), graphite=('3a3b3e', '47484b', .3, 0, 0, '5a5b5e', .2, .3, 1.5, .03), seatblue=('2c4a6e', '27425f', .42, .3, .1, '8a9098', .7, .5, .3, .06), moquette=('33405e', '6a3038', .97, 0, 0, '58607a', .1, .5, 1.6, .3))
+JOBS.update(deskpod=(deskpod, 1024, 9000, 40), srvrack=(srvrack, 1024, 5200, 30), cabinets=(cabinets, 1024, 1800, 40), boardtable=(boardtable, 1024, 9000, 40), counter=(counter, 1024, 3400, 40), vending=(vending, 1024, 2000, 40), bench=(bench, 1024, 4200, 40), ticketgate=(ticketgate, 1024, 2200, 40), ticketmachine=(ticketmachine, 1024, 3400, 40), helppoint=(helppoint, 512, 2200, 40),
+    carside=(carside, 1024, 3200, 50), cab=(cab, 1024, 6000, 60), wallkit=(wallkit, 512, 1500, 30))
 for n in sys.argv[1:]:
     clear(); f, px, tr, sz = JOBS[n]
     try: f(); finish(n, px, tr, sz)

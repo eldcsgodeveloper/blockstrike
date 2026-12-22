@@ -5,6 +5,13 @@ import random
 T = []
 def t(o, mat, ang=35):
     o.data.shade_smooth(); T.append((o, mat, ang)); return o
+def fuse():
+    """join finished parts that share a material: Blender slows down badly with hundreds of loose objects"""
+    G = {}
+    for o, m, a in T: G.setdefault((m, a), []).append(o)
+    T.clear()
+    for (m, a), L in G.items():
+        bm = bmesh.new(); [bm.from_mesh(o.data) for o in L]; me = bpy.data.meshes.new('f'); bm.to_mesh(me); bm.free(); [bpy.data.objects.remove(o) for o in L]; t(link(me, 'f'), m, a)
 def clear(): T.clear(); reset()
 def bx(u1, u2, v1, v2, x1, x2, mat=None, r=0, seg=2, ang=35):
     o = box(u1, u2, v1, v2, x2-x1, (x1+x2)/2); bevel(o, r, seg)
@@ -82,7 +89,7 @@ def material(name, size):
     im = N('ShaderNodeTexImage'); nt.nodes.active = im; m['x'] = 1
     return m, dict(nt=nt, em=em, out=out, bsdf=bs_, col=sep, orm=orm.outputs[0], im=im)
 def finish(name, px=1024, tris=4000, size=60, samples=5, q=84, ground=True):
-    import cv2; objs, mats = [], {}
+    import cv2; fuse(); objs, mats = [], {}
     for o, mat, ang in T:
         if mat not in mats: mats[mat] = material(mat, size)
         o.data.materials.clear(); o.data.materials.append(mats[mat][0]); act(o); bpy.ops.object.shade_auto_smooth(angle=math.radians(ang))
