@@ -8181,13 +8181,14 @@ canvas.addEventListener('mousedown', e => {
 });
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; if (e.button === 2) rightDown = false; });
 addEventListener('wheel', e => {
+  if (e.ctrlKey && game.state !== 'menu') e.preventDefault(); // Ctrl is crouch: crouching and scrolling must not zoom the page
   if (!player || !player.alive || game.paused || !(locked || fallbackLook) || ['menu', 'matchEnd'].includes(game.state)) return;
   if (settings.wheel === 'jump') { player.jumpQ = now; return; }
   if (performance.now() - player.wheelT < 200) return; player.wheelT = performance.now();
   const i = SLOTS.indexOf(slotOf(player)); setSlot(SLOTS[(i + (e.deltaY > 0 ? 1 : 2)) % 3]);
-}, { passive: true });
+}, { passive: false });
 addEventListener('keydown', e => {
-  if (game.state !== 'menu' && (['Tab', 'Space', 'KeyB'].includes(e.code) || (settings.crouch === 'ctrl' && e.ctrlKey))) e.preventDefault();
+  if (game.state !== 'menu' && (['Tab', 'Space', 'KeyB'].includes(e.code) || (settings.crouch === 'ctrl' && e.ctrlKey) || ((e.ctrlKey || e.metaKey) && ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0'].includes(e.code)))) e.preventDefault();
   if (game.state === 'menu' || game.state === 'matchEnd') return;
   if (KC.on && e.code === 'Space') { if (!e.repeat) kcStop(); return; }
   keys[e.code] = true;
@@ -8393,7 +8394,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.19.0';
+const GAME_VERSION = '1.19.1';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {

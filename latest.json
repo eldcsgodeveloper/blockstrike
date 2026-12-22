@@ -1,15 +1,15 @@
 {
- "version": "1.19.0",
+ "version": "1.19.1",
  "launcher": 2,
- "notes": "Bodies now fall by where they were shot, slump on walls and react to blasts; soldiers flinch when hit. New military-style HUD, kill feed, scoreboard, equipment menu and end screen.",
+ "notes": "Crouching with Ctrl while scrolling no longer zooms the browser.",
  "files": {
   "game": {
-   "path": "releases/1.19.0/index.html",
-   "sha256": "556b4565bf0f5edcc99c170f20b55fc74a90c0b58cb1a8e1a5271454b5a7d2e8"
+   "path": "releases/1.19.1/index.html",
+   "sha256": "3b0da8b9c70e02e9df37d0e1bc1d9a362a753a913df533472db0c5585397c0f0"
   },
   "core": {
-   "path": "releases/1.19.0/core.js",
-   "sha256": "aad2161ecdd998c97f6d796cfb28f9ab7125bc2e360f85d5407fcd59302434ee"
+   "path": "releases/1.19.1/core.js",
+   "sha256": "70e4bba95ae64230b92335abf01d58a98940fbec21f69666b9f929aba9bece09"
   }
  },
  "zip": ""
