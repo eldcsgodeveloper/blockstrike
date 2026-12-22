@@ -1,15 +1,15 @@
 {
- "version": "1.15.0",
+ "version": "1.16.0",
  "launcher": 2,
- "notes": "Two new maps: Foundry and Tramline. New Blender models for containers, sandbags, tanks, fountains, grenades and the bomb.",
+ "notes": "New soldiers: real cloth, body armour, helmets and radios, and both hands grip and reload their guns. All six knives rebuilt in fine detail. The karambit now rests flat across the fist with your open left hand in view.",
  "files": {
   "game": {
-   "path": "releases/1.15.0/index.html",
-   "sha256": "9fee0f87e2f81839a5cbf4ed6e29897a31ff9d0a48ac10c9486816323692087e"
+   "path": "releases/1.16.0/index.html",
+   "sha256": "ed7ae65c688cc66bec48b9ae0c0b8fa81040c1b1cc2860e03c4c77cabf188449"
   },
   "core": {
-   "path": "releases/1.15.0/core.js",
-   "sha256": "8386301f22e25307a07fc7b139d713af252cdf3243ef59ea0be81435b887a5f3"
+   "path": "releases/1.16.0/core.js",
+   "sha256": "6499756279ce0c4e3e923be7f0da9f37ecda9a4294b31f22fb68241f88fb55bc"
   }
  },
  "zip": ""

@@ -3761,7 +3761,7 @@ function karFit(ud) {
   const K = window.__KARF || {};
   const pv = ud.pivot, open = () => { const a = Math.abs(wrapA(pv.rotation.z)); return clamp((a - 0.25) / 0.5, 0, 1); };
   // f, TH: in the hand's own frame (the view's frame at rest); ring: the index finger is aimed through the ring
-  return { open, space: sp, ring: true, hostF: true, straight: true, ax: K.ax || [-1, 0, 0], at: [0, 0, 0], f: K.f || [-0.2, 0.42, -0.88], hole: K.hole || [0.0622, 0.0095, 0.008], TH: K.TH || [0.05, -0.6, -0.8], lim: K.lim ?? 0.5, fore: K.fore || [-0.4, 0.5, -0.77], deep: K.deep ?? 0, back: K.back ?? 0, grip: KARGRIP };
+  return { open, space: sp, ring: true, hostF: true, straight: true, ax: K.ax || [-1, 0, 0], at: [0, 0, 0], f: K.f || [-0.45, 0.3, -0.84], hole: K.hole || [0.0622, 0.0095, 0.008], TH: K.TH || [0.05, -0.6, -0.8], lim: K.lim ?? 0.5, fore: K.fore || [-0.7, 0.4, -0.6], deep: K.deep ?? 0, back: K.back ?? 0, grip: KARGRIP };
 }
 // knives: turn and shift the arm so the handle runs through the closed fist, the blade out past the index finger
 const FF = { a: new THREE.Matrix4(), b: new THREE.Matrix4(), c: new THREE.Matrix4(), q: new THREE.Quaternion() };
@@ -3805,6 +3805,19 @@ function fitFist(A) {
   // fold the thumb across the front of the fist
   const th = H.fing.Thumb; if (A.fit.TH && th[0] && th[3]) { const a = th[0].getWorldPosition(_V3()); turnBoneTo(th[0], th[3].getWorldPosition(_V3()).sub(a), new THREE.Vector3(...A.fit.TH).normalize().applyQuaternion(fq)); }
 }
+// karambit: the free hand is held up beside the knife, open and palm down, as in the owner's reference. It is set in the view's own
+// frame, so the knife hand's slashes don't drag it about; it only follows a draw up from below.
+const OPENL = { p: [-0.215, -0.14, -0.33], F: [0.84, 0.26, -0.48], T: [0.12, -0.72, 0.68], TH: [0.9, 0.02, -0.42], fore: [0.86, 0.28, -0.42], C: { Index: [0.02, 0.06, 0.04], Middle: [0.05, 0.07, 0.05], Ring: [0.08, 0.09, 0.06], Pinky: [0.12, 0.12, 0.08], Thumb: [0.02, 0.05, 0.05] } };
+function openLeft(A) {
+  const H = A.L, g = A.arms.parent, ud = g.userData, O = window.__OPENL || OPENL; if (!H.up || !H.hand || !H.fing.Middle[0]) return;
+  const wq = g.getWorldQuaternion(new THREE.Quaternion()), D = a => new THREE.Vector3(...a).normalize().applyQuaternion(wq), dir = D(O.fore), F = D(O.F), T = D(O.T);
+  const pos = b => b.getWorldPosition(_V3()); turnBoneTo(H.up, pos(H.fore).sub(pos(H.up)), dir.clone()); turnBoneTo(H.fore, pos(H.hand).sub(pos(H.fore)), dir.clone());
+  aimHand(H, F, T); untwist(H); aimHand(H, F, T);
+  const [f, t] = handFrame(H); curlHand(H, f.clone().cross(t).normalize(), O.C);
+  const th = H.fing.Thumb; if (O.TH && th[0] && th[3]) turnBoneTo(th[0], pos(th[3]).sub(pos(th[0])), D(O.TH));
+  const at = new THREE.Vector3(...O.p); if (ud.hand && ud.pose) { at.y += Math.min(0, ud.hand.position.y - ud.pose.p.y) * 0.9; at.x += Math.max(-0.03, Math.min(0.03, (ud.hand.position.x - ud.pose.p.x) * 0.15)); }
+  const d = g.localToWorld(at).sub(pos(H.hand)), u = pos(H.up).add(d); H.up.position.copy(H.up.parent.worldToLocal(u)); H.up.updateMatrixWorld(true);
+}
 function gripHand(A, H, anchor, cfg, left) {
   if (!H.hand || !H.up || !H.fore || !H.fing.Middle[0]) return;
   const g = A.arms.parent, S = A.S, wq = g.getWorldQuaternion(new THREE.Quaternion());
@@ -3836,17 +3849,18 @@ function gripHand(A, H, anchor, cfg, left) {
 function attachKnifeArms(g, type, team) {
   const ud = g.userData; if (!REAL.ready || !REAL.arms || !ud.hand) return false;
   const arms = REAL.SKU.clone(REAL.arms[team === 'CT' ? 'CT' : 'T']); arms.matrixAutoUpdate = false;
-  const bind = restOf(arms), RH = handBones(arms, 'Right'), mixer = new THREE.AnimationMixer(arms); mixer.clipAction(REAL.clips.idle).play(); mixer.update(0.5);
+  const bind = restOf(arms), RH = handBones(arms, 'Right'), LH = type === 'karambit' ? handBones(arms, 'Left') : null, mixer = new THREE.AnimationMixer(arms); mixer.clipAction(REAL.clips.idle).play(); mixer.update(0.5);
   const wr = arms.getObjectByName('WeaponR'); if (!wr) return false;
   const V = (x, y, z) => new THREE.Vector3(x, y, z), nade = type === 'nade' || type === 'flash', kar = type === 'karambit';
   const fwd = nade || kar ? V(0, 0, -1) : V(0, 1, 0), up = nade || kar ? V(0, 1, 0) : V(0, 0, 1), Rm = new THREE.Matrix4(), Sm = new THREE.Matrix4();
   Rm.makeBasis(up.clone().cross(fwd.clone().negate()), up, fwd.clone().negate());
   const sb = SOCK.F.clone().negate(); Sm.makeBasis(SOCK.U.clone().cross(sb), SOCK.U, sb);
-  const q = new THREE.Quaternion().setFromRotationMatrix(Sm.multiply(Rm.invert())).invert(), sc = 1.12;
+  const q = new THREE.Quaternion().setFromRotationMatrix(Sm.multiply(Rm.invert())).invert(), sc = kar ? (window.__KARS || 0.86) : 1.12;
   if (nade) { const ex = window.__NQ || [1.5, 0, 0]; q.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(ex[0], ex[1], ex[2]))); }
   const host = kar || nade ? ud.hand : ud.pivot.parent || ud.hand, sock = new THREE.Matrix4().compose(nade ? V(0, 0, 0) : kar ? V(window.__KAX || 0, window.__KAY ?? -0.035, window.__KAZ ?? 0.02) : V(0, 0.035, 0), q, V(sc, sc, sc));
   g.add(arms);
   ud.arms = { arms, mixer, wr, sock, host, rel: new THREE.Matrix4(), knife: true, la: arms.getObjectByName('LeftArm'), R: RH, rest: bind, fist: nade ? NADEGRIP : KNIFEGRIP, fit: nade ? null : kar ? karFit(ud) : Object.assign({ ax: [0, 1, 0], at: [0, 0, 0], along: -0.07, f: [0.7, 0, -0.7], deep: 0, back: 0 }, type === 'bowie' || type === 'stiletto' ? { straight: true, grip: TIGHTGRIP, TH: [-0.1, -0.15, -1] } : null, window.__FIT || {}) };
+  if (kar) { ud.arms.open = true; ud.arms.L = LH; }
   for (const o of [ud.hand.children[0], ud.arm, ud.sl, ud.handL, ud.armL, ud.slL]) if (o) o.visible = false;
   placeVMArms(ud.arms, 0);
   return true;
@@ -3860,13 +3874,13 @@ function placeVMArms(A, dt) {
   for (const [b, p, q, c] of A.base) { b.position.copy(p); b.quaternion.copy(q); b.scale.copy(c); }
   if (A.knife) {
     if (A.rest) for (const [b, q] of A.rest) b.quaternion.copy(q);
-    if (A.la) A.la.scale.setScalar(0.001); // the knife is one-handed: fold the left arm away
+    if (A.la && !A.open) A.la.scale.setScalar(0.001); // the knife is one-handed: fold the left arm away
     const g = A.arms.parent; g.updateMatrixWorld(true);
     A.arms.matrix.identity(); A.arms.updateMatrixWorld(true);
     A.rel.copy(g.matrixWorld).invert().multiply(A.wr.matrixWorld).invert();
     KAM.copy(g.matrixWorld).invert().multiply(A.host.matrixWorld).multiply(A.sock);
     A.arms.matrix.multiplyMatrices(KAM, A.rel); A.arms.matrixWorldNeedsUpdate = true;
-    if (A.fist && A.R && A.R.hand) { A.arms.updateMatrixWorld(true); if (A.fit) fitFist(A); else { const [f, t] = handFrame(A.R); curlHand(A.R, t.cross(f).normalize(), A.fist); } }
+    if (A.fist && A.R && A.R.hand) { A.arms.updateMatrixWorld(true); if (A.fit) { fitFist(A); if (A.open) openLeft(A); } else { const [f, t] = handFrame(A.R); curlHand(A.R, t.cross(f).normalize(), A.fist); } }
     return;
   }
   if (A.rest) for (const [b, q] of A.rest) b.quaternion.copy(q); // fingers start straight; the hold curls them
@@ -4896,7 +4910,7 @@ const GUNSPEC = {
 const modelKey = (type, sk) => (sk && sk.model) || type;
 // The guns are modelled in Blender (dev/guns): one detailed mesh for your own hands, a light one for other players, and a baked
 // picture per gun whose red is contact shadow, green worn edges and blue grime. Until they arrive, or if they can't, the drawn guns below stand in.
-const GUN_REF = 'b9d6023935e7e0564711cf16be254a8ad9a7f044', GUNM = {};
+const GUN_REF = '6b80e53a7146fd43b8fb4ae373f99351aa1c73ef', GUNM = {};
 const EDGE = { steel: [0x8d9095, 0.75], blued: [0x7d8188, 0.7], worn: [0xa2a5a8, 0.7], anod: [0x85857f, 0.55], scopeb: [0x6c6c6a, 0.4], dsteel: [0x90949a, 0.7], stainless: [0xe2e1dc, 0.45], bright: [0xd8d6cf, 0.4], poly: [0x5a5955, 0.35], rubber: [0x3c3c3e, 0.3], kevlar: [0x5b5e5c, 0.4], green: [0x7d8a62, 0.4], satin: [0xf0f2f3, 0.35], edge: [0xffffff, 0], g10: [0x6a6b6c, 0.4], leather: [0xa87a4c, 0.5], leatherb: [0x8f6238, 0.5], horn: [0xb98a58, 0.25], brass: [0xf0d79a, 0.5], akwood: [0xc98a4c, 0.45], bake: [0x8a5238, 0.4], glass: [0, 0], hole: [0, 0] };
 async function loadGuns(L) {
   const bases = lookBases('guns').map(b => b.replace(LOOK_REF, GUN_REF));
@@ -4910,7 +4924,7 @@ async function loadGuns(L) {
 }
 // The knives come from the same workshop (dev/knives), in millimetres. They are turned into the frame the hands and animations
 // were fitted to: [scale, how far the knife's zero sits up the handle axis, the blade's extent for its finish u0 u1 v0 v1 and how much of the picture's height it takes]
-const KNIFEM = { m9: [1.41, 0.061 - 135 * 1.41e-3, 140, 305, -22, 22, 1], bowie: [1.18, 0.061 - 135 * 1.18e-3, 140, 395, -30, 20, 0.35], flip: [1.32, 0.061, -12, 100, -27, 13, 1], stiletto: [1.3, 0.061, -10, 128, -9, 9, 0.3], butterfly: [1, 0.061, -16, 152, -16, 16, 1], karambit: [1, 0, -27, 246, -27, 108, 1] };
+const KNIFEM = { m9: [1.41, 0.061 - 135 * 1.41e-3, 140, 305, -22, 22, 1], bowie: [1.18, 0.061 - 135 * 1.18e-3, 140, 395, -30, 20, 0.35], flip: [1.32, 0.061, -12, 100, -27, 13, 1], stiletto: [1.3, 0.061, -10, 128, -9, 9, 0.3], butterfly: [1, 0.061, -16, 152, -16, 16, 1], karambit: [1, 0, -27, 250, -27, 108, 1] };
 async function loadKnives(any, parts, L) {
   await Promise.all(Object.keys(KNIFEM).map(async k => {
     const key = 'k_' + k, [a, b, mask] = await Promise.all([any(p => L.loadAsync(p + key + '.glb')), any(p => L.loadAsync(p + key + '_far.glb')), any(p => texLoader.loadAsync(p + key + '.webp'))]);
@@ -5515,7 +5529,7 @@ function fitUV(geo) {
 // Karambit, built from smooth outlines. Model plane is XY (faces the camera), thickness along Z.
 // Origin = centre of the finger ring; handle runs along +X; blade hooks up (+Y) with the edge on the inside of the curve.
 // the blade: a talon arc of about 95 degrees, so held in the hand it sweeps out sideways rather than standing up
-const KAR = window.__KAR || { cu: 0.128, R: 0.092, a0: -Math.PI / 2, a1: 0.12, w: 0.046 };
+const KAR = window.__KAR || { cu: 0.128, R: 0.12, a0: -Math.PI / 2, a1: -0.2, w: 0.043 };
 function karambitModel(fin) {
   const g = new THREE.Group();
   const ext = (shape, depth, bev = 0.0016, segs = 32) => {
@@ -5822,9 +5836,9 @@ function buildKnife(type, team, fin) {
   if (two && REAL.arms && window.__REALVM !== 0) {
     // held like the reference photo: ring on the index finger at the left of the fist, handle across the palm, hook out past
     // the little finger on the right curving up; we look down on the back of the hand, the forearm coming up from below
-    const K = window.__KARV || {}, X = V3(...(K.x || [0.94, -0.05, -0.33])).normalize(), Y0 = V3(...(K.y || [0.05, 1, 0.75])), Z = X.clone().cross(Y0).normalize(), Y = Z.clone().cross(X);
+    const K = window.__KARV || {}, X = V3(...(K.x || [0.97, -0.16, 0.12])).normalize(), Y0 = V3(...(K.y || [0, 0.5, -0.87])), Z = X.clone().cross(Y0).normalize(), Y = Z.clone().cross(X);
     const Qd = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
-    pose = { p: V3(...(K.p || [0.085, -0.13, -0.42])), q: new THREE.Quaternion() };
+    pose = { p: V3(...(K.p || [0.09, -0.105, -0.31])), q: new THREE.Quaternion() };
     pbase.quaternion.copy(Qd); pbase.position.set(...(K.ring || [-0.05, 0.02, 0]));
   }
   const ovL = window.__KPOSEL; if (ovL && poseL) { poseL.p.set(ovL[0], ovL[1], ovL[2]); poseL.q.setFromEuler(new THREE.Euler(ovL[3], ovL[4], ovL[5], 'YXZ')); }

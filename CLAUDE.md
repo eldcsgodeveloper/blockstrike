@@ -12,7 +12,8 @@ This repo is public and is also the live update channel: players' copies read `l
 - `guns/`: gun models with baked shading, loaded at `GUN_REF`. Made in Blender by `dev/guns/`.
 - `dev/props/`: recipes for our own Blender props (the last row of `PROP_FILES`): tram, burnt car, kiosk, ladle, containers, sandbags, grenades, bomb and more.
 - `releases/`, `latest.json`: written by the release tool. Never edit by hand.
-- `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures.
+- `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures. `dev/chars/kit/` dresses them in Blender: draped cloth, gear and baked textures.
+- `dev/knives/`: the six knives, made in Blender like the guns (`guns/k_*.glb`, loaded at `GUN_REF`).
 
 ## Run and test
     cd dev && npm install
@@ -46,6 +47,8 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - First-person arms: `attachVMArms` / `gripHand` / `HOLD` for guns, `attachKnifeArms` / `fitFist` / `karFit` for knives. `untwist` moves hand roll into the forearm. Fingers start from the straight bind pose and are curled by `curlHand`.
 - Guns: `gunGroup` builds from `GUNM`; `gunMat` adds the baked shadow, edge wear and grime to any finish. The drawn guns in `gunModel` are only the fallback. In first person the AK is mirrored so the bolt faces the player, as in Counter-Strike. The R700 is a look for the AWP: a finish id ending in `~r7`, chosen by `SAVE.awpm`, with its own `GUNSPEC`, `GRIP` and `SUPPORT`.
 - Gun animations (`GUN ANIMATIONS` block): `RLD` holds each gun's timeline in seconds, `SPOT` where a hand goes in gun millimetres, `HANDCFG` the hand shapes. `animGun` moves the `mag`, `slide` and `bolt` groups (named by flags in the GLB) and hands `handAt` poses to `gripHand`; with no animation running the tuned grips are used untouched. `SFX.reload` clicks are timed to `RLD`, so change both together.
+- Other soldiers' hands: `holdHands`, called from `poseReal`, reaches the left arm onto the gun (`TPSUP`) and closes the fingers, cached per man and gun; it also does their reload. `CLIP` poses are restored before each mixer update.
+- Knives: `KNIFEM` turns the Blender models into the frame the hands were fitted to, `knifeGroup` assembles them (`bladeG`, `hA` move). The drawn models are only the fallback.
 - Ejected cases: `SHELL`, one instanced mesh.
 - Harbor, Alpine and Villa buildings (`TOWN` block): `townPlan` cuts solid cells into rectangular buildings, `townDecor` adds roofs and fronts. Looks and heights only: it must never change which cells are solid, and nothing it draws collides.
 - Foundry and Tramline: original layouts (`foundryGrid`, `tramlineGrid`), themed by `ruinTheme`, dressed by `ruinDecor` and `cityFront`, props in `foundryProp` and `tramlineProp`. `TRAM` is the wreck's rectangle; its collision is sliced to follow the tilt. New maps must be our own designs, not copies of another game's.
@@ -58,12 +61,11 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 ## What the owner has asked for
 - Realism, military, CoD4 style. Never blocky or cartoony.
 - AK-47: must look like a real milled AK-47 and the Counter-Strike: Source one. It was rebuilt from their reference pictures in 1.13.0.
-- Karambit: index finger through the ring, hook out past the little finger, spins round the finger.
+- Karambit: index finger through the ring, hook out past the little finger, spins round the finger. At rest it must match the owner's reference: palm-down fist, ring at the left, knife lying flat with the hook sweeping right and up, and the open left hand in view (`OPENL`, `karFit`, the `__KARV` defaults).
 - No hitmarker or hit sound for hits through a surface.
 - Stay on three.js.
 
 ## Known rough edges
 - The owner likes the hands as they are now, and the M9, Butterfly and Flip in particular. Don't retune them without being asked.
 - Everything was tuned from still frames and measurements in a software renderer, never heard or seen live.
-- Other players' hands on their guns have not had the first-person rework.
 - A friend reported a distance rendering glitch. It was never reproduced; the depth range was tightened in 1.10.0.
