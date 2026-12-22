@@ -1,15 +1,15 @@
 {
- "version": "1.22.0",
+ "version": "1.23.0",
  "launcher": 2,
- "notes": "Smokes and flashes always throw now. New HE grenade (7 in the buy menu, up to 50 damage, cover stops it). Crouch walking no longer stops you dead. The kill cam shows the crosshair and AWP scope. New M4 front end and arm, slimmer karambit, corrected M9 blade, new inspects for five knives, and Frostbite is now glacier ice.",
+ "notes": "Tube and Office rebuilt in the new look: photographed tiles, concrete and carpet, a real underground train, desks, server racks, ticket gates, ducts, broken ceilings and a city outside the windows. Amalfi Sunset and Solar Flare are now animated red skins, and Thunderhead has real storm clouds.",
  "files": {
   "game": {
-   "path": "releases/1.22.0/index.html",
-   "sha256": "2afd75908b921ab67d373d3ef5e09762b52bebd8ca9a89f56738c0e057c9c041"
+   "path": "releases/1.23.0/index.html",
+   "sha256": "7ed26c2efd7974f95fded9f3b41b33df1691a288502a0f9c69a7fc2f30c8f109"
   },
   "core": {
-   "path": "releases/1.22.0/core.js",
-   "sha256": "0ad668eb205f01f9cd607d228adc5009bf436e0914d1156add8b9ec5e50ec226"
+   "path": "releases/1.23.0/core.js",
+   "sha256": "4b80adef477d5950c83fa6b840ac501c01457912b45499f1738dc79d968cb60f"
   }
  },
  "zip": ""
