@@ -111,12 +111,12 @@ def butterfly():
     cut(b, rod(-9, 9, 3.5, 0, 0, 32, 'x', 0, .1)); cut(b, *[rod(-9, 9, r, 3.2, 0, 36, 'x', u, .1) for u, r in ((48, 4.4), (61, 3.7), (72.5, 3.1), (82.5, 2.5))]); cut(b, *[box(u, u+1, 12, 16, 9) for u in np.arange(22, 40, 2.1)]); tag(b, 'satin', 'skin blade', 24); tag(e, 'edge', 'blade', 24)
     for v in (-8.4, 8.4): tag(rod(-4.6, 4.6, 1.7, v, 0, 20, 'x', -8.6, .4), 'bright', 'blade')
 def karambit():
-    cu, R, a0, a1, Wd = 128, 92, -math.pi/2, .12, 46; W = lambda t: Wd*max(0, 1-t)**.8*(1+.3*math.sin(math.pi*max(0, t)*.9))
+    cu, R, a0, a1, Wd = 128, 120, -math.pi/2, -.2, 43; W = lambda t: Wd*max(0, 1-t)**.8*(1+.3*math.sin(math.pi*max(0, t)*.9))
     def mp(t, off, x): a = a0+(a1-a0)*t; r = R+off; return (cu+r*math.cos(a), -x, R+r*math.sin(a))
     ts = list(np.linspace(-.09, .12, 16))+list(np.linspace(.135, .995, 64)); swd = lambda t: 5.5*smooth((t-.3)/.2)
     # the outside of the curve is the spine, the inside the edge
     b, e = blade(ts, lambda t: W(t)*.55, lambda t: -W(t)*.45, 8.4, .56, (.06, .16), swd, mp, bev=2.4, taper=.24, hollow=1.5)
-    cut(b, *[rod(-9, 9, r, z, 0, 36, 'x', u, .1) for u, z, r in ((149, 1.4, 3.8), (162.5, 7.6, 3.1), (173.5, 15.8, 2.5))]); 
+    cut(b, *[rod(-9, 9, r, z, 0, 36, 'x', u, .1) for u, z, r in ((150, .6, 3.8), (165, 5.4, 3.1), (178, 12.2, 2.5))]); 
     T = []
     for k in range(9): a = a0+(a1-a0)*(.03+.021*k); r = R+W(.03+.021*k)*.55; c = box(-.55, .55, -1.5, 1.5, 14); c.data.transform(Matrix.Rotation(-(a+math.pi/2), 4, 'Y')); c.data.transform(Matrix.Translation((cu+r*math.cos(a), 0, R+r*math.sin(a)))); T.append(c)
     cut(b, *T); tang = plate([[10, 11], [118, 17], [128, 18.6], [128, -22], [118, -17], [10, -11]], 6.0); r = ring([[-7.6, 26], [-6.2, 27.2], [6.2, 27.2], [7.6, 26]], 0, 0, 72, 'x', 0); add(r, tang); cut(r, rod(-20, 20, 16.5, 0, 0, 64, 'x', 0, .1)); c = ring([[-9, 19], [-6.4, 16.4], [6.4, 16.4], [9, 19]], 0, 0, 64, 'x', 0); cut(r, c); add(b, r); tag(b, 'satin', 'skin', 24); tag(e, 'edge', 'x', 24)

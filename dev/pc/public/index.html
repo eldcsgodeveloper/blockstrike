@@ -3589,7 +3589,7 @@ function makeChar(team, name, showTag) {
 // pointed through the left, so skins and muzzle flashes work as before.
 // ======================================================================
 const REAL = { ready: false, failed: false, models: { CT: [], T: [] }, clips: {}, SKU: null };
-const CHAR_REF = 'd6e637ebafbca5b12444061d2e7dbca5cc6d9b95', CHAR_FILES = { CT: ['ct_a', 'ct_b'], T: ['t_a', 't_b'] };
+const CHAR_REF = 'b9d6023935e7e0564711cf16be254a8ad9a7f044', CHAR_FILES = { CT: ['ct_a', 'ct_b'], T: ['t_a', 't_b'] };
 const CLIPKEY = { 'Rifle aim idle': 'idle', 'Rifle walk (aiming)': 'walk', 'Rifle walk back (aiming)': 'back', 'Rifle strafe left (aiming)': 'left', 'Rifle strafe right (aiming)': 'right', 'Rifle run': 'run', 'Crouch aim idle': 'cidle', 'Crouch walk (aiming)': 'cwalk', 'Rifle reload': 'reload', 'Rifle death (fall forward)': 'dieF', 'Rifle death (fall backward)': 'dieB', 'Pistol aim': 'pidle', 'Pistol walk': 'pwalk', 'Pistol run': 'prun', 'Pistol strafe left': 'pleft', 'Pistol strafe right': 'pright', 'Throw grenade': 'throw', 'Jump (in air)': 'air' };
 // how fast each clip moves the feet (m/s), so playback speed matches the real speed and the feet don't skate
 // pitch of the weapon in each clip, in degrees (measured from ara3d's own rifle and pistol), corrected out at the spine so the barrel follows the aim
@@ -3904,7 +3904,7 @@ function makeRealChar(team, name, showTag) {
   const list = REAL.models[team] || REAL.models.T, src = list[(strHash(name || team) >>> 5) % list.length];
   const inner = REAL.SKU.clone(src); inner.rotation.y = Math.PI; // glTF faces +z; our characters face -z
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); body.add(inner);
-  const mixer = new THREE.AnimationMixer(inner), acts = {};
+  const mixer = new THREE.AnimationMixer(inner), acts = {}, restF = new Map(restOf(inner)); // the fingers' straight bind pose
   for (const k in REAL.clips) acts[k] = mixer.clipAction(REAL.clips[k]);
   for (const k of ['dieF', 'dieB', 'throw', 'reload', 'air']) if (acts[k]) { acts[k].setLoop(THREE.LoopOnce); acts[k].clampWhenFinished = true; }
   const hold = new THREE.Group(); hold.matrixAutoUpdate = false; root.add(hold);
@@ -3920,7 +3920,7 @@ function makeRealChar(team, name, showTag) {
   }
   const B = n => inner.getObjectByName(n);
   scene.add(root);
-  const m = { real: true, args: [team, name, showTag], root, body, inner, mixer, acts, cur: null, hold, flash, tag, holdKey: '', grips: null, gun: null, upper: [], fp: false, flashT: 0, dead: false,
+  const m = { real: true, restF: new Map([...restF].map(([b, q]) => [b.name, q])), args: [team, name, showTag], root, body, inner, mixer, acts, cur: null, hold, flash, tag, holdKey: '', grips: null, gun: null, upper: [], fp: false, flashT: 0, dead: false,
     bones: { sp: [B('Spine'), B('Spine1'), B('Spine2')], neck: B('Neck'), wr: B('WeaponR'), rh: B('RightHand'), head: B('Head'), top: B('HeadTop_End'), hips: B('Hips') } };
   m.rest = m.bones.sp.map(b => b ? b.quaternion.clone() : null);
   realPlay(m, 'idle', 0); mixer.update(0.01);
@@ -3956,9 +3956,53 @@ function setHoldReal(e) {
   piv.position.copy(G).applyQuaternion(q).negate();
   const host = m.bones.wr || m.bones.rh; host.add(piv);
   const ws = host.getWorldScale(V(0, 0, 0)); piv.scale.setScalar(1 / (ws.x || 1)); piv.position.multiplyScalar(1 / (ws.x || 1));
-  m.gun = { piv, obj, G, M, kind };
+  m.gun = { piv, obj, G, M, kind, mk: kind === 'rifle' || kind === 'pistol' ? modelKey(key, SKIN[skin]) : null };
 }
 const RP = { a: new THREE.Vector3(), b: new THREE.Vector3(), q: new THREE.Quaternion(), wq: new THREE.Quaternion(), ax: new THREE.Vector3() };
+// both hands really on the gun, for the other soldiers: the left arm is reached onto the handguard (or round the pistol grip),
+// and the fingers of both hands are closed. The closed fingers are worked out once per man and gun; after that a frame costs one arm reach.
+const TPV = { F: new THREE.Vector3(), T: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() };
+const TPSUP = { ak: [566, -33], m4: [505, -44], awp: [545, -44], r700: [560, -48] }; // a little nearer than in first person, so the elbow keeps its bend
+const TPHALF = { ak: 0.018, m4: 0.026, awp: 0.026, r700: 0.027 };
+function holdHands(m, e, dt, want, busy) {
+  const g = m.gun; let H = m.hands;
+  if (!H) {
+    const L = handBones(m.inner, 'Left'), R = handBones(m.inner, 'Right'); if (!L.up || !L.hand || !R.hand || !L.fing.Middle[0]) { m.hands = { off: true }; return; }
+    const fb = h => Object.values(h.fing).flatMap(a => a.slice(0, 3)).filter(Boolean);
+    H = m.hands = { L, R, fb: { L: fb(L), R: fb(R) }, sets: {}, k: 0, clip: null }; H.clip = [L.up, L.fore, L.hand, ...H.fb.L, ...H.fb.R].map(b => [b, b.quaternion.clone()]);
+  }
+  if (H.off) return;
+  for (const c of H.clip) c[1].copy(c[0].quaternion);
+  const on = g && g.mk && !busy && want !== 'air' && e.held === 'gun';
+  H.k = clamp(H.k + (on ? dt : -dt) * 7, 0, 1); if (!on) { if (!g || !g.mk) H.k = 0; if (H.k <= 0) return; }
+  if (!g || !g.mk) return;
+  const dx = m.root.position.x - camera.position.x, dz = m.root.position.z - camera.position.z; if (dx * dx + dz * dz > 2500 && !(player && player.scope)) return; // too small to see
+  const mk = g.mk, sp = GUNSPEC[mk], S = sp.S, pistol = g.kind === 'pistol', cfg = HOLD[pistol ? 'pistol' : 'rifle'], o = g.obj, gr = GRIP[mk] || [300, -88], su = pistol ? gr : TPSUP[mk] || [500, -38];
+  o.updateWorldMatrix(true, false); o.getWorldQuaternion(TPV.q);
+  const at = TPV.p.set(cfg.L.palm[0] + (pistol ? 0 : (TPHALF[mk] || 0.02) - 0.013), (su[1] - (sp.v0 || 0)) / 1000 + cfg.L.palm[1], -(su[0] - sp.u0) / 1000 + cfg.L.palm[2]);
+  // a reload: the hand goes to the magazine, down to the belt and back up with a new one
+  const w = e.weapon, d = w && GUNS[w.type], rt = d && w.reloading > 0 ? 1 - w.reloading / d.reload : -1, sm = SPOT[mk] && SPOT[mk].mag; let off = 0;
+  if (rt >= 0 && sm) {
+    const a = clamp(rt / 0.14, 0, 1) * clamp((1 - rt) / 0.2, 0, 1), dn = clamp((rt - 0.18) / 0.14, 0, 1) * clamp((0.62 - rt) / 0.16, 0, 1), e1 = a * a * (3 - 2 * a), e2 = dn * dn * (3 - 2 * dn);
+    TPV.s.set(-0.02, (sm[1] - (sp.v0 || 0)) / 1000 - 0.03 - 0.3 * e2, -(sm[0] - sp.u0) / 1000 + 0.14 * e2); at.lerp(TPV.s, e1); off = e1;
+  }
+  o.localToWorld(at.multiplyScalar(S));
+  const F = TPV.F.fromArray(cfg.L.F).normalize().applyQuaternion(TPV.q), T = TPV.T.fromArray(cfg.L.T); if (off) T.lerp(TPV.s.set(-0.15, 1, -0.05), off); T.normalize().applyQuaternion(TPV.q);
+  const fr = handFrame(H.L); at.addScaledVector(F, -fr[2] * 0.55);
+  reachLeftHand(H.L.up, H.L.fore, H.L.hand, at, F); aimHand(H.L, F, T); untwist(H.L); aimHand(H.L, F, T);
+  let set = H.sets[mk];
+  if (!set) {
+    const side = (h, k, c, left) => {
+      h.fing && H.fb[k].forEach(b => { const q = m.restF && m.restF.get(b.name); if (q) b.quaternion.copy(q); }); h.hand.updateMatrixWorld(true);
+      const [f, t] = handFrame(h), n = left ? f.clone().cross(t) : t.clone().cross(f); curlHand(h, n.normalize(), c.C);
+      const th = h.fing.Thumb; if (c.TH && th[0] && th[3]) { const a = th[0].getWorldPosition(_V3()); turnBoneTo(th[0], th[3].getWorldPosition(_V3()).sub(a), new THREE.Vector3(...c.TH).normalize().applyQuaternion(TPV.q)); }
+      return H.fb[k].map(b => b.quaternion.clone());
+    };
+    set = H.sets[mk] = { L: side(H.L, 'L', cfg.L, true), R: side(H.R, 'R', cfg.R, false) };
+  }
+  for (const k of ['L', 'R']) H.fb[k].forEach((b, i) => b.quaternion.copy(set[k][i]));
+  if (H.k < 1) for (const [b, q] of H.clip) { TPV.q.copy(b.quaternion); b.quaternion.copy(q).slerp(TPV.q, H.k); }
+}
 function poseReal(m, e, dt) {
   const hs = Math.hypot(e.vel.x, e.vel.z), busy = e.plantT > 0 || e.defuseT > 0, cr = busy ? 1 : clamp(e.crouch || 0, 0, 1);
   const cy = Math.cos(e.yaw), sy = Math.sin(e.yaw), lx = hs > 0.1 ? (e.vel.x * cy - e.vel.z * sy) / hs : 0, lz = hs > 0.1 ? (e.vel.x * sy + e.vel.z * cy) / hs : -1;
@@ -3971,6 +4015,7 @@ function poseReal(m, e, dt) {
   realPlay(m, want);
   const a = m.acts[m.cur]; if (a) a.timeScale = CLIPSPD[m.cur] ? clamp(hs / CLIPSPD[m.cur], 0.55, 1.7) : 1;
   m.bones.sp.forEach((b, i) => { if (b) b.quaternion.copy(m.rest[i]); }); // clips that leave the spine alone would otherwise keep last frame's bend
+  if (m.hands && m.hands.clip) for (const [b, q] of m.hands.clip) b.quaternion.copy(q); // undo last frame's reach: the mixer skips bones whose clip value hasn't changed
   m.mixer.update(Math.min(dt, 0.1));
   // bend the spine so the weapon points along the aim: take out the clip's own weapon pitch, add the view pitch;
   // the bend is about the character's right-hand axis, turned into each bone's own frame
@@ -3980,6 +4025,7 @@ function poseReal(m, e, dt) {
   m.root.updateMatrixWorld(true);
   RP.ax.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw)); // the character's right
   if (!window.__NOBEND) for (const b of m.bones.sp) if (b) { b.getWorldQuaternion(RP.wq); RP.b.copy(RP.ax).applyQuaternion(RP.wq.invert()); RP.q.setFromAxisAngle(RP.b, m.bend / 3); b.quaternion.multiply(RP.q); b.updateMatrixWorld(true); }
+  if (!m.fp && !m.dead) holdHands(m, e, dt, want, busy);
   if (g && g.M) { m.flash.position.copy(g.M); g.obj.localToWorld(m.flash.position); m.root.worldToLocal(m.flash.position); }
   m.flash.visible = m.flashT > 0 && !m.fp; if (m.flash.visible) m.flash.material.rotation = Math.random() * 6;
 }
@@ -4850,8 +4896,8 @@ const GUNSPEC = {
 const modelKey = (type, sk) => (sk && sk.model) || type;
 // The guns are modelled in Blender (dev/guns): one detailed mesh for your own hands, a light one for other players, and a baked
 // picture per gun whose red is contact shadow, green worn edges and blue grime. Until they arrive, or if they can't, the drawn guns below stand in.
-const GUN_REF = 'bcca6d7a9e4e6af329bb20b2d2ff9d0484038966', GUNM = {};
-const EDGE = { steel: [0x8d9095, 0.75], blued: [0x7d8188, 0.7], worn: [0xa2a5a8, 0.7], anod: [0x85857f, 0.55], scopeb: [0x6c6c6a, 0.4], dsteel: [0x90949a, 0.7], stainless: [0xe2e1dc, 0.45], bright: [0xd8d6cf, 0.4], poly: [0x5a5955, 0.35], rubber: [0x3c3c3e, 0.3], kevlar: [0x5b5e5c, 0.4], green: [0x7d8a62, 0.4], akwood: [0xc98a4c, 0.45], bake: [0x8a5238, 0.4], glass: [0, 0], hole: [0, 0] };
+const GUN_REF = 'b9d6023935e7e0564711cf16be254a8ad9a7f044', GUNM = {};
+const EDGE = { steel: [0x8d9095, 0.75], blued: [0x7d8188, 0.7], worn: [0xa2a5a8, 0.7], anod: [0x85857f, 0.55], scopeb: [0x6c6c6a, 0.4], dsteel: [0x90949a, 0.7], stainless: [0xe2e1dc, 0.45], bright: [0xd8d6cf, 0.4], poly: [0x5a5955, 0.35], rubber: [0x3c3c3e, 0.3], kevlar: [0x5b5e5c, 0.4], green: [0x7d8a62, 0.4], satin: [0xf0f2f3, 0.35], edge: [0xffffff, 0], g10: [0x6a6b6c, 0.4], leather: [0xa87a4c, 0.5], leatherb: [0x8f6238, 0.5], horn: [0xb98a58, 0.25], brass: [0xf0d79a, 0.5], akwood: [0xc98a4c, 0.45], bake: [0x8a5238, 0.4], glass: [0, 0], hole: [0, 0] };
 async function loadGuns(L) {
   const bases = lookBases('guns').map(b => b.replace(LOOK_REF, GUN_REF));
   const any = async f => { for (const b of bases) { try { return await f(b); } catch (e) { /* next place */ } } throw new Error('gun files'); };
@@ -4860,6 +4906,33 @@ async function loadGuns(L) {
     const [a, b, mask] = await Promise.all([any(p => L.loadAsync(p + k + '.glb')), any(p => L.loadAsync(p + k + '_far.glb')), any(p => texLoader.loadAsync(p + k + '.webp'))]);
     mask.flipY = false; mask.anisotropy = MAXANI; mask.needsUpdate = true; GUNM[k] = { near: parts(a), far: parts(b), mask, mats: {} };
   }));
+  loadKnives(any, parts, L).catch(e => console.warn('knives', e.message));
+}
+// The knives come from the same workshop (dev/knives), in millimetres. They are turned into the frame the hands and animations
+// were fitted to: [scale, how far the knife's zero sits up the handle axis, the blade's extent for its finish u0 u1 v0 v1 and how much of the picture's height it takes]
+const KNIFEM = { m9: [1.41, 0.061 - 135 * 1.41e-3, 140, 305, -22, 22, 1], bowie: [1.18, 0.061 - 135 * 1.18e-3, 140, 395, -30, 20, 0.35], flip: [1.32, 0.061, -12, 100, -27, 13, 1], stiletto: [1.3, 0.061, -10, 128, -9, 9, 0.3], butterfly: [1, 0.061, -16, 152, -16, 16, 1], karambit: [1, 0, -27, 246, -27, 108, 1] };
+async function loadKnives(any, parts, L) {
+  await Promise.all(Object.keys(KNIFEM).map(async k => {
+    const key = 'k_' + k, [a, b, mask] = await Promise.all([any(p => L.loadAsync(p + key + '.glb')), any(p => L.loadAsync(p + key + '_far.glb')), any(p => texLoader.loadAsync(p + key + '.webp'))]);
+    mask.flipY = false; mask.anisotropy = MAXANI; mask.needsUpdate = true; const [K, , u0, u1, v0, v1, hv] = KNIFEM[k], c = K / 1000;
+    const M = k === 'karambit' ? new THREE.Matrix4().set(0, 0, -c, 0, 0, c, 0, 0, c, 0, 0, 0, 0, 0, 0, 1) : new THREE.Matrix4().set(c, 0, 0, 0, 0, 0, -c, 0, 0, c, 0, 0, 0, 0, 0, 1);
+    const fix = ps => ps.map(p => { const g = p.geo; if (/skin/.test(p.fl)) { const P = g.attributes.position, uv = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) { uv[i * 2] = (-P.getZ(i) - u0) / (u1 - u0); uv[i * 2 + 1] = (P.getY(i) - v0) / (v1 - v0) * hv; } p.skinUV = new THREE.BufferAttribute(uv, 2); }
+      const n = g.attributes.normal, N = new Float32Array(n.count * 3); for (let i = 0; i < n.count; i++) { N[i * 3] = n.getX(i); N[i * 3 + 1] = n.getY(i); N[i * 3 + 2] = n.getZ(i); } g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.applyMatrix4(M); g.computeBoundingSphere();
+      if (p.skinUV) { p.geoS = g.clone(); p.geoS.setAttribute('uv', p.skinUV); } return p; });
+    GUNM[key] = { near: fix(parts(a)), far: fix(parts(b)), mask, mats: {}, knife: true };
+  }));
+  for (const k in FLATC) if (k.startsWith('k|')) delete FLATC[k];
+  vmKey = ''; if (typeof player !== 'undefined' && player && player.held === 'knife') refreshVM();
+}
+function knifeGroup(type, sk, far) {
+  const k = 'k_' + type, G = GUNM[k], g = new THREE.Group(), fin = sk ? sk.of || sk : null, y0 = KNIFEM[type][1], fold = type === 'flip' || type === 'stiletto' || type === 'butterfly', bladeG = new THREE.Group(), hA = new THREE.Group();
+  for (const p of G[far ? 'far' : 'near']) {
+    const skin = fin && /skin/.test(p.fl), m = new THREE.Mesh(skin ? p.geoS : p.geo, gunMat(k, skin ? knifeMat(fin) : gmat(p.mat), p.mat, skin ? fin.id : ''));
+    if (far) { m.castShadow = true; m.receiveShadow = true; }
+    if (/blade/.test(p.fl)) bladeG.add(m); else if (/safe/.test(p.fl)) hA.add(m); else { m.position.y = y0; g.add(m); }
+  }
+  if (fold) { bladeG.position.y = y0; g.add(bladeG); if (type === 'butterfly') bladeG.add(hA); g.userData.bf = { bladeG, hA: type === 'butterfly' ? hA : null, rest: type === 'butterfly' ? 0 : 2 * Math.PI }; if (g.userData.bf.rest) bladeG.rotation.x = 2 * Math.PI; }
+  return g;
 }
 // a finish or bare material as it looks on one gun: shadowed in the seams, rubbed bright along the edges, dirty in the corners
 function gunMat(k, base, mat, sid, out) { // out: a part that leaves the gun, so the shade baked inside it is mostly ignored
@@ -4867,7 +4940,7 @@ function gunMat(k, base, mat, sid, out) { // out: a part that leaves the gun, so
   const m = sid && SKIN[sid].fx ? fxMat(SKIN[sid]) : base.clone(), prev = m.onBeforeCompile, key = m.customProgramCacheKey ? m.customProgramCacheKey() : '', [ec, ek] = EDGE[sid ? 'anod' : mat] || EDGE.steel, sk = sid && SKIN[sid];
   const U = { gM: { value: G.mask }, gE: { value: new THREE.Color(ec) }, gK: { value: new THREE.Vector4(sk ? (sk.fx ? 0.1 : 0.25) : ek, out ? 0.12 : sk ? 0.35 : 0.6, ['steel', 'blued', 'worn', 'anod', 'dsteel', 'stainless', 'bright', 'scopeb'].includes(mat) || sk ? 0.9 : 0, out ? 0.4 : sk ? 0.75 : 1) } };
   m.onBeforeCompile = (s, r) => {
-    if (sid && sk.fx && prev) { prev.call(m, s, r); const sp = GUNSPEC[k], c = sp.S / 1000; s.vertexShader = s.vertexShader.replace('vec2(dot(position, uFA), dot(position, uFB))', `vec2(dot(position * ${c.toFixed(6)} + vec3(0., ${(-(sp.v0 || 0) * c).toFixed(5)}, ${(sp.u0 * c).toFixed(5)}), uFA), dot(position * ${c.toFixed(6)} + vec3(0., ${(-(sp.v0 || 0) * c).toFixed(5)}, ${(sp.u0 * c).toFixed(5)}), uFB))`); } Object.assign(s.uniforms, U); // finishes are drawn in the gun's drawn size, the models in millimetres
+    if (sid && sk.fx && prev) { prev.call(m, s, r); if (!G.knife) { const sp = GUNSPEC[k], c = sp.S / 1000; s.vertexShader = s.vertexShader.replace('vec2(dot(position, uFA), dot(position, uFB))', `vec2(dot(position * ${c.toFixed(6)} + vec3(0., ${(-(sp.v0 || 0) * c).toFixed(5)}, ${(sp.u0 * c).toFixed(5)}), uFA), dot(position * ${c.toFixed(6)} + vec3(0., ${(-(sp.v0 || 0) * c).toFixed(5)}, ${(sp.u0 * c).toFixed(5)}), uFB))`); } } Object.assign(s.uniforms, U); // finishes are drawn in the gun's drawn size, the models in millimetres
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif\nvarying vec2 vGm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGm = uv1;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 uniform sampler2D gM; uniform vec3 gE; uniform vec4 gK; varying vec2 vGm;
@@ -4979,6 +5052,12 @@ function gmat(key) {
     // moulded composite with its pebbled finish, and the matte coating on scope tubes
     kevlar: () => new THREE.MeshStandardMaterial({ color: 0x2f3130, map: D.polyC, roughness: 0.82, metalness: 0.02, normalMap: D.polyN, normalScale: new THREE.Vector2(0.9, 0.9) }),
     bright: () => metal(0xa5a39c, 0.33, 0.95, 0.35),
+    // knives: brushed blade steel, the honed edge, machined G10, waxed leather washers and polished horn
+    satin: () => new THREE.MeshStandardMaterial({ color: 0xb9bdc0, map: D.metalC, roughness: 0.3, metalness: 1, normalMap: D.metalN, normalScale: new THREE.Vector2(0.06, 0.06) }), edge: () => new THREE.MeshStandardMaterial({ color: 0xe9ebec, roughness: 0.14, metalness: 1 }),
+    g10: () => new THREE.MeshStandardMaterial({ color: 0x2a2b2d, map: D.polyC, roughness: 0.86, metalness: 0, normalMap: D.polyN, normalScale: new THREE.Vector2(0.9, 0.9) }),
+    leather: () => new THREE.MeshPhysicalMaterial({ color: 0x6d3f22, map: D.polyC, roughness: 0.62, metalness: 0, normalMap: D.polyN, normalScale: new THREE.Vector2(0.4, 0.4), clearcoat: 0.25, clearcoatRoughness: 0.5 }),
+    leatherb: () => new THREE.MeshPhysicalMaterial({ color: 0x4d2b17, map: D.polyC, roughness: 0.66, metalness: 0, normalMap: D.polyN, normalScale: new THREE.Vector2(0.4, 0.4), clearcoat: 0.2, clearcoatRoughness: 0.5 }),
+    horn: () => new THREE.MeshPhysicalMaterial({ color: 0xb08a68, map: D.akWoodC, roughness: 0.3, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.15 }),
     scopeb: () => metal(0x232425, 0.6, 0.55, 0.3),
   };
 
@@ -5011,7 +5090,7 @@ function flatModel(key, build) {
   return out;
 }
 const flatGun = (type, sk) => GUNM[modelKey(type, sk)] ? gunGroup(modelKey(type, sk), sk, true) : flatModel('g|' + type + '|' + (sk ? sk.id : ''), () => gunModel(type, sk));
-const flatKnife = (type, sk) => flatModel('k|' + type + '|' + (sk ? sk.id : ''), () => knifeModelOf(type, sk));
+const flatKnife = (type, sk) => GUNM['k_' + type] ? knifeGroup(type, sk, true) : flatModel('k|' + type + '|' + (sk ? sk.id : ''), () => knifeModelOf(type, sk));
 function gunModel(type, sk) {
   if (GUNM[modelKey(type, sk)]) return gunGroup(modelKey(type, sk), sk); if (sk && sk.plain) sk = null; else if (sk && sk.of) sk = sk.of;
   const spec = GUNSPEC[type] || GUNSPEC.ak, S = spec.S / 1000, u0 = spec.u0, v0 = spec.v0 || 0;
@@ -5623,7 +5702,7 @@ function bowieModel(fin) {
   pg.applyMatrix4(new THREE.Matrix4().set(0.85 * K, 0, 0, 0, 0, K, 0, 0.061 - 157 * K, 0, 0, 1.1 * K, 0, 0, 0, 0, 1)); pg.computeVertexNormals(); g.add(new THREE.Mesh(pg, brass));
   return g;
 }
-function knifeModelOf(type, fin) { if (type === 'nade' || type === 'flash') { const g = new THREE.Group(), m = nadeModel(type); g.add(m); return g; } return type === 'karambit' ? karambitModel(fin) : type === 'butterfly' ? butterflyModel(fin) : type === 'flip' ? flipModel(fin) : type === 'stiletto' ? stilettoModel(fin) : type === 'bowie' ? bowieModel(fin) : m9Model(fin); }
+function knifeModelOf(type, fin) { if (type === 'nade' || type === 'flash') { const g = new THREE.Group(), m = nadeModel(type); g.add(m); return g; } if (GUNM['k_' + type] && !window.__OLDKNIFE) return knifeGroup(type, fin); return type === 'karambit' ? karambitModel(fin) : type === 'butterfly' ? butterflyModel(fin) : type === 'flip' ? flipModel(fin) : type === 'stiletto' ? stilettoModel(fin) : type === 'bowie' ? bowieModel(fin) : m9Model(fin); }
 // textured G10 / rubber for knife handles
 let G10T = null;
 function g10Tex() { return G10T || (G10T = hqTex(128, 91, (g, s, R) => { g.fillStyle = '#3a3a40'; g.fillRect(0, 0, s, s); for (let y = 0; y < s; y += 4) for (let x = (y / 4) % 2 * 2; x < s; x += 4) { g.fillStyle = R() < 0.5 ? '#2a2a2f' : '#45454c'; g.fillRect(x, y, 2, 2); } })); }
@@ -7932,7 +8011,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.15.0';
+const GAME_VERSION = '1.16.0';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
