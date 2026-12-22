@@ -1,15 +1,15 @@
 {
- "version": "1.14.0",
+ "version": "1.15.0",
  "launcher": 2,
- "notes": "Real reloads: magazines come out and go in, bolts are worked by hand, brass flies. New buildings on Harbor, Alpine and Villa.",
+ "notes": "Two new maps: Foundry and Tramline. New Blender models for containers, sandbags, tanks, fountains, grenades and the bomb.",
  "files": {
   "game": {
-   "path": "releases/1.14.0/index.html",
-   "sha256": "40bcafa6a410d073bf1ca22703ec8c8ebe851665c664ba85853d2217e825b797"
+   "path": "releases/1.15.0/index.html",
+   "sha256": "9fee0f87e2f81839a5cbf4ed6e29897a31ff9d0a48ac10c9486816323692087e"
   },
   "core": {
-   "path": "releases/1.14.0/core.js",
-   "sha256": "d08831bf11e5eb3727cce7842ded6047770aa49f43a2e8b8e066413761ac708f"
+   "path": "releases/1.15.0/core.js",
+   "sha256": "8386301f22e25307a07fc7b139d713af252cdf3243ef59ea0be81435b887a5f3"
   }
  },
  "zip": ""

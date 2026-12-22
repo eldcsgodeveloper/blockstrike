@@ -10,7 +10,7 @@ await page.route('**/*', r => { const u = r.request().url(); if (u.includes('thr
 await page.addInitScript(() => { window.__BS_TEST = true; window.__BS_NOREAL = 1; });
 await page.goto(GAME_URL);
 await page.waitForFunction(() => window.__bs);
-for (const m of ['dunes', 'souk', 'storm', 'office', 'tube', 'harbor', 'alpine', 'villa', 'killhouse', 'duel']) {
+for (const m of ['dunes', 'souk', 'storm', 'office', 'tube', 'harbor', 'alpine', 'villa', 'foundry', 'tramline', 'killhouse', 'duel']) {
   const r = await page.evaluate((m) => { const b = __bs; b.loadMap(m); const PB = b.PB, G = b.GR, W = G[0].length; let cells = 0, boxes = 0, open = 0, tot = 0, full = 0; const ex = {};
     for (let i = 0; i < PB.length; i++) { const L = PB[i]; if (!L) { if ('cC'.includes(G[(i / W) | 0][i % W]) && b.HM[i] > 0) full++; continue; } cells++; boxes += L.length;
       // how much of the cell (sampled 10x10) is free above knee height

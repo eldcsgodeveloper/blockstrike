@@ -756,6 +756,52 @@ function villaGrid() {
   P([[13, 28], [33, 7], [12, 30]], 'C');
   return G;
 }
+// Foundry: 46x36. A steelworks nature is taking back. T from the rail gate (west), CT from the offices (east). A is the roofed
+// casting hall (north), B the ore yard (south); the rolling floor in the middle links to both.
+function foundryGrid() {
+  const { G, C, P } = mkG(46, 36);
+  C(2, 14, 8, 21, ';'); C(2, 15, 5, 20, 'T');               // T: rail gate
+  C(38, 13, 43, 21, ';'); C(40, 14, 43, 19, 'U');           // CT: office forecourt
+  C(9, 16, 13, 19, ';');                                    // gate road
+  C(12, 20, 16, 27, ','); C(6, 22, 11, 25, ','); C(6, 26, 9, 30, ',');   // coal sidings
+  C(12, 28, 20, 32, ','); C(10, 29, 12, 32, ',');           // sidings into B
+  C(14, 13, 21, 20); C(22, 15, 25, 18); C(26, 12, 32, 19);  // mid: rolling floor, the neck, turntable court
+  C(8, 8, 11, 13, ','); C(8, 4, 14, 8, ',');                // slag path
+  C(15, 3, 30, 10); C(20, 4, 28, 9, 'A');                   // A: casting hall
+  C(17, 11, 18, 12, ','); C(28, 11, 29, 11, ',');           // mid to A: the ladle door, the gantry door
+  C(31, 5, 37, 8, ','); C(36, 8, 39, 12, ',');              // CT to A
+  C(21, 23, 33, 32); C(23, 25, 31, 31, 'B');                // B: ore yard
+  C(19, 21, 20, 24, ','); C(21, 23, 21, 24, ',');           // mid to B: the culvert
+  C(29, 20, 30, 22, ',');                                   // court to B
+  C(34, 27, 39, 29, ','); C(37, 22, 40, 27, ',');           // CT to B
+  C(33, 15, 37, 17, ';');                                   // CT road to mid
+  P([[16, 15], [16, 16], [19, 18], [28, 14], [29, 14], [30, 17], [21, 5], [22, 5], [25, 8], [17, 9], [29, 3], [25, 27], [26, 27], [29, 30], [30, 30], [23, 31], [32, 24], [14, 24], [10, 17], [34, 5], [38, 24], [9, 6], [41, 20]], 'C');
+  P([[18, 13], [21, 16], [24, 15], [27, 18], [32, 13], [24, 7], [27, 5], [19, 8], [30, 8], [27, 30], [24, 25], [31, 26], [22, 29], [33, 31], [15, 29], [18, 31], [12, 22], [7, 28], [11, 11], [12, 5], [38, 10], [36, 16], [36, 28], [39, 21], [7, 14], [12, 19], [16, 21]], 'c');
+  return G;
+}
+// Tramline: 42x40. A shelled city quarter around a tram thrown off its rails. T from the station square (south), CT from the
+// courthouse (north). A is the market arcade (east), B the tram depot yard (west); the avenue between them is split by the wreck.
+const TRAM = [20, 18, 2, 7];
+function tramlineGrid() {
+  const { G, C, P } = mkG(42, 40);
+  C(18, 34, 37, 37, ';'); C(20, 35, 29, 37, 'T'); C(33, 32, 37, 34, ';');   // T: station square
+  C(5, 2, 24, 6, ';'); C(12, 2, 20, 4, 'U');                // CT: courthouse steps
+  C(18, 8, 24, 30, ';'); C(18, 5, 24, 7, ';'); C(20, 31, 24, 34, ';');      // mid: the avenue
+  C(25, 17, 29, 20, ',');                                   // arcade passage: mid to A
+  C(30, 9, 39, 21); C(32, 11, 38, 18, 'A');                 // A: market arcade
+  C(34, 22, 37, 32, ',');                                   // A long: bank street
+  C(29, 26, 33, 28, ','); C(25, 26, 28, 27, ',');           // the breach: bank street to mid
+  C(25, 5, 33, 7, ','); C(31, 7, 33, 8, ',');               // CT to A
+  C(13, 14, 17, 16, ',');                                   // depot gate: mid to B
+  C(3, 11, 12, 23); C(4, 13, 10, 21, 'B');                  // B: depot yard
+  C(5, 7, 7, 10, ',');                                      // CT to B
+  C(6, 24, 9, 33, ','); C(10, 30, 19, 33, ',');             // B lane: back gardens
+  C(12, 25, 17, 27, ','); C(10, 25, 11, 27, ',');           // courtyard: mid to the back gardens
+  C(TRAM[0], TRAM[1], TRAM[0] + TRAM[2] - 1, TRAM[1] + TRAM[3] - 1, 'C');
+  P([[23, 12], [24, 12], [18, 28], [34, 13], [35, 13], [37, 16], [32, 17], [36, 20], [31, 10], [35, 27], [35, 28], [6, 15], [6, 16], [9, 19], [4, 20], [11, 13], [8, 29], [31, 36], [28, 6], [14, 31], [8, 4]], 'C');
+  P([[18, 11], [24, 16], [19, 26], [24, 29], [22, 32], [18, 17], [33, 15], [38, 12], [35, 17], [32, 20], [39, 9], [26, 19], [37, 24], [34, 31], [31, 26], [8, 14], [5, 18], [10, 16], [11, 22], [7, 26], [12, 32], [15, 25], [14, 16], [24, 6], [10, 6], [6, 8], [16, 33], [22, 3]], 'c');
+  return G;
+}
 // ======================================================================
 // KILL HOUSE (co-op): you and a friend (or a bot teammate) clear waves of enemies through a plywood kill house inside a
 // warehouse. Every wave builds a new house from a seed: a grid of rooms joined by a random spanning tree of doorways, some
@@ -908,6 +954,8 @@ const MAPS = {
   harbor: { name: 'Harbor', blurb: 'Container port: a roofed warehouse and the container stacks', grid: harborGrid, theme: 'harbor', bomb: true, teamSize: 3, dmBots: 7, comp: '3v3 bomb defusal' },
   alpine: { name: 'Alpine', blurb: 'A snowed-in mountain outpost with a radar dome and a lodge', grid: alpineGrid, theme: 'alpine', bomb: true, teamSize: 3, dmBots: 7, comp: '3v3 bomb defusal' },
   villa: { name: 'Villa', blurb: 'A Mediterranean hill town: market piazza, courtyard and chapel garden', grid: villaGrid, theme: 'villa', bomb: true, teamSize: 3, dmBots: 7, comp: '3v3 bomb defusal' },
+  foundry: { name: 'Foundry', blurb: 'An overgrown steelworks: casting hall, rolling floor and ore yard', grid: foundryGrid, theme: 'foundry', bomb: true, teamSize: 3, dmBots: 7, comp: '3v3 bomb defusal' },
+  tramline: { name: 'Tramline', blurb: 'A shelled city quarter split by a derailed tram', grid: tramlineGrid, theme: 'tramline', bomb: true, teamSize: 3, dmBots: 7, comp: '3v3 bomb defusal' },
   souk: { name: 'Souk', blurb: 'A sun-bleached desert town: fountain square, covered market and back alleys', grid: soukGrid, theme: 'souk', bomb: true, teamSize: 3, dmBots: 7, comp: '3v3 bomb defusal' },
   storm: { name: 'Sandstorm', blurb: 'An industrial yard and workers\' town in a blowing sandstorm', grid: stormGrid, theme: 'storm', bomb: true, teamSize: 3, dmBots: 7, comp: '3v3 bomb defusal' },
   killhouse: { name: 'Kill House', blurb: 'Co-op waves through a new plywood kill house each wave', grid: killhouseGrid, theme: 'killhouse', bomb: false, teamSize: 2, dmBots: 0, comp: 'co-op waves', hidden: true },
@@ -1017,7 +1065,7 @@ function envFromSky(name) {
 }
 function envFor(name) { return envCache[name] || (envCache[name] = pmrem.fromScene(envScene(name), 0.03).texture); }
 function envScene(name) {
-  const sc = new THREE.Scene(), out = ['dunes', 'souk', 'storm', 'harbor', 'alpine', 'villa'].includes(name), st = name === 'studio';
+  const sc = new THREE.Scene(), out = ['dunes', 'souk', 'storm', 'harbor', 'alpine', 'villa', 'foundry', 'tramline'].includes(name), st = name === 'studio';
   const top = new THREE.Color(st ? 0xe8eef5 : out ? 0x6aa4e6 : 0x9a9ea6), hor = new THREE.Color(st ? 0xa9b0b8 : out ? 0xe8e0cc : 0x6c6a66), gnd = new THREE.Color(st ? 0x55585c : out ? 0x9a7a52 : 0x3a3834);
   const g = new THREE.SphereGeometry(50, 32, 16), col = [], ps = g.attributes.position;
   for (let i = 0; i < ps.count; i++) { const t = ps.getY(i) / 50, c = t > 0 ? hor.clone().lerp(top, Math.pow(t, 0.6)) : hor.clone().lerp(gnd, Math.pow(-t, 0.4)); col.push(c.r, c.g, c.b); }
@@ -1269,7 +1317,7 @@ function groundTex(kind, seed) {
   });
 }
 // ---- photo-scanned materials (CC0, Poly Haven), streamed from the game's GitHub repo; the painted textures stay as the fallback ----
-const PHOTO_REF = 'bcca6d7a9e4e6af329bb20b2d2ff9d0484038966';
+const PHOTO_REF = '741d484db22c4c7f31cf5bb8c723df6fb55c6c0b';
 const PHOTO_BASES = () => ['tex/', `https://cdn.jsdelivr.net/gh/eldcsgodeveloper/blockstrike@${PHOTO_REF}/tex/`, `https://raw.githubusercontent.com/eldcsgodeveloper/blockstrike/${PHOTO_REF}/tex/`];
 const photoCache = {}, texLoader = new THREE.TextureLoader(); texLoader.setCrossOrigin('anonymous');
 function photoTex(file, srgb) {
@@ -1303,7 +1351,7 @@ function usePhoto(mat, id, o = {}) {
 // Models, skies and trees are CC0 from Poly Haven, cut down for the game (dev/look has the recipes). They stream in after the map
 // is built; until then, or with photo materials off, the hand-built props stand in. Collision never depends on what has loaded.
 // ======================================================================
-const LOOK_REF = 'bcca6d7a9e4e6af329bb20b2d2ff9d0484038966';
+const LOOK_REF = '741d484db22c4c7f31cf5bb8c723df6fb55c6c0b';
 const lookBases = d => [d + '/', `https://cdn.jsdelivr.net/gh/eldcsgodeveloper/blockstrike@${LOOK_REF}/${d}/`, `https://raw.githubusercontent.com/eldcsgodeveloper/blockstrike/${LOOK_REF}/${d}/`];
 const propsOn = () => !(settings.vid && settings.vid.photo === false) && !window.__BS_NOREAL;
 const envTexCache = {};
@@ -1315,8 +1363,9 @@ function envTex(file, srgb = true, mips = true) {
     go(0);
   }));
 }
-const PROP_FILES = ['ammo_box', 'barrel_01', 'barrel_02', 'barrel_03', 'cardboard_box_01', 'cement_bag', 'concrete_road_barrier', 'concrete_road_barrier_02', 'covered_car', 'exterior_aircon_unit', 'grass_bermuda_01', 'grass_medium_02', 'industrial_wall_lamp', 'metal_jerrycan_green', 'metal_trash_can', 'namaqualand_stones_01', 'old_military_crate', 'old_tyre', 'planter_box_01', 'plastic_crate_02', 'potted_plant_04', 'rock_moss_set_01', 'rollershutter_window_02', 'shrub_02', 'trashbag', 'utility_box_01', 'utility_box_02', 'weed_plant_02', 'wine_barrel_01', 'wooden_crate_01', 'wooden_military_crate'];
-const PGAIN = { wooden_military_crate: 4.4, old_military_crate: 1.9, wooden_crate_01: 2, wooden_crate_02: 1.8, covered_car: 5, exterior_aircon_unit: 1.7, wine_barrel_01: 1.7, ammo_box: 2.2, old_tyre: 1.6, trashbag: 1.5, metal_jerrycan_green: 1.8, barrel_03: 1.25, planter_box_01: 1.8, grass_medium_02: 1.5, grass_bermuda_01: 1.5, weed_plant_02: 1.4, shrub_02: 1.6 };
+const PROP_FILES = ['ammo_box', 'barrel_01', 'barrel_02', 'barrel_03', 'cardboard_box_01', 'cement_bag', 'concrete_road_barrier', 'concrete_road_barrier_02', 'covered_car', 'exterior_aircon_unit', 'grass_bermuda_01', 'grass_medium_02', 'industrial_wall_lamp', 'metal_jerrycan_green', 'metal_trash_can', 'namaqualand_stones_01', 'old_military_crate', 'old_tyre', 'planter_box_01', 'plastic_crate_02', 'potted_plant_04', 'rock_moss_set_01', 'rollershutter_window_02', 'shrub_02', 'trashbag', 'utility_box_01', 'utility_box_02', 'weed_plant_02', 'wine_barrel_01', 'wooden_crate_01', 'wooden_military_crate',
+  'beams', 'carburnt', 'charge', 'coil', 'container', 'container_s', 'flash', 'fountain', 'genset', 'kiosk', 'ladle', 'mill', 'rubble', 'sandwall', 'skip', 'smoke', 'tank', 'tram']; // the last row is ours, made in Blender by dev/props
+const PGAIN = { container: 1.7, container_s: 1.7, wooden_military_crate: 4.4, old_military_crate: 1.9, wooden_crate_01: 2, wooden_crate_02: 1.8, covered_car: 5, exterior_aircon_unit: 1.7, wine_barrel_01: 1.7, ammo_box: 2.2, old_tyre: 1.6, trashbag: 1.5, metal_jerrycan_green: 1.8, barrel_03: 1.25, planter_box_01: 1.8, grass_medium_02: 1.5, grass_bermuda_01: 1.5, weed_plant_02: 1.4, shrub_02: 1.6 };
 const PM = {}; // name -> { node: [{ mat, pos, nor, uv }] }, each node standing on the ground at the origin
 const MODELS = []; MODELS.ready = false; let FBL = [], lookId = 0, propLoad = null;
 function loadProps() {
@@ -1342,7 +1391,7 @@ function loadProps() {
       }
       PM[n] = out;
     }));
-    MODELS.ready = true;
+    MODELS.ready = true; bombMesh.userData.swap();
   })());
 }
 // leaves are lit the same from both sides, so cards don't show a dark back
@@ -1742,12 +1791,12 @@ function urbanProp(ch, x, z, P, open) {
     }
     if ((px && !nx) || (pz && !nz)) return true; // the other half of a car
     P.at(cx, cz, (k % 4) * Math.PI / 2);
-    if (v === 0) { tint(P.box('dumpU', 1.9, 1.3, 1.2, 0, 0.65, 0), [0x4f5f45, 0x5d554a, 0x3f4f5a][k % 3]); tint(P.box('dumpU', 1.95, 0.08, 1.25, 0, 1.34, 0, 0, -0.08, 0), 0x3a3a36); P.model('trashbag', 0.35, 1.36, 0.1, k, 0.95); P.model('cardboard_box_01', -0.3, 1.38, 0.05, 0.4 + k, 1.25); P.model('trashbag', 0.75, 1.3, -0.2, k * 2, 0.8); P.fb(() => crate(P, 0, 1.38, 0.15, 0.9, 0.52, 0.8, true)); P.col(1.1, 0.48, 0.6, 0.05, 1.6, 0.05); }
+    if (v === 0) skipBin(P, k);
     else if (v === 1) drumStack(P, k); else crateStack(P, k);
     return true;
   }
   P.at(cx, cz, open);
-  if (v === 0) { for (let r = 0; r < 4; r++) for (let j = 0; j < 3; j++) P.geo(rbox(0.64, 0.24, 0.5, 0.09), 'sandU', -0.66 + j * 0.66 + (r % 2 ? 0.2 : 0) * (j < 2 ? 1 : -1), 0.12 + r * 0.23, 0.2, (hsh(r, j + x) % 5 - 2) * 0.05); for (let j = 0; j < 3; j++) P.geo(rbox(0.64, 0.24, 0.5, 0.09), 'sandU', -0.66 + j * 0.66, 0.12, -0.32); }
+  if (v === 0) sandWall(P);
   else if (v === 1) { // concrete barrier
     if (k & 8) { P.model('concrete_road_barrier_02', 0, 0, 0, (k & 16) ? Math.PI : 0, [1.22, 0.86, 1.3]); P.col(1.88, 0.95, 0.42, 0, 0.475, 0); } else { P.model('concrete_road_barrier', 0, 0, 0, (k & 16) ? Math.PI : 0, [1.22, 1.14, 1.05]); P.col(1.88, 0.32, 0.66, 0, 0.16, 0); P.col(1.86, 0.94, 0.36, 0, 0.47, 0); }
     P.fb(() => { const sh = new THREE.Shape(); sh.moveTo(-0.32, 0); sh.lineTo(0.32, 0); sh.lineTo(0.12, 0.26); sh.lineTo(0.1, 0.9); sh.lineTo(-0.1, 0.9); sh.lineTo(-0.12, 0.26); sh.closePath(); const g = new THREE.ExtrudeGeometry(sh, { depth: 1.95, bevelEnabled: false }); uvScale(g, 0.5, 0.5); g.translate(0, 0, -0.975); P.geo(g, 'barrierU', 0, 0, 0, Math.PI / 2); });
@@ -1768,6 +1817,35 @@ function drumStack(P, k) { // two layers of drums on pallets
   drums(P, k + 3, q.slice(0, 3), 1.02);
 }
 const WOODT = [0x8fa89a, 0xa8b49a, 0x86a08e, 0x7fa078];
+// props from our own workshop, with the boxes that stop you and your bullets
+const sandWall = P => { P.model('sandwall', 0, 0, 0, 0, 1); P.col(1.9, 0.76, 0.8, 0, 0.38, 0); P.col(1.86, 0.94, 0.42, 0, 0.47, 0); P.fb(() => { for (let r = 0; r < 4; r++) for (let j = 0; j < 3; j++) P.geo(rbox(0.64, 0.24, 0.7, 0.09), 'sandbag', -0.64 + j * 0.64, 0.12 + r * 0.22, 0); }); };
+const fuelTank = P => { P.model('tank', 0, 0, 0, 0, [0.98, 0.95, 1]); P.col(1.86, 1.02, 1.4, 0, 1.06, 0); P.col(1.86, 0.62, 0.9, 0, 1.5, 0); for (const s of [-0.58, 0.58]) P.col(0.22, 0.8, 1.4, s, 0.4, 0); P.fb(() => P.cyl('tank', 0.7, 0.7, 1.9, 0, 1.1, 0, 20, 0, Math.PI / 2)); };
+const skipBin = (P, k) => { P.model('skip', 0, 0, 0, 0, 1, { tint: [0xffffff, 0xd8c0a0, 0xb8c4d0][k % 3] }); P.col(1.94, 1.3, 1.24, 0, 0.65, 0); P.fb(() => P.box('tank', 1.9, 1.3, 1.2, 0, 0.65, 0)); };
+const steelCoil = P => { P.model('coil', 0, 0, 0, 0, [1.2, 1, 1]); P.col(1.44, 1.2, 1.7, 0, 0.92, 0); P.col(1.44, 1.74, 1.1, 0, 0.87, 0); P.col(1.44, 0.34, 1.4, 0, 0.17, 0); P.fb(() => P.cyl('steelDark', 0.86, 0.86, 1.4, 0, 0.9, 0, 24, 0, Math.PI / 2)); };
+const plain = (P, n, w, h, d, sc = 1, mat = 'steelDark') => { P.model(n, 0, 0, 0, 0, sc); P.col(w, h, d, 0, h / 2, 0); P.fb(() => P.box(mat, w, h, d, 0, h / 2, 0)); };
+const rubbleHeap = (P, k) => { P.model('rubble', 0, 0, 0, k, 1); P.col(1.7, 0.42, 1.7, 0, 0.21, 0); P.col(1.1, 0.72, 1.1, 0, 0.36, 0); P.col(0.6, 0.9, 0.6, 0, 0.45, 0); P.fb(() => P.cyl('conc', 0.4, 0.95, 0.8, 0, 0.4, 0, 9)); };
+// a run of 'C' cells as one rectangle: { x, z, w, d } on its first cell, false on the rest, null if it isn't a rectangle
+function runOf(x, z) { const id = compOf(x, z, 'C'); let x0 = x, x1 = x, z0 = z, z1 = z, n = 0; for (let b = Math.max(0, z - 9); b < Math.min(H, z + 10); b++) for (let a = Math.max(0, x - 9); a < Math.min(W, x + 10); a++) if (GR[b][a] === 'C' && compOf(a, b, 'C') === id) { n++; x0 = Math.min(x0, a); x1 = Math.max(x1, a); z0 = Math.min(z0, b); z1 = Math.max(z1, b); } const w = x1 - x0 + 1, d = z1 - z0 + 1; if (w * d !== n) return null; return x === x0 && z === z0 ? { x: x0, z: z0, w, d } : false; }
+const burntCar = (P, k) => { P.model('carburnt', 0, 0, 0, k & 1 ? Math.PI : 0, [0.98, 1, 1]); P.col(4.1, 0.86, 1.6, 0, 0.43, 0); P.col(1.8, 1.38, 1.36, k & 1 ? 0.3 : -0.3, 0.69, 0); P.fb(() => wreck(P, k)); };
+// two cells side by side hold one long thing; returns false when this cell isn't part of a pair
+function pairProp(x, z, P, draw) { const q = runOf(x, z); if (q === false) return true; if (!q || q.w * q.d !== 2) return null; P.at((q.x + q.w / 2) * CELL, (q.z + q.d / 2) * CELL, q.w === 2 ? 0 : Math.PI / 2); draw(); return true; }
+function foundryProp(ch, x, z, P, open) {
+  if (ch !== 'c' && ch !== 'C') return false; const k = hsh(x * 11, z * 19) >>> 2;
+  if (ch === 'C') {
+    const p = pairProp(x, z, P, () => { const c = P; if (k % 2) { c.model('coil', -0.95, 0, 0, 0, [1.2, 1, 1]); c.model('coil', 0.95, 0, 0, Math.PI, [1.2, 0.94, 0.94]); for (const s of [-0.95, 0.95]) { c.col(1.5, 1.2, 1.7, s, 0.92, 0); c.col(1.5, 1.72, 1.1, s, 0.86, 0); c.col(1.5, 0.34, 1.4, s, 0.17, 0); } c.fb(() => c.cyl('steelDark', 0.86, 0.86, 3.5, 0, 0.9, 0, 24, 0, Math.PI / 2)); } else { c.model('container', 0, 0, 0, 0, [0.655, 0.78, 0.8], { tint: CONT_COLS[k % CONT_COLS.length] }); c.col(3.94, 1.94, 1.96, 0, 0.97, 0); c.fb(() => c.box('container', 3.94, 1.94, 1.96, 0, 0.97, 0)); } }); if (p !== null) return p;
+    P.at(cw(x), cw(z), (k % 4) * Math.PI / 2); const v = (k >> 2) % 6; if (v === 0) plain(P, 'ladle', 1.7, 1.9, 1.7, 0.94); else if (v === 1) plain(P, 'mill', 1.5, 1.88, 1.56, [0.8, 0.94, 1]); else if (v === 2) fuelTank(P); else if (v === 3) skipBin(P, k); else if (v === 4) steelCoil(P); else crateStack(P, k); return true;
+  }
+  P.at(cw(x), cw(z), open); const v = k % 6; if (v === 0) plain(P, 'beams', 1.88, 0.94, 1.3); else if (v === 1) plain(P, 'genset', 1.8, 0.92, 0.9); else if (v === 2) drums(P, k, [[-0.5, -0.42], [0.42, -0.45], [-0.05, 0.4]]); else if (v === 3) sandWall(P); else if (v === 4) crateLow(P, k); else rubbleHeap(P, k); return true;
+}
+function tramlineProp(ch, x, z, P, open) {
+  if (ch !== 'c' && ch !== 'C') return false; const k = hsh(x * 11, z * 19) >>> 2;
+  if (ch === 'C') {
+    if (x >= TRAM[0] && x < TRAM[0] + TRAM[2] && z >= TRAM[1] && z < TRAM[1] + TRAM[3]) { if (x === TRAM[0] && z === TRAM[1]) { P.at((TRAM[0] + TRAM[2] / 2) * CELL, (TRAM[1] + TRAM[3] / 2) * CELL, 0); P.model('tram', 0, -0.14, 0, Math.PI / 2 + 0.1, 1, { rx: 0.075 }); for (let i = -4; i <= 4; i++) P.col(2.66, 3.2, 1.54, i * 1.52 * Math.sin(0.1), 1.6, i * 1.52); P.fb(() => P.box('tank', 2.5, 3, 13.4, 0, 1.6, 0)); } return true; }
+    const p = pairProp(x, z, P, () => burntCar(P, k)); if (p !== null) return p;
+    P.at(cw(x), cw(z), open); const v = k % 5; if (v < 2) plain(P, 'kiosk', 1.84, 1.9, 1.84, [0.96, 0.96, 0.96], 'tank'); else if (v < 4) { P.at(cw(x), cw(z), (k % 4) * Math.PI / 2); skipBin(P, k); } else crateStack(P, k); return true;
+  }
+  P.at(cw(x), cw(z), open); const v = k % 6; if (v < 2) sandWall(P); else if (v === 2 || v === 3) rubbleHeap(P, k); else if (v === 4) { P.model('concrete_road_barrier', 0, 0, 0, (k & 16) ? Math.PI : 0, [1.22, 1.14, 1.05]); P.col(1.88, 0.32, 0.66, 0, 0.16, 0); P.col(1.86, 0.94, 0.36, 0, 0.47, 0); P.fb(() => P.box('conc', 1.88, 0.94, 0.4, 0, 0.47, 0)); } else plain(P, 'genset', 1.8, 0.92, 0.9); return true;
+}
 function crateLow(P, k) { // two long cases with an open box and tins on top, chest high
   const t = WOODT[k % 4]; for (const b of [-0.44, 0.44]) { P.model('wooden_military_crate', 0, 0, b, b > 0 ? 0 : Math.PI, [1.5, 1.42, 1.55], { tint: t }); P.col(1.86, 0.65, 0.81, 0, 0.325, b); }
   P.model('old_military_crate', -0.35, 0.65, 0.1, 0.12 + (k % 3), 1.05, { tint: 0xd8d2bc }); P.col(0.74, 0.31, 0.6, -0.35, 0.8, 0.1); P.model('ammo_box', 0.42, 0.65, -0.3, 0.7, 1.15); P.model('ammo_box', 0.6, 0.65, -0.12, 0.5, 1.15);
@@ -1812,6 +1890,23 @@ const URBAN_MATS = S => {
 };
 
 const THEMES = {};
+// Foundry and Tramline start from the harbour's plain surfaces and get their own photographed materials (PHM), weather and light
+function ruinTheme(T, name) {
+  const fo = name === 'foundry'; T.mats = themeOf('harbor').mats.map(m => { if (!m) return m; const c = m.clone(); c.userData = {}; return c; });
+  T.fit = { 11: 1 }; T.low = { 1: 11, 2: 11, 3: 11, 10: 11 }; T.top = { ...T.top, 1: 6, 2: 6, 3: 6, 10: 6 }; T.town = name;
+  if (fo) {
+    const hall = (x, z) => x >= 15 && x <= 30 && z >= 3 && z <= 10, ring = (x, z) => x >= 14 && x <= 31 && z >= 2 && z <= 11;
+    T.keep = ring; T.hall = [[14, 2, 32, 12, 7.4, 11]]; T.ceil = { h: 7, mat: 18, light: 19, every: (x, z) => x % 4 === 2 && z % 4 === 2, only: hall };
+    T.cell = (ch, x, z) => { if (ch === '#') return ring(x, z) ? [7.4, 3] : townCell(T, x, z, [3.6, 3]); if (ch === 'c') return [0.95, 5]; if (ch === 'C') return [1.9, 9]; return [0, hall(x, z) ? 13 : ch === ',' ? 7 : ch === ';' || ch === 'T' || ch === 'U' ? 8 : 0]; };
+    T.light = { pic: ['sky_foundry', 0.626, 0.33, 1.45, 0.72, 0.45], dirt: '#6b5a42', wear: [0.65, 0.7, 0.85, 1], smoke: [[-2.2, 80, 120, 10]], grade: { lift: 0.03, grain: 0.022, sh: [0.95, 1.0, 1.03], hi: [1.07, 1.0, 0.88] }, sky2: { zen: '#5f87a8', hor: '#e6d8bc', haze: 0.95, cover: 0.45, glow: 1.3, bright: 1.15, gnd: '#8d8468' },
+      sun: [-40, 25, -24], sunCol: 0xffcf9a, sunInt: 3.9, sky: 0xbccfe0, gnd: 0x90805f, hemi: 2.3, exp: 1.1, con: 1.06, sat: 0.84, fog: [0xd6cdb6, 45, 210], outdoor: true, bloom: 0.36, skyCol: ['#6f95b4', '#c3cac4', '#ead9b8'], bake: { ao: 0.9, bounce: 0.6, bounceCol: 0xffd09a, pool: 5.4, poolCol: 0xffdcae, poolRad: 9, poolFall: 9, roofDark: 0.85 } };
+  } else {
+    const wreck = (x, z) => x >= TRAM[0] && x < TRAM[0] + TRAM[2] && z >= TRAM[1] && z < TRAM[1] + TRAM[3];
+    T.cell = (ch, x, z) => { if (ch === '#') return townCell(T, x, z, [3.2, 3]); if (ch === 'c') return [0.95, 5]; if (ch === 'C') return [wreck(x, z) ? 3.3 : 1.9, 9]; return [0, ch === ',' ? 7 : ch === ';' || ch === 'T' || ch === 'U' ? 8 : 0]; };
+    T.light = { pic: ['sky_tramline', 0.05, 1.2, 0.95, 0.5, 0.55], dirt: '#77726a', wear: [0.85, 0.8, 0.95, 1], smoke: [[-0.8, 18, 95, 8], [1.1, 34, 120, 10], [2.6, 12, 80, 7], [-2.3, 60, 130, 12]], grade: { lift: 0.04, grain: 0.03, sh: [0.95, 1.0, 1.05], hi: [1.04, 1.0, 0.93] }, sky2: { zen: '#8c949a', hor: '#bdbdb8', haze: 1, cover: 0.85, glow: 0.4, bright: 0.95, gnd: '#77756f' },
+      sun: [26, 46, -30], sunCol: 0xffe6c8, sunInt: 3.0, sky: 0xc9d2da, gnd: 0x80786c, hemi: 2.35, exp: 1.1, con: 1.06, sat: 0.78, fog: [0xb4b5b1, 16, 135], outdoor: true, bloom: 0.26, skyCol: ['#8c949a', '#a9adae', '#bdbdb8'], bake: { ao: 0.95, bounce: 0.4, bounceCol: 0xd0ccc0 }, ash: 0.7 };
+  }
+}
 function themeOf(name) {
   if (THEMES[name]) return THEMES[name];
   const T = { mats: [], vs: {}, fit: {}, low: {}, top: { 1: 6, 2: 6, 3: 6, 4: 6, 10: 6, 16: 6, 12: 17 } };
@@ -1963,6 +2058,8 @@ function themeOf(name) {
       return [0, shed(x, z) ? 13 : ch === ',' ? 7 : ch === ';' || ch === 'T' || ch === 'U' ? 8 : 0];
     };
     T.light = { pic: ['sky_harbor', 0.46, 0.62, 1.7, 0.8, 0.4], dirt: '#6f675b', wear: [0.5, 0.55, 0.8, 1], smoke: [[-2.4, 90, 120, 11]], grade: { lift: 0.035, grain: 0.02, sh: [0.95, 1.0, 1.05], hi: [1.03, 1.0, 0.95] }, sky2: { zen: '#8d9aa6', hor: '#ccd0d0', haze: 0.9, cover: 0.7, glow: 0.7, bright: 1.05, gnd: '#8a8a86' }, sun: [-34, 34, 26], sunCol: 0xffe6cc, sunInt: 2.6, sky: 0xbfd2e6, gnd: 0x7d7a72, hemi: 2.3, exp: 1.08, con: 1.04, sat: 0.84, fog: [0xc9d4dc, 70, 260], outdoor: true, bloom: 0.25, skyCol: ['#5f8cc2', '#aec4da', '#d6dfe5'], bake: { ao: 0.85, bounce: 0.5, bounceCol: 0xd8c8b0, pool: 3.4, poolCol: 0xffecc8, poolRad: 9, poolFall: 7, roofDark: 0.7 } };
+  } else if (name === 'foundry' || name === 'tramline') {
+    ruinTheme(T, name);
   } else if (name === 'alpine') {
     // a snowed-in mountain research outpost: fresh snow, packed tracks, timber lodge, fieldstone and concrete
     const snow = hqTex(256, 321, (g, s, R) => {
@@ -2066,6 +2163,8 @@ function themeOf(name) {
       harbor: { 0: ['concrete_floor_02', 0.5], 7: ['asphalt_02', 0.3], 13: ['dirty_concrete', 0.45], 1: ['concrete_wall_008', 0.5], 2: ['box_profile_grey', 0.74, 0xa9bccb, 1], 3: ['brick_wall_006', 0.4, 0xe8d8cc, 1], 11: ['concrete_layers_02', 0.45] },
       alpine: { 13: ['weathered_planks', 0.32], 1: ['dark_wooden_planks', 0.34, 0xe8c8a4, 1], 2: ['castle_wall_slates', 0.5, 0xffffff, 0.6], 3: ['concrete_wall_008', 0.5], 10: ['castle_wall_slates', 0.48, 0xffffff, 0.6], 11: ['castle_wall_slates', 0.48, 0xffffff, 0.6] },
       villa: { 1: ['white_plaster_02', 0.78, 0xfaf4ea], 2: ['plastered_wall_02', 0.6, 0xf6d49a], 3: ['damaged_plaster', 0.58, 0xf2c0a8], 6: ['roof_09', 0.42, 0xffffff, 1.1], 10: ['stone_wall', 0.6, 0xf4e8d4, 0.8], 11: ['stone_wall', 0.56, 0xf4e8d4, 0.8] },
+      foundry: { 0: ['concrete_floor_02', 0.46], 7: ['brown_mud_leaves_01', 0.44], 8: ['asphalt_02', 0.36], 13: ['dirty_concrete', 0.42], 1: ['concrete_wall_008', 0.48], 2: ['rusty_metal_04', 0.48, 0xf0e4d8, 0.7], 3: ['mixed_brick_wall', 0.44, 0xffffff, 0.9], 6: ['concrete_layers_02', 0.42], 10: ['mixed_brick_wall', 0.42, 0xffffff, 0.9], 11: ['concrete_layers_02', 0.4] },
+      tramline: { 0: ['concrete_pavers', 0.5, 0xd8d8d4, 1], 7: ['asphalt_02', 0.38], 8: ['cobblestone_05', 0.46, 0xd4d4d0, 0.8], 1: ['painted_plaster_wall', 0.64, 0xe6d4b4, 0.6], 2: ['damaged_plaster', 0.56, 0xd4dccf], 3: ['brick_wall_006', 0.4, 0xe0d0c4, 1], 6: ['concrete_layers_02', 0.44], 10: ['worn_plaster_wall', 0.55, 0xd8d4c8], 11: ['cracked_concrete_wall', 0.46, 0xd4cfc4] },
       killhouse: { 0: ['concrete_floor_02', 0.45], 7: ['dirty_concrete', 0.45] },
     }[name];
     if (PHM) for (const k in PHM) usePhoto(T.mats[k], PHM[k][0], { rep: PHM[k][3] || 0.5, lum: PHM[k][1], tint: PHM[k][2] });
@@ -2119,6 +2218,9 @@ const OUT_MATS = S => ({
   pot: () => S({ color: 0xb2603a, roughness: 0.85 }), bark: () => S({ color: 0x5a4330, roughness: 1 }), awning: () => S({ map: awningTex(), roughness: 0.85, side: THREE.DoubleSide }),
   water: () => S({ color: 0x3f7287, roughness: 0.04, metalness: 0.3 }), glassDark: () => S({ color: 0x1b252d, roughness: 0.08, metalness: 0.6 }), glassWarm: () => S({ color: 0x3a2a18, emissive: 0xffb860, emissiveIntensity: 1.4, roughness: 0.2 }),
   roofTile: () => S({ color: 0xb06a4a, roughness: 0.9 }), ridgeTile: () => S({ color: 0x9a6a50, roughness: 0.9 }), beam: () => S({ color: 0x4a3828, roughness: 0.9 }), plankV: () => S({ color: 0xffffff, roughness: 0.85 }), timberV: () => S({ color: 0x5a4636, roughness: 0.9 }), tin: () => S({ color: 0x9aa0a4, roughness: 0.55, metalness: 0.15 }), tinV: () => S({ color: 0x8f979c, roughness: 0.55, metalness: 0.15 }), conc: () => S({ color: 0xa8a59c, roughness: 0.95 }), fieldstone: () => S({ color: 0x8a8880, roughness: 0.95 }), copperU: () => S({ color: 0x5d5348, roughness: 0.5, metalness: 0.6 }), frameW: () => S({ color: 0xd8d2c4, roughness: 0.7 }),
+  slate: () => S({ color: 0x5a6068, roughness: 0.8 }), pipeR: () => S({ color: 0x7a5a44, roughness: 0.8, metalness: 0.2 }), railS: () => S({ color: 0x8a7a6c, roughness: 0.4, metalness: 0.8 }), soilDark: () => S({ color: 0x1b1916, roughness: 1 }), hot: () => S({ color: 0x3a1204, emissive: 0xff6a1a, emissiveIntensity: 2.6, roughness: 0.9 }),
+  soot: () => S({ map: hqTex(128, 431, (g, s, R) => { g.clearRect(0, 0, s, s); for (let i = 0; i < 90; i++) { const y = s - R() * R() * s, x = s / 2 + (R() - 0.5) * s * 0.62 * (0.45 + y / s), r = 8 + R() * 18, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, 'rgba(12,11,10,0.24)'); q.addColorStop(1, 'rgba(12,11,10,0)'); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); } }), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+  ivy: () => softLeaf(S({ map: hqTex(256, 433, (g, s, R) => { g.clearRect(0, 0, s, s); for (let i = 0; i < 1500; i++) { const x = R() * s, y = R() * s, e = Math.min(x, s - x) / s, a = R() * 6.3, z = 4 + R() * 5; if (vnoise(x / 40, y / 40, s / 40, 6) + e * 0.7 < 0.52) continue; g.fillStyle = shade(70, 92, 40, (R() - 0.5) * 56); g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.moveTo(0, -z); g.quadraticCurveTo(z, -z * 0.3, z * 0.4, z); g.lineTo(0, z * 0.6); g.lineTo(-z * 0.4, z); g.quadraticCurveTo(-z, -z * 0.3, 0, -z); g.fill(); g.restore(); } }), alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85 })),
   shutter: () => S({ color: 0xffffff, roughness: 0.7 }), stoneTrim: () => S({ color: 0xd9ccb0, roughness: 0.85 }), iron: () => S({ color: 0x2a2b2d, roughness: 0.5, metalness: 0.6 }),
   lampOn: () => S({ color: 0xfff3d6, emissive: 0xffe2a8, emissiveIntensity: 2.2, roughness: 0.3 }), ice: () => S({ color: 0xdfeefa, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.8 }),
   pine: () => S({ color: 0xffffff, roughness: 0.95, flatShading: true }),
@@ -2132,6 +2234,8 @@ const OUT_MATS = S => ({
 const TOWNS = {
   villa: { edge: [6.2, 9.2, 6.2], mid: [6.2, 5.2, 6.2], mats: [1, 2, 3], max: 6 },
   alpine: { edge: [6.6, 7.8, 6.6], mid: [5, 5.6, 5], mats: [1, 2, 1, 3], max: 6 },
+  foundry: { edge: [8.4, 10, 8.4], mid: [6, 6.6, 6], mats: [3, 2, 3, 1], max: 8 },
+  tramline: { edge: [9.5, 12.6, 9.5], mid: [9.5, 6.4, 9.5], mats: [1, 2, 1, 3], max: 6 },
   harbor: { edge: [7.6, 9, 7.6], mid: [5.8, 5.8, 6.4], mats: [3, 2, 1], max: 8 },
 };
 let TOWN = null;
@@ -2142,13 +2246,13 @@ function townPlan(name, keep) { // keep(x, z): cells that belong to a roofed hal
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
     if (!ok(x, z)) continue; const a = fit(x, z, true), b = fit(x, z, false), sc = q => Math.min(q[0], q[1], 4) * 10 + q[0] * q[1], [w, d] = sc(a) >= sc(b) ? a : b;
     const edge = x === 0 || z === 0 || x + w === W || z + d === H; if (Math.min(w, d) < 2 && !(edge && Math.max(w, d) > 1)) continue;
-    const n = L.length, s = hsh(x * 5 + 3, z * 9 + 1) >>> 3, hs = edge ? C.edge : C.mid, b0 = { x, z, w, d, edge, s, h: hs[s % 3], m: C.mats[(n * 7 + (s >> 3) % 2) % C.mats.length], garden: name === 'villa' && !edge && Math.min(w, d) >= 3 && s % 4 === 1 };
+    const n = L.length, s = hsh(x * 5 + 3, z * 9 + 1) >>> 3, hs = edge ? C.edge : C.mid, b0 = { x, z, w, d, edge, s, h: hs[s % 3], m: C.mats[(n * 7 + (s >> 3) % 2) % C.mats.length], garden: name === 'villa' && !edge && Math.min(w, d) >= 3 && s % 4 === 1, broken: name === 'tramline' && Math.min(w, d) >= 2 && s % 5 < 2 };
     if (b0.garden) b0.h = 4.4; if (name === 'alpine' && b0.m === 3) b0.h = Math.min(b0.h, 5.6); L.push(b0);
     for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) id[(z + j) * W + x + i] = n;
   }
   return (TOWN = { g: GR, id, L, name });
 }
-const townCell = (T, x, z, wall) => { const P = townPlan(T.town, T.keep || (() => false)), i = P.id[z * W + x]; return i < 0 ? wall : [P.L[i].h, P.L[i].m]; };
+const townCell = (T, x, z, wall) => { const P = townPlan(T.town, T.keep || (() => false)), i = P.id[z * W + x]; if (i < 0) return wall; const b = P.L[i], q = hsh(x * 3 + 1, z * 7 + 2) >>> 2; return [b.broken ? Math.max(3.4, b.h - [6.2, 3.1, 3.1, 0, 0][q % 5]) : b.h, b.m]; }; // torn buildings lose storeys cell by cell
 const inTown = (x, z) => TOWN && TOWN.g === GR && TOWN.id[z * W + x] >= 0;
 function townSign(i) {
   if (!URB.sign) URB.sign = []; if (URB.sign[i]) return URB.sign[i];
@@ -2173,14 +2277,102 @@ function pitched(K, T, cx, cz, len, wid, h, deg, o) { // len runs along the ridg
   return yr;
 }
 function parapet(K, w, d, h, mat, ph = 0.45, cap) { for (const s of [1, -1]) { let g = K.box(mat, w + 0.12, ph, 0.24, 0, h + ph / 2, s * (d / 2 - 0.06)); uvScale(g, w / 2, ph / 2); g = K.box(mat, 0.24, ph, d - 0.12, s * (w / 2 - 0.06), h + ph / 2, 0); uvScale(g, d / 2, ph / 2); if (cap) { K.box(cap, w + 0.3, 0.09, 0.4, 0, h + ph + 0.04, s * (d / 2 - 0.06)); K.box(cap, 0.4, 0.09, d, s * (w / 2 - 0.06), h + ph + 0.04, 0); } } }
+// ---- Tramline fronts: city houses with shops below, half of them blown out ----
+const SHOPC = [0x4f6a5c, 0x7a3b32, 0x3e556b, 0x8a6a36, 0x5a4a3c];
+function cityFront(K, b, k, o, sd, h, nh, clear, ends) {
+  const fl = Math.max(1, Math.round((h - 0.2) / 3.1)), torn = b.broken && h < b.h - 0.5;
+  if (!torn) { K.box('stoneTrim', 2.02, 0.2, 0.34, 0, h - 0.1, o * 0.13); K.box('stoneTrim', 2.02, 0.12, 0.2, 0, h - 0.27, o * 0.08); for (const s of [-0.66, 0, 0.66]) K.box('stoneTrim', 0.12, 0.2, 0.22, s, h - 0.42, o * 0.1); }
+  if (nh < 3.2) { K.box('stoneTrim', 2.02, 0.18, 0.2, 0, 3.3, o * 0.07); K.box('stoneTrim', 2.02, 0.08, 0.12, 0, 3.17, o * 0.04); }
+  for (const e of ends) for (let j = 0; j < (h - Math.max(0.5, nh)) / 0.42 - 1; j++) K.box('stoneTrim', j % 2 ? 0.3 : 0.46, 0.38, 0.06, e * (1 - (j % 2 ? 0.15 : 0.23)), Math.max(0.5, nh) + 0.21 + j * 0.42, o * 0.02);
+  const board = (w, hh, y, n, z = 0.06) => { for (let j = 0; j < n; j++) tint(K.box('plankV', w + 0.24, hh / n * 0.8, 0.035, ((j * 7 + k) % 5 - 2) * 0.03, y - hh / 2 + hh * (j + 0.5) / n, o * z, 0, 0, ((j * 5 + k) % 7 - 3) * 0.035), [0xa8987c, 0x8e8068, 0xb8a684][(j + k) % 3]); };
+  const soot = (w, hh, y) => K.geo(new THREE.PlaneGeometry(w, hh), 'soot', 0, y, o * 0.035, sd);
+  const shards = (w, hh, y, z) => { for (let j = 0; j < 4; j++) { const q = hsh(k + j * 7, b.s) >>> 2, sx = q % 2 ? 1 : -1, sy = q & 4 ? 1 : -1, a = 0.16 + q % 5 * 0.07, g = new THREE.BufferGeometry(), X = sx * w / 2, Y = y + sy * hh / 2, T3 = [[X, Y, 0], [X - sx * a, Y, 0], [X, Y - sy * a * (1 + q % 3 * 0.5), 0]]; if ((sx * sy > 0) === (o > 0)) T3.reverse(); g.setAttribute('position', new THREE.Float32BufferAttribute(T3.flat(), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, o, 0, 0, o, 0, 0, o], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2)); K.geo(g, 'glassDark', 0, 0, o * z); } };
+  if (clear) {
+    const g = k % 9;
+    if (g < 4) { // shopfront
+      const c = SHOPC[(b.s + (k >> 4)) % 5]; for (const s of [-1, 1]) tint(K.box('plankV', 0.16, 2.7, 0.16, s * 0.92, 1.35, o * 0.06), c); tint(K.box('plankV', 2, 0.5, 0.2, 0, 2.82, o * 0.09), c); tint(K.box('plankV', 1.72, 0.5, 0.12, 0, 0.25, o * 0.05), c); K.box('soilDark', 1.7, 2.1, 0.02, 0, 1.55, o * 0.02);
+      if (g === 0) { K.box('glassDark', 1.68, 2.05, 0.02, 0, 1.54, o * 0.06); tint(K.box('plankV', 0.05, 2.05, 0.07, 0.2, 1.54, o * 0.07), c); } else if (g === 1) board(1.6, 1.9, 1.5, 6, 0.09); else shards(1.68, 2.05, 1.54, 0.06);
+      if (g === 3) { const a = K.box('awning', 1.96, 0.03, 1.0, 0, 2.55, o * 0.45, 0, o * 0.55, 0.06); tint(a, 0xb8aa98); }
+    } else if (g === 4) { for (const s of [-1, 1]) K.box('stoneTrim', 0.24, 2.6, 0.18, s * 0.72, 1.3, o * 0.07); K.box('stoneTrim', 1.8, 0.3, 0.26, 0, 2.72, o * 0.1); for (const s of [-1, 1]) { tint(K.box('plankV', 0.58, 2.5, 0.06, s * 0.3, 1.28, o * 0.03), [0x5a4636, 0x3f4f48, 0x54383a][k % 3]); for (const y of [0.6, 1.7]) tint(K.box('plankV', 0.4, 0.8, 0.03, s * 0.3, y, o * 0.07), [0x5a4636, 0x3f4f48, 0x54383a][k % 3]); } K.box('stoneTrim', 1.6, 0.14, 0.5, 0, 0.06, o * 0.22); K.model('industrial_wall_lamp', 0.98, 2.5, o * 0.05, sd, 0.8, { ns: 1 }); }
+    else if (g === 5) { K.box('stoneTrim', 1.24, 1.6, 0.1, 0, 1.75, o * 0.02); K.box('soilDark', 0.98, 1.34, 0.02, 0, 1.75, o * 0.075); board(0.98, 1.3, 1.75, 5, 0.1); K.box('stoneTrim', 1.36, 0.12, 0.26, 0, 0.94, o * 0.1); }
+    if (g > 3) { K.box('stoneTrim', 2.02, 0.5, 0.1, 0, 0.25, o * 0.03); if (g === 7) for (let j = 0; j < 7; j++) { const q = hsh(k + j, j * 5) >>> 2, a = 0.08 + q % 5 * 0.035; K.box(j % 3 ? 'conc' : themeOf('tramline').mats[3], a * 1.6, a, a * 1.2, -0.7 + j * 0.23, a / 2, o * (0.06 + q % 4 * 0.05), q % 7, q % 3 * 0.2, 0.15); } }
+  }
+  for (let f = 1; f < fl; f++) {
+    const y0 = f * 3.1 + 0.25; if (y0 < nh || y0 + 2 > h) continue; const q = hsh(k + f * 31, b.s) >>> 2, cy = y0 + 1.35, st = q % 10, hh = 1.75; if (st === 9) continue; // 0-3 whole, 4-7 blown out, 8 boarded
+    K.box('stoneTrim', 1.3, hh + 0.24, 0.1, 0, cy, o * 0.02); K.box('stoneTrim', 1.5, 0.14, 0.28, 0, cy - hh / 2 - 0.14, o * 0.11); if (b.s % 2) K.box('stoneTrim', 1.5, 0.12, 0.26, 0, cy + hh / 2 + 0.2, o * 0.1);
+    K.box('soilDark', 1.02, hh, 0.02, 0, cy, o * 0.074);
+    if (st < 4) { K.box('glassDark', 1.02, hh, 0.02, 0, cy, o * 0.082); K.box('frameW', 0.06, hh, 0.05, 0, cy, o * 0.1); K.box('frameW', 1.02, 0.06, 0.05, 0, cy + 0.32, o * 0.1); for (const s of [-1, 1]) K.box('frameW', 0.06, hh, 0.05, s * 0.49, cy, o * 0.1); }
+    else if (st < 8) { shards(1.02, hh, cy, 0.09); if (st < 6) K.box('frameW', 0.06, hh, 0.05, -0.49, cy, o * 0.1, 0, 0, 0.03); if (st % 2) soot(1.9, 2.5, cy + hh / 2 + 0.35); } else board(1.02, hh - 0.1, cy, 6, 0.1);
+    if (q % 11 === 3) { K.box('stoneTrim', 1.9, 0.14, 0.8, 0, y0 + 0.12, o * 0.4); for (let j = 0; j <= 10; j++) if (st < 6 || j < 6) K.cyl('iron', 0.012, 0.012, 0.9, -0.9 + j * 0.18, y0 + 0.62, o * 0.76, 5); K.box('iron', st < 6 ? 1.84 : 1.0, 0.04, 0.04, st < 6 ? 0 : -0.42, y0 + 1.07, o * 0.76); }
+  }
+  if (torn) for (let j = 0; j < 5; j++) { const q = hsh(k * 3 + j, b.s) >>> 2, g = K.box(themeOf('tramline').mats[3], 0.3 + q % 3 * 0.09, 0.14 + q % 5 * 0.12, 0.3, -0.84 + j * 0.42, h + 0.06 + q % 5 * 0.055, -o * 0.1); uvScale(g, 0.18, 0.15); }
+}
+// ---- what the two maps add beyond their buildings: rails, wires and pipes overhead, ivy, a crane and furnace in the hall, the skyline ----
+function ruinDecor(theme, T, K) {
+  const fo = theme === 'foundry', B = townPlan(theme, T.keep || (() => false)), cx0 = W * CELL / 2, cz0 = H * CELL / 2, R0 = Math.max(W, H) * CELL / 2;
+  // spans between facing walls: pipes at the foundry, tram and lamp wires in the city
+  let n = 0; const wire = (a, b, y0, y1, sag, r = 0.013) => { const p = []; for (let j = 0; j <= 10; j++) { const t = j / 10; p.push(new THREE.Vector3(a[0] + (b[0] - a[0]) * t, y0 + (y1 - y0) * t - sag * 4 * t * (1 - t), a[1] + (b[1] - a[1]) * t)); } K.at(0, 0, 0); K.geo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p), 12, r, 4), 'cableU', 0, 0, 0); };
+  for (let z = 2; z < H - 2 && n < (fo ? 12 : 34); z++) for (let x = 2; x < W - 2; x++) for (const [dx, dz] of [[1, 0], [0, 1]]) {
+    if (!walkC(x, z) || hAt(x - dx, z - dz) < 5.4 || hsh(x * 3 + dx, z * 5 + dz) % (fo ? 5 : 4)) continue; if (curCeil && curCeil.only && curCeil.only(x, z)) continue;
+    let k = 0; while (k < 8 && walkC(x + dx * k, z + dz * k)) k++; if (k < 2 || k > 7 || hAt(x + dx * k, z + dz * k) < 5.4) continue; n++;
+    const L = k * CELL, mx = (x + (dx ? k / 2 : 0.5)) * CELL, mz = (z + (dz ? k / 2 : 0.5)) * CELL;
+    if (fo) { K.at(mx, mz, dx ? 0 : Math.PI / 2); for (const [r, y, d] of [[0.2, 4.6, -0.3], [0.13, 4.75, 0.12], [0.09, 4.55, 0.4]]) { K.cyl('pipeR', r, r, L + 0.3, 0, y, d, 12, 0, Math.PI / 2); for (let j = -1; j <= 1; j++) K.cyl('pipeR', r * 1.35, r * 1.35, 0.08, j * L * 0.33, y, d, 12, 0, Math.PI / 2); } K.box('steelDark', L + 0.2, 0.12, 0.9, 0, 4.32, 0); }
+    else { const y = 5 + hsh(x, z) % 10 * 0.1; wire(dx ? [x * CELL, mz] : [mx, z * CELL], dx ? [(x + k) * CELL, mz] : [mx, (z + k) * CELL], y, y + 0.2, 0.25 + k * 0.08); if (k % 2) wire(dx ? [x * CELL, mz + 0.4] : [mx + 0.4, z * CELL], dx ? [(x + k) * CELL, mz + 0.4] : [mx + 0.4, (z + k) * CELL], y + 0.3, y + 0.1, 0.4 + k * 0.08); }
+  }
+  const rails = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0); K.at((x0 + x1) / 2, (z0 + z1) / 2, x1 === x0 ? Math.PI / 2 : 0); for (const s of [-1, 1]) { K.box('railS', L, 0.03, 0.07, 0, 0.008, s * 0.72); K.box('steelDark', L, 0.012, 0.2, 0, 0.004, s * 0.72); } };
+  if (fo) {
+    rails(2 * CELL, 17.5 * CELL, 26 * CELL, 17.5 * CELL); rails(31 * CELL, 16 * CELL, 38 * CELL, 16 * CELL);
+    { K.at(29 * CELL + 1, 16 * CELL, 0); K.geo(new THREE.TorusGeometry(3.6, 0.05, 4, 48).rotateX(Math.PI / 2).scale(1, 0.4, 1), 'railS', 0, 0.006, 0); for (const s of [-1, 1]) K.box('railS', 7, 0.03, 0.07, 0, 0.01, s * 0.72, 0.6); }
+    // casting hall: crane bridge with a hanging ladle, the furnace mouth, lintels over the doorways
+    const hx = 25 * CELL, zc = 7 * CELL; K.at(hx, zc, 0); for (const s of [-0.7, 0.7]) { const g = K.box('yellow', 0.35, 0.7, 15.6, s, 6.35, 0); uvScale(g, 1, 6); } K.box('steelDark', 1.9, 0.5, 1.6, 0, 6.6, -1); K.cyl('cableU', 0.03, 0.03, 1.6, -0.2, 5.6, -1, 6); K.cyl('cableU', 0.03, 0.03, 1.6, 0.2, 5.6, -1, 6); K.box('steelDark', 0.5, 0.5, 0.3, 0, 4.8, -1); K.box('steelDark', 2.1, 0.16, 0.2, 0, 4.55, -1); for (const s of [-0.98, 0.98]) K.box('steelDark', 0.08, 1.1, 0.12, s, 4.05, -1); K.model('ladle', 0, 2.55, -1, 0.0, 0.9);
+    for (const z of [3, 11]) { K.at(23 * CELL, z * CELL, 0); K.box('steelDark', 32, 0.5, 0.3, 0, 5.75, z === 3 ? 0.2 : -0.2); }
+    K.at(23.5 * CELL, 3 * CELL, 0); K.box('conc', 4.4, 4.2, 0.24, 0, 2.1, 0.1); K.box('steelDark', 3.2, 2.7, 0.1, 0, 1.55, 0.24); K.box('hot', 2.3, 1.5, 0.04, 0, 1.55, 0.31); for (let j = 0; j < 5; j++) K.box('steelDark', 0.09, 1.6, 0.05, -0.92 + j * 0.46, 1.55, 0.34); for (const s of [-1.8, 1.8]) K.cyl('pipeR', 0.16, 0.16, 4.6, s, 4.6, 0.26, 12);
+    for (let z = 2; z <= 11; z++) for (let x = 14; x <= 31; x++) if ((z === 2 || z === 11 || x === 14 || x === 31) && walkC(x, z)) { K.at((x + 0.5) * CELL, (z + 0.5) * CELL, 0); uvScale(K.box(T.mats[3], 2, 3.6, 2, 0, 5.6, 0), 1, 1.8); K.box('steelDark', 2.02, 0.26, 2.1, 0, 3.72, 0); }
+    // ivy down the walls and scrub on the roofs
+    for (let z = 1; z < H - 1; z++) for (let x = 1; x < W - 1; x++) { const h = hAt(x, z); if (GR[z][x] !== '#') continue; const k = hsh(x * 7 + 1, z * 11 + 5) >>> 2;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nh = hAt(x + dx, z + dz), q = hsh(k + dx * 3, dz * 5 + k) >>> 2; if (nh >= h - 2.5 || q % 5 > 1 || T.ceil.only(x + dx, z + dz)) continue; const o = dx || dz, d = Math.min(h - nh - 0.2, 1.8 + q % 4 * 0.9); K.at((x + 0.5 + dx * 0.5) * CELL, (z + 0.5 + dz * 0.5) * CELL, Math.atan2(dx, dz)); const g = new THREE.PlaneGeometry(2.3, d, 1, 1); uvScale(g, 1, d / 2.3); K.geo(g, 'ivy', 0, h + 0.25 - d / 2, 0.13, 0, 0.02, 0); }
+      if (B.id[z * W + x] >= 0 && k % 7 === 0 && !(B.L[B.id[z * W + x]].m === 2)) { K.at(cw(x), cw(z), k); K.model('shrub_02', 0.4, h - 0.05, 0.2, k, 1 + k % 3 * 0.3, { node: k % 4, ns: 1 }); if (k % 3 === 0) tree('t_broad', cw(x), h - 0.4, cw(z), 4 + k % 3, 1.25, k % 6); } }
+    // skyline: stacks, stoves, a cooling tower and a conveyor
+    const far = (a, d) => [cx0 + Math.cos(a) * (R0 + d), cz0 + Math.sin(a) * (R0 + d)];
+    for (const [a, d, h, r] of [[-0.6, 24, 52, 2.4], [-0.75, 34, 60, 2.6], [-0.92, 26, 46, 2.2], [2.5, 40, 58, 2.6]]) { const [X, Z] = far(a, d); K.at(X, Z, 0); const g = K.cyl(T.mats[3], r * 0.72, r, h, 0, h / 2, 0, 24); uvScale(g, 8, h / 2); for (let j = 1; j < 5; j++) K.cyl('steelDark', r * (1 - 0.28 * j / 5) + 0.12, r * (1 - 0.28 * j / 5) + 0.12, 0.4, 0, h * j / 5, 0, 24); K.cyl('conc', r * 0.82, r * 0.8, 1.4, 0, h, 0, 24); }
+    { const [X, Z] = far(-1.75, 26); K.at(X, Z, 0.4); K.cyl('pipeR', 4.2, 5.4, 20, 0, 12, 0, 24); K.cyl('pipeR', 2.6, 4.2, 9, 0, 26.5, 0, 24); K.cyl('steelDark', 1.6, 2.6, 5, 0, 33.5, 0, 16); for (const s of [0, 1, 2]) { K.cyl('pipeR', 2.4, 2.4, 24, 11 + s * 6.4, 12, 2, 20); K.geo(new THREE.SphereGeometry(2.4, 20, 8, 0, TAU, 0, Math.PI / 2), 'pipeR', 11 + s * 6.4, 24, 2); } K.cyl('pipeR', 0.9, 0.9, 30, 13, 34, 0, 12, 0, 1.15); for (let j = 0; j < 6; j++) K.box('steelDark', 13, 0.25, 13, 0, 4 + j * 5, 0); for (const a of [-6, 6]) for (const c of [-6, 6]) K.box('steelDark', 0.5, 34, 0.5, a, 17, c); K.box('tinV', 3, 3, 40, -14, 18, 12, 0.5, 0.5); }
+    { const [X, Z] = far(0.35, 90), p = []; for (let j = 0; j <= 14; j++) { const t = j / 14; p.push(new THREE.Vector2(17 * (1 - 0.42 * Math.sin(t * 2.1)) + (t > 0.75 ? (t - 0.75) * 9 : 0), t * 62)); } K.at(X, Z, 0); const g = new THREE.LatheGeometry(p, 40); uvScale(g, 30, 20); K.geo(g, 'conc', 0, 0, 0); }
+    for (let i = 0; i < 90; i++) { const R = mulberry(i * 31 + 5), a = R() * TAU, d = 10 + R() * 70, [X, Z] = far(a, d); if (X > -6 && X < W * CELL + 6 && Z > -6 && Z < H * CELL + 6) continue; tree(['t_broad', 't_tree', 't_pine'][i % 3], X, -0.5, Z, 9 + R() * 6, [1.25, 0.79, 0.39][i % 3], i % 6, 0xe8d8a8); }
+  } else {
+    rails(21 * CELL, 5 * CELL, 21 * CELL, 38 * CELL);
+    const X = 21 * CELL; for (const s of [-0.9, 0.9]) { wire([X + s, 4 * CELL], [X + s, 17 * CELL], 6.2, 6.2, 0.35); wire([X + s, 27 * CELL], [X + s, 38 * CELL], 6.2, 6.2, 0.35); wire([X + s, 17 * CELL], [X + s * 2.2, 19.5 * CELL], 6.2, 0.05, 0.6); }
+    // broken buildings: rubble spilling over the torn storeys, bare floor slabs and bent bars
+    for (const b of B.L) if (b.broken) for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) { const h = hAt(x, z), k = hsh(x * 5, z * 3 + 1) >>> 2; if (h > b.h - 0.5) continue; K.at(cw(x), cw(z), k % 7); debris(K, T, h, k, 9, 0.85); if (k % 2) K.box('conc', 1.8, 0.24, 1.3, 0.2, h + 1.1, 0.1, k, 0.35, 0.3); for (let j = 0; j < 4; j++) K.cyl('rebar', 0.014, 0.014, 1.2, -0.7 + j * 0.4, h + 0.7, 0.7, 5, 0.4 - j * 0.15, j * 0.2 - 0.3); }
+    cityBlocks(T, [[0.62, 0.61, 0.58], [0.55, 0.55, 0.53], [0.66, 0.62, 0.56]], 90, 26);
+  }
+  if (T.light.ash) makeDust(T.light.ash, '#8f8c86');
+}
+// loose masonry on a torn floor: lumps of concrete and brick heaped towards the middle
+function debris(K, T, h, k, n, sp) {
+  for (let j = 0; j < n; j++) { const q = hsh(k + j * 13, j * 7 + 3) >>> 2, a = (q % 63) / 10, d = sp * Math.sqrt(q % 17 / 17), s = 0.22 + q % 7 * 0.06, y = h + (1 - d) * 0.35; const g = new THREE.IcosahedronGeometry(s, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const e = hash2(Math.round(p.getX(i) * 40) + q, Math.round(p.getY(i) * 40), Math.round(p.getZ(i) * 40)); p.setXYZ(i, p.getX(i) * (0.8 + e * 0.6), p.getY(i) * (0.45 + e * 0.5), p.getZ(i) * (0.8 + e * 0.5)); } g.computeVertexNormals(); uvScale(g, 0.5, 0.5); K.geo(g, j % 3 ? 'conc' : T.mats[3], Math.cos(a) * d, y, Math.sin(a) * d, q); }
+}
+// apartment blocks fading into the haze, some with their tops torn off
+function cityBlocks(T, cols, n, near) {
+  const cxm = W * CELL / 2, czm = H * CELL / 2, R0 = Math.max(W, H) * CELL / 2, hor = new THREE.Color(T.light.sky2.hor), R = mulberry(4471), pos = [], col = [], uvs = []; urbTex();
+  if (!URB.far2) URB.far2 = hqTex(64, 419, (g, s, R) => { g.fillStyle = '#fff'; g.fillRect(0, 0, s, s); g.fillStyle = '#9a9690'; g.fillRect(0, 0, s, 4); g.fillStyle = R() < 0.5 ? '#3a3b3c' : '#2c2c2c'; g.fillRect(18, 16, 26, 34); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(14, 2, 36, 14); });
+  for (let i = 0; i < n; i++) {
+    const a = R() * TAU, d = R0 + near + R() * 150, w = 12 + R() * 20, dd = 10 + R() * 14, ht = 12 + R() * 20, parts = R() < 0.4 ? [[-w * 0.25, w * 0.5, ht], [w * 0.25, w * 0.5, ht * (0.45 + R() * 0.3)]] : [[0, w, ht]], c = new THREE.Color(...cols[i % cols.length]).multiplyScalar(0.42).lerp(hor.clone().multiplyScalar(0.62), 0.25 + (d - R0) / 300);
+    for (const [ox, w1, h1] of parts) { const g = new THREE.BoxGeometry(w1, h1, dd).toNonIndexed(); g.translate(ox, h1 / 2 - 1, 0); const N0 = g.attributes.normal.clone(); g.rotateY(a); g.translate(cxm + Math.cos(a) * d, 0, czm + Math.sin(a) * d); const p = g.attributes.position, nr = g.attributes.normal, u = g.attributes.uv; for (let j = 0; j < p.count; j++) { const ny = Math.abs(nr.getY(j)) > 0.5, fw = Math.abs(N0.getX(j)) > 0.5 ? dd : w1, sh = 0.78 + 0.2 * Math.max(0, nr.getY(j)) + 0.1 * nr.getX(j); uvs.push(ny ? 0.02 : u.getX(j) * Math.round(fw / 3.1), ny ? 0.02 : u.getY(j) * Math.round(h1 / 3.1)); pos.push(p.getX(j), p.getY(j), p.getZ(j)); col.push(c.r * sh, c.g * sh, c.b * sh); } }
+  }
+  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); mapGroup.add(new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ vertexColors: true, map: URB.far2, fog: true })));
+}
 function townDecor(theme, T, K) {
-  const B = townPlan(theme, T.keep || (() => false)), V = theme === 'villa', A = theme === 'alpine', Hb = theme === 'harbor', WM = b => T.mats[b.m];
+  const B = townPlan(theme, T.keep || (() => false)), V = theme === 'villa', A = theme === 'alpine', city = theme === 'tramline', WM = b => T.mats[b.m];
   for (const b of B.L) {
     // buildings on the map's edge carry on outwards, so their roofs aren't slivers
     let x0 = b.x, x1 = b.x + b.w, z0 = b.z, z1 = b.z + b.d; if (x0 === 0 && b.w < 4) x0 = -(4 - b.w); if (x1 === W && b.w < 4) x1 += 4 - b.w; if (z0 === 0 && b.d < 4) z0 = -(4 - b.d); if (z1 === H && b.d < 4) z1 += 4 - b.d;
     const w = (x1 - x0) * CELL, d = (z1 - z0) * CELL, cx = (x0 + x1) / 2 * CELL, cz = (z0 + z1) / 2 * CELL, k = b.s, al = w > d || (w === d && k % 2 === 0), len = al ? w : d, wid = al ? d : w, ry = al ? 0 : Math.PI / 2; let top = b.h;
     if (b.garden) { // a walled garden with a tree in it
       K.at(cx, cz, 0); parapet(K, w, d, b.h - 0.02, 'stoneTrim', 0.12); tree(['t_olive', 't_broad', 't_pine'][k % 3], cx, b.h - 1.6, cz, 6 + k % 3, [0.95, 1.25, 0.39][k % 3], k % 6); tree('t_olive', cx + 1.6, b.h - 1.8, cz - 1.2, 4.2, 0.95, 2); continue;
+    }
+    if (city) { // slate roofs, flat roofs with a parapet, and houses with no roof left
+      if (b.broken) continue; if (k % 3) top = pitched(K, T, cx, cz, len, wid, b.h, 32 + k % 9, { ry, mat: 'slate', wall: WM(b), over: 0.3, end: 0.12, gutter: 'copperU', ridge: 'copperU' }); else { K.at(cx, cz, 0); parapet(K, w, d, b.h, WM(b), 0.6, 'stoneTrim'); }
+      K.at(cx, cz, ry); for (const s of [-1, 1]) { const X = s * (len / 2 - 0.5), ch = top + 0.9; uvScale(K.box(T.mats[3], 0.7, ch - b.h, 1.3, X, (ch + b.h) / 2, 0), 0.35, (ch - b.h) / 2); K.box('conc', 0.85, 0.1, 1.45, X, ch, 0); for (const q of [-0.4, 0, 0.4]) K.cyl('pot', 0.1, 0.12, 0.4, X, ch + 0.24, q, 10); } continue;
     }
     if (V && k % 6 === 0) { K.at(cx, cz, 0); parapet(K, w, d, b.h, WM(b), 0.6, 'stoneTrim'); top = b.h; }
     else if (V) top = pitched(K, T, cx, cz, len, wid, b.h, 17 + k % 7, { ry, mat: 'roofTile', wall: WM(b), over: 0.45, end: 0.22, rafter: 'beam', ridge: 'ridgeTile', gutter: 'copperU' });
@@ -2207,7 +2399,7 @@ function townDecor(theme, T, K) {
       const b = B.L[i], k = hsh(x * 13 + dx * 5, z * 7 + dz * 11) >>> 2, clear = nh <= 0 && walkC(nx, nz), sd = o < 0 ? Math.PI : 0;
       const eL = !same(i, x - Math.abs(dz), z - Math.abs(dx)), eR = !same(i, x + Math.abs(dz), z + Math.abs(dx)), X = dx ? -1 : 1; // the wall ends here: which local side
       const ends = [eL ? -X : 0, eR ? X : 0].filter(Boolean);
-      if (V) villaFront(K, b, k, o, sd, h, nh, clear, ends); else if (A) alpineFront(K, b, k, o, sd, h, nh, clear, ends, inside); else harborFront(K, b, k, o, sd, h, nh, clear, ends, (dx ? z : x));
+      if (V) villaFront(K, b, k, o, sd, h, nh, clear, ends); else if (A) alpineFront(K, b, k, o, sd, h, nh, clear, ends, inside); else if (city) cityFront(K, b, k, o, sd, h, nh, clear, ends); else harborFront(K, b, k, o, sd, h, nh, clear, ends, (dx ? z : x));
     }
   }
 }
@@ -2258,13 +2450,13 @@ function alpineFront(K, b, k, o, sd, h, nh, clear, ends, inside) {
 function harborFront(K, b, k, o, sd, h, nh, clear, ends, along) {
   const br = b.m === 3, tn = b.m === 2;
   if (tn) { if (along % 2 === 0 || ends.length) { const X = ends.length ? ends[0] * 0.94 : 0; K.box('steelDark', 0.16, h - nh, 0.05, X, (h + nh) / 2, o * 0.09); K.box('steelDark', 0.05, h - nh, 0.12, X, (h + nh) / 2, o * 0.05); } K.box('steelDark', 2.02, 0.14, 0.1, 0, h - 0.06, o * 0.04); if (nh <= 0) uvScale(K.box('conc', 2.02, 0.95, 0.1, 0, 0.47, o * 0.03), 1, 0.5); }
-  else if (br) { const X = ends.length ? ends[0] * 0.78 : (along % 2 ? 1 : -9); if (X > -9) uvScale(K.box(themeOf('harbor').mats[3], 0.44, h - nh, 0.14, X, (h + nh) / 2, o * 0.06), 0.22, (h - nh) / 2); K.box('conc', 2.02, 0.2, 0.18, 0, h - 0.1, o * 0.07); uvScale(K.box(themeOf('harbor').mats[3], 2.02, 0.16, 0.1, 0, h - 0.3, o * 0.04), 1, 0.08); if (nh < 3) K.box('conc', 2.02, 0.14, 0.1, 0, 3.05, o * 0.04); }
+  else if (br) { const X = ends.length ? ends[0] * 0.78 : (along % 2 ? 1 : -9); if (X > -9) uvScale(K.box(themeOf(MAPS[curMap].theme).mats[3], 0.44, h - nh, 0.14, X, (h + nh) / 2, o * 0.06), 0.22, (h - nh) / 2); K.box('conc', 2.02, 0.2, 0.18, 0, h - 0.1, o * 0.07); uvScale(K.box(themeOf(MAPS[curMap].theme).mats[3], 2.02, 0.16, 0.1, 0, h - 0.3, o * 0.04), 1, 0.08); if (nh < 3) K.box('conc', 2.02, 0.14, 0.1, 0, 3.05, o * 0.04); }
   else { K.box('conc', 2.02, 0.24, 0.16, 0, h - 0.12, o * 0.06); if (ends.length) uvScale(K.box('conc', 0.4, h - nh, 0.16, ends[0] * 0.8, (h + nh) / 2, o * 0.06), 0.3, h / 2); }
   const g = k % 9;
   if (clear) {
     if (g < 2) { // loading door with its number, bumpers and a lamp
       K.box('steelDark', 1.96, 0.2, 0.18, 0, 2.62, o * 0.08); for (const s of [-1, 1]) K.box('steelDark', 0.12, 2.6, 0.14, s * 0.92, 1.3, o * 0.06); K.model('rollershutter_window_02', 0, 0, o * 0.09, sd, [1.12, 1.62, 1], { node: k % 2, tint: [0x9fb0b8, 0xc8a86a, 0xb0b0a8][k % 3], ns: 1 }); K.fb(() => K.box('tinV', 1.76, 2.5, 0.06, 0, 1.25, o * 0.03)); for (const s of [-1, 1]) K.box('yellow', 0.14, 0.7, 0.14, s * 0.92, 0.35, o * 0.12);
-      const sg = K.box(townSign(k % 4), 1.6, 0.4, 0.04, 0, 3.05, o * 0.12); if (o < 0) { const uv = sg.attributes.uv; /* both faces read the right way round already */ } K.box('steelDark', 0.5, 0.08, 0.5, 0, 3.55, o * 0.25); K.box('lampOn', 0.42, 0.04, 0.42, 0, 3.5, o * 0.25);
+      const sg = K.box(townSign(MAPS[curMap].theme === 'foundry' && k % 4 === 1 ? 3 : k % 4), 1.6, 0.4, 0.04, 0, 3.05, o * 0.12); if (o < 0) { const uv = sg.attributes.uv; /* both faces read the right way round already */ } K.box('steelDark', 0.5, 0.08, 0.5, 0, 3.55, o * 0.25); K.box('lampOn', 0.42, 0.04, 0.42, 0, 3.5, o * 0.25);
     } else if (g === 2) { K.box('steelDark', 1.14, 2.2, 0.08, 0, 1.1, o * 0.03); tint(K.box('tank', 0.96, 2.06, 0.06, 0, 1.04, o * 0.09), [0x6b7f8a, 0x8a5a44, 0x5f6d5c][k % 3]); K.box('glassDark', 0.4, 0.4, 0.02, 0, 1.6, o * 0.125); K.box('steelDark', 1.5, 0.05, 0.7, 0, 2.4, o * 0.35, 0, o * 0.15); K.model('industrial_wall_lamp', 0.85, 2.15, o * 0.05, sd, 0.9, { ns: 1 }); }
     else if (g === 3) { K.model('utility_box_02', 0.2, 1.1, o * 0.09, sd, 1); K.cyl('steelDark', 0.04, 0.04, h - 1.6, 0.2, (h + 1.6) / 2, o * 0.08, 8); }
     else if (g === 4) { for (const s of [-0.24, 0.24]) K.cyl('steelDark', 0.025, 0.025, h + 0.6, s, (h + 0.8) / 2 + 0.3, o * 0.2, 6); for (let y = 0.7; y < h + 0.6; y += 0.32) K.cyl('steelDark', 0.016, 0.016, 0.48, 0, y, o * 0.2, 6, 0, Math.PI / 2); for (let y = 2.6; y < h; y += 0.8) { K.geo(new THREE.TorusGeometry(0.36, 0.016, 5, 14, Math.PI), 'steelDark', 0, y, o * 0.2, 0, o > 0 ? Math.PI / 2 : -Math.PI / 2, 0); } }
@@ -2300,15 +2492,19 @@ function outdoorWallDetail(P, theme, x, z, h, m, out, dx, dz) {
 }
 // trees and tall things on deep wall blocks, plus a far backdrop (cranes and a ship, mountains, hills) and the sky colours
 function outdoorDecor(theme, T) {
-  if (theme === 'harbor' || theme === 'alpine') usePhoto(pmat('tank'), 'green_metal_rust', { rep: 0.5, lum: 0.66, tint: 0xf0e0dc });
+  const fo = theme === 'foundry', city = theme === 'tramline';
+  if (theme === 'harbor' || theme === 'alpine' || fo || city) usePhoto(pmat('tank'), 'green_metal_rust', { rep: 0.5, lum: 0.66, tint: 0xf0e0dc });
   if (theme === 'villa') { usePhoto(pmat('shutter'), 'weathered_planks', { rep: 1, lum: 0.66 }); usePhoto(pmat('stoneTrim'), 'cracked_concrete_wall', { rep: 0.8, lum: 0.66, tint: 0xf0e6d2 }); usePhoto(pmat('lime'), 'concrete_layers_02', { rep: 1, lum: 0.62, tint: 0xf0e6d4 }); usePhoto(pmat('pot'), 'dirty_concrete', { rep: 1, lum: 0.5, tint: 0xd08a62 }); }
   if (theme === 'alpine') usePhoto(pmat('log'), 'palm_tree_bark', { rep: 1, lum: 0.3 });
   if (theme === 'harbor' || theme === 'alpine') { usePhoto(pmat('pallet'), 'weathered_planks', { rep: 0.8, lum: 0.45, tint: 0xd8c4a0 }); usePhoto(pmat('crateFrame'), 'weathered_planks', { rep: 0.3, tint: 0xa08a6c, lum: 0.3 }); }
   usePhoto(pmat('beam'), 'dark_wooden_planks', { rep: 0.8, lum: theme === 'villa' ? 0.36 : 0.32, tint: 0xe8c8a4 }); usePhoto(pmat('plankV'), 'brown_planks_03', { rep: 0.45, lum: 0.72 }); usePhoto(pmat('timberV'), 'brown_planks_03', { rep: 1.1, lum: 0.32, tint: 0xe0b890 }); usePhoto(pmat('conc'), 'concrete_wall_008', { rep: 0.8, lum: 0.56 });
   if (theme === 'villa') { usePhoto(pmat('roofTile'), 'roof_09', { rep: 0.55, lum: 0.5, tint: 0xf0c0a0 }); }
   if (theme === 'alpine') usePhoto(pmat('fieldstone'), 'castle_wall_slates', { rep: 1, lum: 0.5 });
+  if (fo) { usePhoto(pmat('tin'), 'rusty_metal_04', { rep: 0.3, lum: 0.48, tint: 0xe8dcd0 }); usePhoto(pmat('tinV'), 'rusty_metal_04', { rep: 0.8, lum: 0.46 }); usePhoto(pmat('pipeR'), 'rusty_metal_04', { rep: 1.4, lum: 0.44 }); }
+  if (city) { usePhoto(pmat('slate'), 'grey_roof_tiles_02', { rep: 0.4, lum: 0.36 }); usePhoto(pmat('tinV'), 'box_profile_grey', { rep: 1, lum: 0.4 }); }
+  if (fo || city) { usePhoto(pmat('stoneTrim'), 'cracked_concrete_wall', { rep: 0.8, lum: fo ? 0.5 : 0.54, tint: 0xe4dccc }); usePhoto(pmat('shutter'), 'weathered_planks', { rep: 1, lum: 0.5 }); usePhoto(pmat('pallet'), 'weathered_planks', { rep: 0.8, lum: 0.4 }); usePhoto(pmat('crateFrame'), 'weathered_planks', { rep: 0.3, tint: 0xa08a6c, lum: 0.28 }); }
   if (theme === 'harbor') { usePhoto(pmat('tin'), 'box_profile_grey', { rep: 0.4, lum: 0.62 }); usePhoto(pmat('tinV'), 'box_profile_grey', { rep: 1, lum: 0.62, tint: 0xa9bccb }); }
-  const L = [], K = propKit(L); if (T.town) townDecor(theme, T, K);
+  const L = [], K = propKit(L); if (T.town) townDecor(theme, T, K); if (theme === 'foundry' || theme === 'tramline') ruinDecor(theme, T, K);
   let n = 0;
   for (let z = 1; z < H - 1; z++) for (let x = 1; x < W - 1; x++) {
     if (inTown(x, z) || T.hall && T.hall.some(q => x >= q[0] && x < q[2] && z >= q[1] && z < q[3])) continue;
@@ -2328,7 +2524,7 @@ function outdoorDecor(theme, T) {
   const cxm = W * CELL / 2, czm = H * CELL / 2, R0 = Math.max(W, H) * CELL / 2;
   const hor = new THREE.Color(T.light.skyCol ? T.light.skyCol[2] : '#dce6e8');
   { // the land around the map out to the horizon, so the far hills sit on something
-    const gc = new THREE.Color({ alpine: 0xe6ecf2, villa: 0x8c8a5c, dunes: 0xc8b896, souk: 0xc8b48e, storm: 0xc4b292, harbor: 0x6f8a9a }[theme] || 0x999999).lerp(hor, 0.3);
+    const gc = new THREE.Color({ alpine: 0xe6ecf2, villa: 0x8c8a5c, dunes: 0xc8b896, souk: 0xc8b48e, storm: 0xc4b292, harbor: 0x6f8a9a, foundry: 0x7a7350, tramline: 0x7c7a74 }[theme] || 0x999999).lerp(hor, 0.3);
     const gd = new THREE.Mesh(new THREE.CircleGeometry(900, 48), new THREE.MeshLambertMaterial({ color: gc, fog: false }));
     gd.rotation.x = -Math.PI / 2; gd.position.set(cxm, -0.4, czm); mapGroup.add(gd);
   }
@@ -2433,7 +2629,7 @@ function mergeList(list, grp, shadow = true) {
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); bg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); bg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); bg.setAttribute('color', new THREE.BufferAttribute(col, 3));
     if (grp === mapGroup || grp.userData.bake) addBakeUV(bg);
-    const mesh = new THREE.Mesh(bg, typeof mat === 'string' ? pmat(mat) : mat); mesh.castShadow = shadow; mesh.receiveShadow = true; grp.add(mesh);
+    const mesh = new THREE.Mesh(bg, typeof mat === 'string' ? pmat(mat) : mat); mesh.castShadow = shadow && !(mesh.material.transparent && !mesh.material.depthWrite); mesh.receiveShadow = true; grp.add(mesh);
   }
 }
 const uvScale = (geo, su, sv) => { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv); return geo; };
@@ -2445,6 +2641,8 @@ function crate(P, x, y, z, w, h, d, dark) {
   for (const yy of [y + t / 2, y + h - t / 2]) { for (const sz of [-1, 1]) P.box(f, w, t, t, x, yy, z + sz * (d / 2 - t / 2 + 0.006)); for (const sx of [-1, 1]) P.box(f, t, t, d, x + sx * (w / 2 - t / 2 + 0.006), yy, z); }
 }
 const PROPS = {
+  foundry: (ch, x, z, P, open) => foundryProp(ch, x, z, P, open),
+  tramline: (ch, x, z, P, open) => tramlineProp(ch, x, z, P, open),
   souk: (ch, x, z, P, open) => urbanProp(ch, x, z, P, open),
   storm: (ch, x, z, P, open) => urbanProp(ch, x, z, P, open),
   dunes(ch, x, z, P, open) {
@@ -2461,7 +2659,12 @@ const PROPS = {
   },
   harbor(ch, x, z, P, open) {
     const cx = cw(x), cz = cw(z), v = hsh(x * 5, z * 3) % 3;
-    if (ch === 'C') { // shipping containers: each run of cells is one container, painted one colour, with rails, corner castings and door bars on the ends
+    if (ch === 'C') { // shipping containers: each run of cells is one container; the drawn ones below stand in until the model is here
+      const run = runOf(x, z); if (run === false) return true;
+      if (run) {
+        const al = run.w >= run.d, len = Math.max(run.w, run.d) * CELL, wid = Math.min(run.w, run.d), q = hsh(run.x * 3, run.z * 5) >>> 3; P.at((run.x + run.w / 2) * CELL, (run.z + run.d / 2) * CELL, (al ? 0 : Math.PI / 2) + (q & 1 ? Math.PI : 0));
+        for (let i = 0; i < wid; i++) { const o = (i - (wid - 1) / 2) * CELL, t = { tint: CONT_COLS[(q + i * 4) % CONT_COLS.length] }; if (len === CELL) P.model('container_s', 0, 0, o, 0, [0.975, 1, 1], t); else P.model('container', 0, 0, o, 0, [(len - 0.04) / 6.04, 0.98, 0.795], t); P.col(len - 0.04, 2.45, 1.97, 0, 1.225, o); P.fb(() => tint(P.box('container', len - 0.04, 2.44, 1.97, 0, 1.22, o), t.tint)); } return true;
+      }
       const id = compOf(x, z, 'C'), col = CONT_COLS[id % CONT_COLS.length], isC = (a, b) => GR[b] && GR[b][a] === 'C';
       P.at(cx, cz, 0);
       tint(P.box('container', 1.98, 2.3, 1.98, 0, 1.21, 0), col);
@@ -2489,14 +2692,12 @@ const PROPS = {
     P.at(cx, cz, (hsh(x, z) % 4) * Math.PI / 2);
     const cap = (w, d, y) => { if (!roof) { const g = new THREE.BoxGeometry(w + 0.1, 0.16, d + 0.1, 9, 1, 9), q = g.attributes.position; for (let i = 0; i < q.count; i++) if (q.getY(i) > 0) { const u = q.getX(i) / (w / 2 + 0.05), v = q.getZ(i) / (d / 2 + 0.05), e = Math.max(Math.abs(u), Math.abs(v)); q.setX(i, q.getX(i) * 0.94); q.setZ(i, q.getZ(i) * 0.94); q.setY(i, 0.09 - 0.12 * e * e * e + (vnoise(q.getX(i) * 3 + 9 + x, q.getZ(i) * 3 + 9 + z, 64, 3) - 0.5) * 0.07); } g.computeVertexNormals(); P.geo(g, 'snow', 0, y + 0.05, 0); }; };
     if (ch === 'c') {
-      if (v === 0) { for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) { const g = P.geo(rbox(0.62, 0.22, 0.9, 0.08), 'sandbag', -0.64 + k * 0.64 + (r % 2 ? 0.16 : 0) * (k < 2 ? 1 : -1), 0.12 + r * 0.22, 0, (hsh(r, k + x) % 5 - 2) * 0.04); } cap(1.9, 0.9, 0.9); }
+      if (v === 0) { sandWall(P); cap(1.8, 0.4, 0.95); }
       else if (v === 1) crateLow(P, hsh(x, z));
       else { for (let r = 0; r < 4; r++) for (let k = 0; k < 6 - (r % 2); k++) P.cyl('log', 0.12, 0.12, 1.8, -0.62 + k * 0.25 + (r % 2) * 0.12, 0.12 + r * 0.22, 0, 10, 0, Math.PI / 2); cap(1.6, 0.4, 0.92); }
     } else {
       if (v === 0) { // fuel tank on saddles
-        for (const k of [-0.6, 0.6]) P.box('steelDark', 0.18, 0.5, 1.4, k, 0.25, 0);
-        tint(P.cyl('tank', 0.7, 0.7, 1.9, 0, 1.15, 0, 20, 0, Math.PI / 2), 0x8c9478); for (const k of [-0.95, 0.95]) tint(P.cyl('tank', 0.66, 0.66, 0.06, k, 1.15, 0, 20, 0, Math.PI / 2), 0x767d66);
-        P.cyl('steelDark', 0.08, 0.08, 0.3, 0.3, 1.95, 0, 8); if (!roof) P.geo(new THREE.CylinderGeometry(0.5, 0.62, 0.14, 16, 1, false, 0, Math.PI), 'snow', 0, 1.82, 0, 0, 0, Math.PI / 2);
+        fuelTank(P); if (!roof) P.geo(new THREE.CylinderGeometry(0.5, 0.62, 0.14, 16, 1, false, 0, Math.PI), 'snow', 0, 1.74, 0, 0, 0, Math.PI / 2);
       } else if (v === 1) { // two switchgear cabinets, back to back
         for (const b of [-1, 1]) P.model('utility_box_02', 0, 0, b * 0.36, b > 0 ? 0 : Math.PI, [2.0, 1.6, 1.62]); P.col(1.84, 1.78, 1.42, 0, 0.89, 0); cap(1.84, 1.42, 1.78);
         P.fb(() => { tint(P.box('tank', 1.9, 1.75, 1.3, 0, 0.875, 0), 0x6b7d4c); for (let k = 0; k < 6; k++) P.box('steelDark', 1.2, 0.04, 0.02, 0, 0.5 + k * 0.14, 0.66); });
@@ -2527,7 +2728,7 @@ const PROPS = {
         for (const a of [-0.92, 0.92]) for (const b of [-0.85, 0.85]) P.box('crateFrame', 0.07, 2.3, 0.07, a, 1.15, b);
         P.geo(new THREE.BoxGeometry(2.1, 0.03, 2.2), 'awning', 0, 2.3, 0.1, 0, -0.14, 0); P.geo(new THREE.BoxGeometry(2.1, 0.3, 0.02), 'awning', 0, 2.12, 1.2);
       } else if (v === 1) { // fountain
-        P.cyl('lime', 0.98, 1.0, 0.6, 0, 0.3, 0, 24); P.cyl('water', 0.86, 0.86, 0.02, 0, 0.52, 0, 24); P.cyl('lime', 0.16, 0.22, 1.5, 0, 0.75, 0, 12); P.cyl('lime', 0.45, 0.2, 0.18, 0, 1.55, 0, 16); P.cyl('water', 0.38, 0.38, 0.02, 0, 1.62, 0, 16); P.cyl('lime', 0.08, 0.1, 0.32, 0, 1.78, 0, 8);
+P.model('fountain', 0, 0, 0, 0, [0.95, 0.97, 0.95]); P.col(1.9, 0.58, 1.9, 0, 0.29, 0); P.col(0.8, 1.9, 0.8, 0, 0.95, 0); P.fb(() => { P.cyl('lime', 0.98, 1.0, 0.6, 0, 0.3, 0, 24); P.cyl('water', 0.86, 0.86, 0.02, 0, 0.52, 0, 24); P.cyl('lime', 0.16, 0.22, 1.5, 0, 0.75, 0, 12); P.cyl('lime', 0.45, 0.2, 0.18, 0, 1.55, 0, 16); P.cyl('water', 0.38, 0.38, 0.02, 0, 1.62, 0, 16); P.cyl('lime', 0.08, 0.1, 0.32, 0, 1.78, 0, 8); });
       } else { // lemon tree in a big pot
         P.cyl('pot', 0.62, 0.45, 0.8, 0, 0.4, 0, 16); P.cyl('pot', 0.68, 0.68, 0.08, 0, 0.8, 0, 16); P.cyl('soil', 0.58, 0.58, 0.03, 0, 0.79, 0, 16);
         tree('t_olive', cx, 0.78, cz, 2.5, 0.95, x * 3 + z, 0xe8f0d0);
@@ -3996,6 +4197,7 @@ const SURF = {
   tube: { 0: 'stone', 7: 'tile', 13: 'rubber', 14: 'gravel', 21: 'gravel', 15: 'metal', 5: 'metal', 9: 'metal' },
   harbor: { 0: 'concrete', 7: 'concrete', 8: 'concrete', 13: 'concrete', 5: 'wood', 9: 'metal' },
   alpine: { 0: 'sand', 7: 'gravel', 13: 'wood', 5: 'wood', 9: 'metal' },
+  foundry: { 0: 'concrete', 7: 'gravel', 8: 'concrete', 13: 'concrete', 5: 'wood', 9: 'metal' }, tramline: { 0: 'stone', 7: 'concrete', 8: 'stone', 5: 'wood', 9: 'metal' },
   villa: { 0: 'stone', 7: 'tile', 8: 'stone', 5: 'wood', 9: 'stone' },
 };
 function surfaceAt(pos) {
@@ -5657,6 +5859,8 @@ const bombMesh = new THREE.Group();
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2a2a, toneMapped: false })); led.position.set(0.1, 0.2, -0.06); bombMesh.add(led); bombMesh.userData.led = led;
   const glow = new THREE.PointLight(0xff2020, 0, 3, 2); glow.position.set(0.1, 0.3, -0.06); led.add(glow); bombMesh.userData.glow = glow;
   bombMesh.children.forEach(c => c.castShadow = true);
+  // the modelled charge takes over once it's loaded; the old lamp, glow and screen sit on it
+  bombMesh.userData.swap = () => { if (bombMesh.userData.done || !PM.charge) return; bombMesh.userData.done = true; for (const c of [...bombMesh.children]) if (c !== scr && c !== led) bombMesh.remove(c); bombMesh.add(propMesh('charge')); scr.position.set(-0.052, 0.1215, 0.016); scr.scale.set(0.92, 0.8, 1); led.position.set(0.118, 0.13, 0.034); led.scale.setScalar(0.55); };
   bombMesh.visible = false; scene.add(bombMesh);
 }
 const boomLight = new THREE.PointLight(0xffa040, 0, 60, 1.5); scene.add(boomLight);
@@ -5790,8 +5994,11 @@ function stepSmokes(dt) {
 // ---- the grenade itself (an M18-style canister: 64 mm across, 115 mm tall) ----
 const nadeMats = { body: new THREE.MeshStandardMaterial({ color: 0x5b6650, roughness: 0.6, metalness: 0.3 }), band: new THREE.MeshStandardMaterial({ color: 0xe8e4d8, roughness: 0.7 }), top: steelM(0x9aa1a8, 100) };
 nadeMats.fbody = new THREE.MeshStandardMaterial({ color: 0x8d969e, roughness: 0.35, metalness: 0.7 }); nadeMats.fband = new THREE.MeshStandardMaterial({ color: 0x2f5fa8, roughness: 0.5 });
+// a workshop prop as a mesh of its own, for things that move
+function propMesh(n) { const g = new THREE.Group(); for (const s of Object.values(PM[n])[0]) { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(s.pos, 3)); b.setAttribute('normal', new THREE.BufferAttribute(s.nor, 3)); b.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2)); const m = s.own || (s.own = Object.assign(s.mat.clone(), { vertexColors: false })), o = new THREE.Mesh(b, m); o.castShadow = true; g.add(o); } return g; }
 function nadeModel(type) {
-  const g = new THREE.Group(), fl = type === 'flash';
+  const g = new THREE.Group(), fl = type === 'flash', nm = fl ? 'flash' : 'smoke';
+  if (PM[nm]) { const m = propMesh(nm); m.position.y = -0.055; m.rotation.y = -Math.PI / 2; g.add(m); return g; }
   // smoke: a green can with a white band; flashbang: a bare steel tube with a blue band and vent holes
   const body = new THREE.Mesh(new THREE.CylinderGeometry(fl ? 0.025 : 0.03, fl ? 0.025 : 0.03, fl ? 0.115 : 0.1, 18), fl ? nadeMats.fbody : nadeMats.body); g.add(body);
   const band = new THREE.Mesh(new THREE.CylinderGeometry(fl ? 0.0255 : 0.0305, fl ? 0.0255 : 0.0305, 0.018, 18), fl ? nadeMats.fband : nadeMats.band); band.position.y = 0.02; g.add(band);
@@ -7688,7 +7895,7 @@ const THUMBS = {};
 function mapThumb(id) {
   if (THUMBS[id]) return THUMBS[id];
   const G = MAPS[id].grid(), h = G.length, w = G[0].length, k = Math.max(1, Math.floor(88 / Math.max(w, h))), c = document.createElement('canvas'); c.width = w * k; c.height = h * k;
-  const g = c.getContext('2d'), fl = { souk: '#d6c39c', storm: '#c9b48c', dunes: '#d8bd8a', office: '#b8c0ca', tube: '#c9c4b6', harbor: '#a9a8a3', alpine: '#e3e9f0', villa: '#d7c6a4' }[MAPS[id].theme] || '#bbb';
+  const g = c.getContext('2d'), fl = { souk: '#d6c39c', storm: '#c9b48c', dunes: '#d8bd8a', office: '#b8c0ca', tube: '#c9c4b6', harbor: '#a9a8a3', alpine: '#e3e9f0', villa: '#d7c6a4', foundry: '#b3a98c', tramline: '#a5a39d' }[MAPS[id].theme] || '#bbb';
   for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) { const ch = G[z][x]; if (ch === '#' || ch === 'D' || ch === 'R') continue; g.fillStyle = ch === 'A' || ch === 'B' ? '#d0574a' : 'cC'.includes(ch) ? '#6b7280' : ch === 'T' ? '#ffb35c' : ch === 'U' ? '#7db3ff' : fl; g.fillRect(x * k, z * k, k, k); }
   return (THUMBS[id] = c.toDataURL());
 }
@@ -7725,7 +7932,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.14.0';
+const GAME_VERSION = '1.15.0';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {

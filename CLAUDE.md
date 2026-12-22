@@ -10,6 +10,7 @@ This repo is public and is also the live update channel: players' copies read `l
 - `tex/`, `chars/`: photo textures (Poly Haven, CC0) and soldier models. The game loads these from jsDelivr at pinned commits (`PHOTO_REF`, `CHAR_REF`, `LOOK_REF`, `GUN_REF`). After changing an asset: commit and push it, then point the constant at that commit.
 - `env/`, `props/`: photographed skies, tree cards, backdrops, decals and scanned props (Poly Haven, CC0), loaded at `LOOK_REF`. `dev/look/` has the recipes.
 - `guns/`: gun models with baked shading, loaded at `GUN_REF`. Made in Blender by `dev/guns/`.
+- `dev/props/`: recipes for our own Blender props (the last row of `PROP_FILES`): tram, burnt car, kiosk, ladle, containers, sandbags, grenades, bomb and more.
 - `releases/`, `latest.json`: written by the release tool. Never edit by hand.
 - `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures.
 
@@ -47,6 +48,7 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - Gun animations (`GUN ANIMATIONS` block): `RLD` holds each gun's timeline in seconds, `SPOT` where a hand goes in gun millimetres, `HANDCFG` the hand shapes. `animGun` moves the `mag`, `slide` and `bolt` groups (named by flags in the GLB) and hands `handAt` poses to `gripHand`; with no animation running the tuned grips are used untouched. `SFX.reload` clicks are timed to `RLD`, so change both together.
 - Ejected cases: `SHELL`, one instanced mesh.
 - Harbor, Alpine and Villa buildings (`TOWN` block): `townPlan` cuts solid cells into rectangular buildings, `townDecor` adds roofs and fronts. Looks and heights only: it must never change which cells are solid, and nothing it draws collides.
+- Foundry and Tramline: original layouts (`foundryGrid`, `tramlineGrid`), themed by `ruinTheme`, dressed by `ruinDecor` and `cityFront`, props in `foundryProp` and `tramlineProp`. `TRAM` is the wreck's rectangle; its collision is sliced to follow the tilt. New maps must be our own designs, not copies of another game's.
 - Skins: ids like `ak_gem#417` carry a pattern number; `SKIN[id]` resolves both kinds. Finishes with `fx` are drawn by one shader each (`FX_PAT`), with time for the animated ones.
 - Kill cam: `KC` records positions about 20 times a second and replays them through the killer's eyes.
 - Market: listings live in the server's `market.json`. Whatever a player is owed waits as a numbered receipt that the game applies once (`applyReceipts`, `settle`).
