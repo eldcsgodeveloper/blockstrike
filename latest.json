@@ -1,11 +1,11 @@
 {
- "version": "1.8.1",
+ "version": "1.9.0",
  "launcher": 2,
- "notes": "The AK-47 is back to its previous model and first-person position.",
+ "notes": "Hands rebuilt: every gun and knife is now gripped properly, fingers wrapped round the grip, handguard and handle, wrists kept straight and natural, arms at true size. The karambit is held like a real one (ring on the index finger, hook out past the little finger) and spins round that finger with the other fingers opening to let it pass. Hitboxes follow the soldiers' animated heads and bodies, simultaneous trades count online, no hitmarkers on wallbangs, and props like cars, barriers and drums collide exactly where they're drawn (no more invisible walls).",
  "files": {
   "game": {
-   "path": "releases/1.8.1/index.html",
-   "sha256": "a2688ccd57e42c98f4081e4a8ef68be255ca34e6a8c5a5a57579a10741c744d3"
+   "path": "releases/1.9.0/index.html",
+   "sha256": "b7e2990b129981a38f455cd566d38afbce470bb2370d48740d8424ef62f7ee1b"
   }
  },
  "zip": ""
