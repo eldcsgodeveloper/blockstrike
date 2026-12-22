@@ -11,7 +11,7 @@ This repo is public and is also the live update channel: players' copies read `l
 - `env/`, `props/`: photographed skies, tree cards, backdrops, decals and scanned props (Poly Haven, CC0), loaded at `LOOK_REF`. `dev/look/` has the recipes.
 - `guns/`: gun models with baked shading, loaded at `GUN_REF`. Made in Blender by `dev/guns/`.
 - `dev/props/`: recipes for our own Blender props (the last row of `PROP_FILES`): tram, burnt car, kiosk, ladle, containers, sandbags, grenades, bomb and more.
-- `snd/`: seven sound banks built from real recordings by `dev/sound/build.py`, loaded at `SND_REF`; `SNDX` in the game says where each take starts. Credits in `snd/CREDITS.md` (one source is CC BY: keep the credit there and in Settings).
+- `snd/`: eight sound banks built from real recordings by `dev/sound/build.py`, loaded at `SND_REF`; `SNDX` in the game says where each take starts. Credits in `snd/CREDITS.md` (one source is CC BY: keep the credit there and in Settings).
 - `fx/`: effect flipbooks and bullet holes, loaded at `FX_REF`. `dev/fx/` has the gas simulator that made them.
 - `releases/`, `latest.json`: written by the release tool. Never edit by hand.
 - `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures. `dev/chars/kit/` dresses them in Blender: draped cloth, gear and baked textures; `arms.py` there does the first-person gloves and sleeves (`vm_*.glb`).
@@ -29,6 +29,7 @@ This repo is public and is also the live update channel: players' copies read `l
 Tests use installed Chrome. `SOFTWARE_GL=1` for no GPU, `CHROME_PATH` for a specific browser. Pictures go to `dev/out/`.
 - `shot-guns` (inspect view), `shot-reload` (frames of a reload or bolt cycle), `shot-ingame`, `shot-hands`, `shot-skins`, `shot-maps`, `killcam`: pictures. `sound-levels`, `arm-motion`, `hitboxes`, `prop-boxes`, `killhouse-spawns`, `bots`, `grenades`, `fps`: measurements.
 - `shot-effects out.jpg map '["hit9","blood14","vm_ak","boom1","smoke"]'` and `shot-arms out.jpg map '["CT ak","T k_karambit"]'`: effects and first-person holds.
+- `shot-finishes out.jpg all`, `shot-case out.jpg skinId caseKey 1,3,-0.6` (negative = seconds after the lid opens), `shot-shop`, `shot-settings`: finishes, a case opening, the shop screens, settings.
 - `shot-deaths out.jpg map '["chest front","head side","blast front"]' 0.12,0.3,0.55,0.9,2.5` and `shot-hud out.jpg map`: falls over time, and every in-match screen.
 - `market-trades`: trades against a real server, with lost replies, a killed server and double buys. Run it after any change to `core.js`.
 - `online`, `online-killhouse`, `online-plant-defuse`, `market-online`: two players; need `npm run dev`.
@@ -61,6 +62,9 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - Harbor, Alpine and Villa buildings (`TOWN` block): `townPlan` cuts solid cells into rectangular buildings, `townDecor` adds roofs and fronts. Looks and heights only: it must never change which cells are solid, and nothing it draws collides.
 - Foundry and Tramline: original layouts (`foundryGrid`, `tramlineGrid`), themed by `ruinTheme`, dressed by `ruinDecor` and `cityFront`, props in `foundryProp` and `tramlineProp`. `TRAM` is the wreck's rectangle; its collision is sliced to follow the tilt. New maps must be our own designs, not copies of another game's.
 - Skins: ids like `ak_gem#417` carry a pattern number; `SKIN[id]` resolves both kinds. Finishes with `fx` are drawn by one shader each (`FX_PAT`), with time for the animated ones.
+- Paint Shop (`THE PAINT SHOP` block): every still finish is painted on the graphics card as three pictures (colour, roughness/metal, relief or glow). `PT` holds the designs in GLSL, `PTS` gives each skin its design, colours, numbers, wear and clearcoat, `ptMat` returns the material, `ptTrim` keeps only a few at full size. A new skin needs a row in `SKINS` and one in `PTS`. Animated finishes still use `FX_PAT`.
+- Menu pictures: `pvPose` photographs the real model, `pvSrc` / `pvPump` fill cards in one at a time.
+- Case opening: `coStart(won)` plans the reveal (`CO.steps` climbs the rarities), `coDraw(dt)` draws one frame, `caseModel` builds the case (`shell` in `CASES` sets its colour). Sounds are the `cases` bank. The item is saved before the animation starts.
 - Kill cam: `KC` records positions about 20 times a second and replays them through the killer's eyes.
 - Market: listings live in the server's `market.json`. Whatever a player is owed waits as a numbered receipt that the game applies once (`applyReceipts`, `settle`).
 - Sound: `REALSFX` replaces the generated `SFX` methods once the banks are in; the generated ones are only the fallback. `snd(key, pos, volume)` plays a take. Levels were balanced by measurement (loudest 100 ms), own guns on top. `actFoley` plays plant and defuse sounds for everyone.

@@ -1,0 +1,19 @@
+import { LAUNCH, GAME_URL, THREE_DIR, CHARS_DIR, TEX_DIR, PC_DIR, OUT } from './env.mjs';
+import { pathToFileURL, fileURLToPath } from 'url';
+import fs from 'fs';
+import { chromium } from 'playwright';
+import sharp from 'sharp';
+// every gun in the inspect view: node shot-guns.mjs out.jpg [key:yaw:pitch:zoom,...]
+const three = fs.readFileSync(THREE_DIR + 'build/three.module.js');
+const browser = await chromium.launch(LAUNCH);
+const page = await browser.newPage({ viewport: { width: 1200, height: 620 } });
+page.on('pageerror', e => console.log('pageerror', e.message)); page.on('console', m => { if (/Shader|ERROR:|CONTEXT|drawn guns/.test(m.text())) console.log(m.text().slice(0, 900)); });
+await page.route('**/*', r => { { const lu = r.request().url(); const mj = lu.match(/three@[\d.]+\/examples\/jsm\/(.*)$/); if (mj) return r.fulfill({ body: fs.readFileSync(THREE_DIR + 'examples/jsm/' + mj[1]), contentType: 'application/javascript' }); const mc = lu.match(/\/chars\/([\w.-]+\.glb)$/); if (mc && fs.existsSync(CHARS_DIR + '' + mc[1])) return r.fulfill({ body: fs.readFileSync(CHARS_DIR + '' + mc[1]), contentType: 'model/gltf-binary', headers: { 'access-control-allow-origin': '*' } }); const mlk = lu.match(/\/((?:env|props|guns|snd|fx)\/[\w.-]+)$/); if (mlk && !lu.startsWith('file:') && fs.existsSync(TEX_DIR + '../' + mlk[1])) return r.fulfill({ body: fs.readFileSync(TEX_DIR + '../' + mlk[1]), contentType: mlk[1].endsWith('.glb') ? 'model/gltf-binary' : mlk[1].endsWith('.webp') ? 'image/webp' : 'image/jpeg', headers: { 'access-control-allow-origin': '*' } }); const mt = lu.match(/\/tex\/([\w.-]+\.jpg)$/); if (mt && fs.existsSync(TEX_DIR + '' + mt[1])) return r.fulfill({ body: fs.readFileSync(TEX_DIR + '' + mt[1]), contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' } }); }  const u = r.request().url(); if (u.includes('three.module.js')) return r.fulfill({ body: three, contentType: 'application/javascript' }); if (u.startsWith('file:')) return r.continue(); { const m = u.match(/\/tex\/([\w.-]+\.jpg)$/); if (m && fs.existsSync(TEX_DIR + '' + m[1])) return r.fulfill({ body: fs.readFileSync(TEX_DIR + '' + m[1]), contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' } }); } return r.fulfill({ body: '' }); });
+await page.addInitScript(() => { window.__BS_TEST = true; });
+await page.goto(GAME_URL); await page.waitForFunction(() => window.__bs && __bs.REAL.ready, null, { timeout: 200000 });
+await page.waitForFunction(() => __bs.GUNM.k_bowie && __bs.GUNM.r700, null, { timeout: 60000 }); await page.setViewportSize({ width: 1280, height: 720 });
+const [id, cs, times] = [process.argv[3], process.argv[4], process.argv[5].split(',').map(Number)], T = [];
+await page.evaluate(([id, cs]) => { const b = __bs; document.getElementById('opener').hidden = false; document.getElementById('opResult').hidden = true; b.renderCases(); document.querySelector('[data-case="' + cs + '"]').click(); Math.random = (r => () => (r = (r * 16807) % 2147483647) / 2147483647)(991); b.coStart(b.SKIN ? b.SKIN[id] : b.SKINS.find(s => s.id === id)); b.coSize(1280, 720, 1); document.getElementById('opTitle').textContent = b.CASES[cs].name; }, [id, cs]);
+console.log('runs', await page.evaluate(() => JSON.stringify([__bs.CO.end, __bs.CO.steps, __bs.CO.tease])));
+for (const t of times) { await page.evaluate(t => { const b = __bs; while (b.CO.t < t - 1e-4) b.coDraw(Math.min(.025, t - b.CO.t)); }, t < 0 ? -t + await page.evaluate(() => __bs.CO.end) : t); await page.waitForTimeout(120); T.push(await page.screenshot({ type: 'jpeg', quality: 92, timeout: 120000 })); }
+await sharp({ create: { width: 1800, height: Math.ceil(T.length / 3) * 338, channels: 3, background: '#000' } }).composite(await Promise.all(T.map(async (b, i) => ({ input: await sharp(b).resize(600, 338).toBuffer(), left: (i % 3) * 600, top: Math.floor(i / 3) * 338 })))).jpeg({ quality: 90 }).toFile(process.argv[2]); await browser.close();

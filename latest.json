@@ -1,15 +1,15 @@
 {
- "version": "1.20.0",
+ "version": "1.21.0",
  "launcher": 2,
- "notes": "Audio settings: separate sliders for weapons, footsteps, bomb and grenades, hits, ambience, music and menus. Settings can now be opened from the pause screen during a match.",
+ "notes": "Every still skin repainted with real paint, metal and wear to match the new models. Loadout, case and market pictures are now shot from the real models. Opening a case is a new 3D scene with its own sounds for each rarity.",
  "files": {
   "game": {
-   "path": "releases/1.20.0/index.html",
-   "sha256": "85ef25a03b64c44a16332c305a180c95591fff88bd5c097df1d28ddf4fee77c4"
+   "path": "releases/1.21.0/index.html",
+   "sha256": "9d08a798a11d57aa19eefd31bc5bf08179dfc243f7a40fb6223bf0e6bda9e2c4"
   },
   "core": {
-   "path": "releases/1.20.0/core.js",
-   "sha256": "d69a2fe5466d66f5dd4e2905bcf369bb6667ab04c55fab3da73bfe8824b8365b"
+   "path": "releases/1.21.0/core.js",
+   "sha256": "1155d448345fc8736f1ad841a9135f2688235bca40f5f6841f433084e6f4f767"
   }
  },
  "zip": ""
