@@ -35,7 +35,7 @@ def m9():
     us = list(np.linspace(133, 160, 14))+list(np.linspace(163, 250, 30))+list(np.linspace(252, 304.4, 34)); swd = lambda u: 6.5*smooth((u-246)/14)
     b, e = blade(us, sp, ed, 6.4, .5, (158, 170), swd, bev=2.4)
     T = [plate([[u, 15.5], [u+1.4, 9.8], [u+6.4, 15.5]], 9) for u in np.arange(176, 240, 8)]; cut(b, *T)
-    cut(b, slot(153, 171, 2, 9, 12)); fu = [slot(182, 262, 3.2, 5.2, 2.2, s*3.4) for s in (-1, 1)]; cut(b, *fu); tag(b, 'satin', 'skin', 24); tag(e, 'edge', 'x', 24)
+    cut(b, slot(236, 254, -2.6, 8.4, 12)); fu = [slot(156, 228, 1.6, 5.2, 2.2, s*3.4) for s in (-1, 1)]; cut(b, *fu); tag(b, 'satin', 'skin', 24); tag(e, 'edge', 'x', 24)
     g = crossplate([[-14, -24], ['q', -14, -27, -11, -27], [11, -27], ['q', 14, -27, 14, -24], [14, 20], ['q', 13, 30, 9, 33], [-9, 33], ['q', -13, 30, -14, 20]], 127.6, 138.4)
     r = ring([[127.6, 17], [138.4, 17]], 37, 0, 48); add(g, r); cut(g, rod(120, 146, 10.5, 37, 0, 40)); bevel(g, 1.3, 3, 40); tag(g, 'worn')
     tag(bevel(crossplate([[-9.5, -19], [9.5, -19], [9.5, 17], [-9.5, 17]], 138, 140.4), .6, 2), 'steel')
@@ -111,20 +111,20 @@ def butterfly():
     cut(b, rod(-9, 9, 3.5, 0, 0, 32, 'x', 0, .1)); cut(b, *[rod(-9, 9, r, 3.2, 0, 36, 'x', u, .1) for u, r in ((48, 4.4), (61, 3.7), (72.5, 3.1), (82.5, 2.5))]); cut(b, *[box(u, u+1, 12, 16, 9) for u in np.arange(22, 40, 2.1)]); tag(b, 'satin', 'skin blade', 24); tag(e, 'edge', 'blade', 24)
     for v in (-8.4, 8.4): tag(rod(-4.6, 4.6, 1.7, v, 0, 20, 'x', -8.6, .4), 'bright', 'blade')
 def karambit():
-    cu, R, a0, a1, Wd = 128, 120, -math.pi/2, -.2, 43; W = lambda t: Wd*max(0, 1-t)**.8*(1+.3*math.sin(math.pi*max(0, t)*.9))
+    cu, R, a0, a1, Wd = 128, 120, -math.pi/2, -.2, 35.5; W = lambda t: Wd*max(0, 1-t)**.8*(1+.3*math.sin(math.pi*max(0, t)*.9))
     def mp(t, off, x): a = a0+(a1-a0)*t; r = R+off; return (cu+r*math.cos(a), -x, R+r*math.sin(a))
     ts = list(np.linspace(-.09, .12, 16))+list(np.linspace(.135, .995, 64)); swd = lambda t: 5.5*smooth((t-.3)/.2)
     # the outside of the curve is the spine, the inside the edge
-    b, e = blade(ts, lambda t: W(t)*.55, lambda t: -W(t)*.45, 8.4, .56, (.06, .16), swd, mp, bev=2.4, taper=.24, hollow=1.5)
+    b, e = blade(ts, lambda t: W(t)*.55, lambda t: -W(t)*.45, 6.6, .56, (.06, .16), swd, mp, bev=2.4, taper=.24, hollow=1.5)
     cut(b, *[rod(-9, 9, r, z, 0, 36, 'x', u, .1) for u, z, r in ((150, .6, 3.8), (165, 5.4, 3.1), (178, 12.2, 2.5))]); 
     T = []
     for k in range(9): a = a0+(a1-a0)*(.03+.021*k); r = R+W(.03+.021*k)*.55; c = box(-.55, .55, -1.5, 1.5, 14); c.data.transform(Matrix.Rotation(-(a+math.pi/2), 4, 'Y')); c.data.transform(Matrix.Translation((cu+r*math.cos(a), 0, R+r*math.sin(a)))); T.append(c)
-    cut(b, *T); tang = plate([[10, 11], [118, 17], [128, 18.6], [128, -22], [118, -17], [10, -11]], 6.0); r = ring([[-7.6, 26], [-6.2, 27.2], [6.2, 27.2], [7.6, 26]], 0, 0, 72, 'x', 0); add(r, tang); cut(r, rod(-20, 20, 16.5, 0, 0, 64, 'x', 0, .1)); c = ring([[-9, 19], [-6.4, 16.4], [6.4, 16.4], [9, 19]], 0, 0, 64, 'x', 0); cut(r, c); add(b, r); tag(b, 'satin', 'skin', 24); tag(e, 'edge', 'x', 24)
-    HO = [[23, 15], [60, 17], ['q', 100, 21, 120, 20], [120, -20], ['q', 108, -24, 100, -17], ['q', 90, -12, 80, -19], ['q', 68, -25, 58, -18], ['q', 48, -12, 38, -18], ['q', 30, -21.6, 23, -16], ['q', 27.6, -8, 28.6, 0], ['q', 27.6, 8, 23, 15]]
+    cut(b, *T); tang = plate([[10, 12.4], [23, 12.6], [60, 14.4], [100, 17.4], [128, 16.6], [128, -17], [118, -15], [100, -9.6], [10, -9.6]], 5.6); r = ring([[-6.4, 25], [-5.2, 26], [5.2, 26], [6.4, 25]], 0, 0, 72, 'x', 0); add(r, tang); cut(r, rod(-20, 20, 16.5, 0, 0, 64, 'x', 0, .1)); c = ring([[-9, 19], [-6.4, 16.4], [6.4, 16.4], [9, 19]], 0, 0, 64, 'x', 0); cut(r, c); add(b, r); tag(b, 'satin', 'skin', 24); tag(e, 'edge', 'x', 24)
+    HO = [[23, 13.5], [60, 15.3], ['q', 100, 18.9, 120, 18.0], [120, -18.0], ['q', 108, -21.6, 100, -15.3], ['q', 90, -10.8, 80, -17.1], ['q', 68, -22.5, 58, -16.2], ['q', 48, -10.8, 38, -16.2], ['q', 30, -19.44, 23, -14.4], ['q', 27.6, -7.2, 28.6, 0.0], ['q', 27.6, 7.2, 23, 13.5]]
     for s in (-1, 1):
-        o = plate(HO, 11.8, s*8.9, 14); bevel(o, 4.2, 6, 45); T = [move(box(u-.8, u+.8, -40, 40, 1.8, s*14.9), rot=(-24, 0, 0), at=(u, 0, 0)) for u in np.arange(36, 112, 5.4)]; cut(o, *T); tag(o, 'g10', '', 34)
-        for u, v in ((45, 1), (92, 2)): torx(u, v, s, 4.2, s*14.0, 'steel', '', 1.2)
-        tag(bevel(plate([[118.6, 19.4], [125, 20], [125, -21], [118.6, -21]], 10.4, s*8.4), 1.6, 3), 'worn')
+        o = plate(HO, 9.8, s*7.5, 14); bevel(o, 4.2, 6, 45); T = [move(box(u-.8, u+.8, -40, 40, 1.8, s*12.55), rot=(-24, 0, 0), at=(u, 0, 0)) for u in np.arange(36, 112, 5.4)]; cut(o, *T); tag(o, 'g10', '', 34)
+        for u, v in ((45, 1), (92, 2)): torx(u, v, s, 4.2, s*11.7, 'steel', '', 1.2)
+        tag(bevel(plate([[118.6, 17.6], [125, 18], [125, -19], [118.6, -19]], 8.8, s*7.1), 1.6, 3), 'worn')
 if __name__ == '__main__':
     COL.update(satin=(.5, .51, .52), edge=(.8, .81, .82), g10=(.03, .03, .033), leather=(.2, .085, .035), leatherb=(.13, .055, .025), horn=(.16, .07, .03))
     W0, W1 = '/tmp/guns', '/tmp/knv/out'; os.makedirs(W0, exist_ok=True); mode, names = sys.argv[1], sys.argv[2:]

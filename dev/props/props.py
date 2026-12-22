@@ -194,15 +194,20 @@ def genset():
 def smoke():
     t(ring([[-5, 2.7], [-4.7, 3], [-4.2, 3.06], [-4, 2.95], [4, 2.95], [4.2, 3.06], [4.7, 3.0], [5, 2.6]], 0, 0, 36, 'v'), 'green', 40); t(ring([[.9, 3.0], [2.9, 3.0]], 0, 0, 36, 'v'), 'white', 60)
     fuze(5, .9)
-def fuze(z, k=1):
+def fuze(z, k=1, L=7.2):
     t(ring([[z-.2, 1.5*k], [z+.5, 1.5*k], [z+.7, 1.1*k], [z+2.2, 1.05*k], [z+2.4, .8*k]], 0, 0, 22, 'v'), 'steel', 30); b = box(-.8, .8, z+1.2, z+2.6, 1.5); t(bevel(b, .2, 2), 'steel')
-    sp = plate([(-.2, z+2.4), (1.4, z+2.7), (2.4, z+2.4), (3.15, z+1.4), (3.5, z-1), (3.45, z-7.2), (3.2, z-7.2), (3.2, z-1), (2.85, z+1.2), (2.2, z+2.1), (1.3, z+2.35), (-.2, z+2.1)], .95); t(bevel(sp, .08, 1), 'steel', 30)
-tube([(1.35*math.cos(a), z+1.6+1.35*math.sin(a), -1.9) for a in np.linspace(0, 6.3, 25)], .12, 'steel', 7); tube([(0, z+1.7, .9), (0, z+1.7, -1.3)], .13, 'steel', 8)
+    sp = plate([(-.2, z+2.4), (1.4, z+2.7), (2.4, z+2.4), (3.15, z+1.4), (3.5, z-1), (3.45, z-L), (3.2, z-L), (3.2, z-1), (2.85, z+1.2), (2.2, z+2.1), (1.3, z+2.35), (-.2, z+2.1)], .95); t(bevel(sp, .08, 1), 'steel', 30)
+    tube([(1.35*math.cos(a), z+1.6+1.35*math.sin(a), -1.9) for a in np.linspace(0, 6.3, 25)], .12, 'steel', 7); tube([(0, z+1.7, .9), (0, z+1.7, -1.3)], .13, 'steel', 8)
 def flash():
     o = ring([[-5.7, 2.2], [-5.5, 2.45], [-4.7, 2.5], [-4.5, 2.2], [4.3, 2.2], [4.5, 2.5], [5.4, 2.45], [5.6, 2.1]], 0, 0, 36, 'v')
     for row, zz in ((0, -2.4), (1, 0), (0, 2.6)):
         for k in range(6): a = (k+row*.5)*math.pi/3; c = ring([[-1.2, .52], [1.2, .52]], 0, 0, 14); c.data.transform(Matrix.Translation((2.2*math.cos(a), 2.2*math.sin(a), zz)) @ Matrix.Rotation(a, 4, 'Z')); cut(o, c)
     t(o, 'alu', 30); t(ring([[-5, 1.75], [5, 1.75]], 0, 0, 24, 'v'), 'dark'); t(ring([[-4.4, 2.24], [-3.6, 2.24]], 0, 0, 36, 'v'), 'blue', 60); fuze(5.6, .8)
+def he():
+    # fragmentation grenade: a round steel body in two pressed halves with a raised seam, a stencilled band and a hooked fuze
+    t(ring([[-3.25, .2], [-3.2, 1.0], [-2.85, 1.75], [-2.2, 2.45], [-1.3, 2.98], [-.35, 3.2], [-.3, 3.34], [.3, 3.34], [.35, 3.2], [1.3, 2.98], [2.2, 2.45], [2.85, 1.75], [3.2, 1.3], [3.6, 1.25], [3.7, 1.0]], 0, 0, 40, 'v'), 'green', 45)
+    t(ring([[1.45, 2.93], [1.75, 2.8]], 0, 0, 40, 'v'), 'paintY', 60)
+    fuze(3.4, .92, 5.2)
 def charge():
     # demolition charge: four wrapped blocks on a tray, strapped, with a timer board, battery and leads
     bx(-18, 18, 0, 1.2, -12, 12, 'dark', .5)
@@ -216,7 +221,7 @@ def charge():
     for k, (c, z) in enumerate((('redw', 0), ('dark', 1.3), ('paintY', -1.2), ('redw', 2.4))): tube([(9, 11, -3+z), (7.4, 13+k*.3, -3+z), (4+k, 13.4, 2+z*.5), (1+k*2, 12, 5.5), (-6+k*7, 10, 7.5+k*.3), (-12+k*8, 8.8, 9)], .24, c, 7)
     for k in range(4): t(ring([[8.6, .5], [11, .5], [11.4, .3]], 0, 9, 12, 'v', -12+k*8.1), 'alu')
 JOBS = dict(container=(lambda: container(600), 1024, 5200, 60), container_s=(lambda: container(200, 196, 243), 1024, 3600, 60), tank=(tank, 1024, 4200, 45), coil=(coil, 1024, 3200, 40), ladle=(ladle, 1024, 5200, 45), beams=(beams, 1024, 1500, 30), sandwall=(sandwall, 1024, 4200, 22), rubble=(rubble, 1024, 5200, 26),
-    skip=(skip, 1024, 3200, 40), carburnt=(carburnt, 1024, 7000, 50), tram=(tram, 2048, 15000, 70), kiosk=(kiosk, 1024, 2600, 50), fountain=(fountain, 1024, 5200, 40), mill=(mill, 1024, 5200, 45), genset=(genset, 1024, 4200, 40), smoke=(smoke, 512, 2600, 3), flash=(flash, 512, 3600, 3), charge=(charge, 1024, 7000, 6))
+    skip=(skip, 1024, 3200, 40), carburnt=(carburnt, 1024, 7000, 50), tram=(tram, 2048, 15000, 70), kiosk=(kiosk, 1024, 2600, 50), fountain=(fountain, 1024, 5200, 40), mill=(mill, 1024, 5200, 45), genset=(genset, 1024, 4200, 40), smoke=(smoke, 512, 2600, 3), flash=(flash, 512, 3600, 3), he=(he, 512, 3000, 3), charge=(charge, 1024, 7000, 6))
 for n in sys.argv[1:]:
     clear(); f, px, tr, sz = JOBS[n]
     try: f(); finish(n, px, tr, sz)

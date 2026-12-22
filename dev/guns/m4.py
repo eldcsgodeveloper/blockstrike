@@ -46,22 +46,40 @@ def build():
     for f in (.22, .5, .78):
         a = lambda y: 354+(y*y*29)*.9+y*2; L = [(a(t)+f*(62-t*7)-2.6, -72-t*122-(1-f)*t*4) for t in np.linspace(0, 1, 12)]; r = plate(L+[(p+5.2, q) for p, q in L[::-1]], 22.4); bevel(r, 1.1, 2, 25); tag(r, 'anod', 'skin mag', 50)
     fp = plate([[380, -210], [440, -202], [441.5, -207], [381, -216]], 25); bevel(fp, 1.4); tag(fp, 'steel', 'mag'); tag(rod(358, 396, 4.7, -22, 0, 18), 'brass', 'mag'); tag(rod(396, 414, 2.9, -22, 0, 18, ch=2), 'copper', 'mag')
-    # handguard with heat-shield vents and ribs, delta ring, front sight, barrel, suppressor
-    dr = ring([[466, 17], [468, 27], [477, 27], [484, 31], [487, 31], [488, 27]], 4, 0, 48); tag(dr, 'anod', '', 30)
-    P = [[487, 27]]
-    for k in range(15): u = 491+k*13.6; P += [[u, 28.4], [u+2, 30], [u+9, 30], [u+11, 28.4]]
-    P += [[699, 27], [701, 24]]; hg = ring(P, 4, 0, 56)
-    for k in range(7):
-        for s in (-1, 1): cut(hg, move(rod(20, 40, 3.6, 0, 0, 18, 'v', 511.5+k*27.2), v=4, rot=(0, 0, s*24), at=(0, 4, 0)))
-    tag(hg, 'poly', 'skin', 34); tag(rod(490, 698, 21, 4), 'hole')
-    fs = plate([[700, -16], [728, -16], [728, 12], ['q', 722, 40, 718, 52], [706, 52], ['q', 703, 36, 700, 12]], 15, n=8); cut(fs, plate([[708, 14], [721, 14], ['q', 717, 34, 714.5, 45], [710, 45], ['q', 708, 32, 708, 14]], 40)); bevel(fs, 2, 3); tag(fs, 'steel')
-    both(lambda s: tag(bevel(plate([[706, 50], [719, 50], ['q', 721, 62, 716, 66], [709, 66], ['q', 704, 62, 706, 50]], 3, s*6.2), .8), 'steel'))
-    tag(rod(48, 62, 1.6, 0, 0, 14, 'v', 712.5), 'steel'); both(lambda s: [screw(706, -10, s, 2, s*7.4, 'pin', 'worn', .8), screw(722, -10, s, 2, s*7.4, 'pin', 'worn', .8)])
-    tag(ring([[699, 12.6], [700, 13.4], [729, 13.4], [730, 12.4]]), 'steel'); tag(rod(700, 790, 8.6), 'blued')
-    bl = ring([[-2.2, 6.4], [2.2, 6.4]], -24, 0, 24, 'x', 712); cut(bl, ring([[-4, 3.4], [4, 3.4]], -24, 0, 20, 'x', 712)); tag(bl, 'steel')
-    tag(knurl(784, 802, 14.4, 22, 0, 0, 'u', 0, .6), 'steel')
-    sp = ring([[800, 14], [804, 18], [838, 18], [839.5, 17.2], [842.5, 17.2], [844, 18], [952, 18], [953.5, 17.2], [956.5, 17.2], [958, 18], [990, 18], [998, 16.2], [1000, 14.6], [1000, 6], [992, 5]], 0, 0, 52); tag(sp, 'anod', 'skin', 28); tag(rod(980, 996, 4.8), 'hole')
-    for k in range(6): a = k*math.pi/3; tag(ring([[999, 2], [1000.5, 1.8]], 10.6*math.sin(a), 10.6*math.cos(a), 12), 'hole')
+    # front end, to the real carbine's proportions: welded spring and slip ring, two-piece ribbed handguard with a seam along each side,
+    # steel cap, forged sight tower with its two clamps, stepped barrel, and a quick-detach suppressor on its flash hider
+    tag(ring([[462, 17.5], [463, 20], [470, 20], [471, 17.5]], 4, 0, 48), 'steel')
+    for k in range(3): tag(ring([[471+k*3.1, 18.5], [472.3+k*3.1, 20.4], [473.6+k*3.1, 18.5]], 4, 0, 40), 'steel')
+    tag(ring([[480, 19], [481, 23], [486, 29.4], [488, 30.6], [493, 30.6], [494.5, 29.6], [494.5, 22]], 4, 0, 56), 'anod', '', 30)
+    R = lambda u: 28.6-2.6*(u-493)/178                                    # it tapers towards the muzzle
+    P = [[493, 26.0]]
+    for k in range(10):
+        u = 497+k*16.6; P += [[u, R(u)-1.5], [u+1.6, R(u)-.35], [u+3.2, R(u)], [u+9.6, R(u)], [u+11.2, R(u)-.35], [u+12.8, R(u)-1.5]]
+    P += [[664, 24.6], [668, 25.4], [671, 25], [671, 20]]; hg = ring(P, 4, 0, 72); hg.data.transform(Matrix.Translation((0, 0, 4)) @ Matrix.Diagonal((1, .93, 1.03, 1)) @ Matrix.Translation((0, 0, -4)))
+    for k in range(8):
+        for q in (0, 180): cut(hg, move(rod(18, 40, 3.3, 0, 0, 20, 'v', 512+k*18.6), v=4, rot=(q, 0, 0), at=(0, 4, 0)))
+    both(lambda s: cut(hg, box(490, 673, 3.45, 4.55, 5, s*27)))            # where the two halves meet
+    tag(hg, 'poly', 'skin', 34); tag(rod(492, 670, 20.5, 4), 'hole'); tag(rod(494, 668, 22.6, 4, 0, 40), 'alu' if 'alu' in COL else 'stainless')
+    tag(bevel(ring([[671, 19], [671, 25.6], [673.6, 25.6], [673.6, 19]], 4, 0, 56), .5, 2), 'steel')
+    # sight tower: a tapered A-frame with a protected post, on two clamp rings pinned from the side
+    fs = plate([[676, 6], [712, 6], ['q', 706, 34, 702.5, 50], [702, 55], [688.5, 55], [688, 50], ['q', 683, 30, 676, 12]], 13.5, n=10); cut(fs, plate([[686, 15], [704, 15], ['q', 699.5, 34, 698, 46], [692, 46], ['q', 689.5, 32, 686, 15]], 40)); bevel(fs, 2.2, 3)
+    add(fs, ring([[675, 11], [676, 13.2], [685, 13.2], [686, 11.6], [701, 11.6], [702, 13.2], [711, 13.2], [712, 11]], 0, 0, 44)); tag(fs, 'steel', '', 40)
+    both(lambda s: tag(bevel(plate([[687.5, 52], [703, 52], ['q', 705.5, 62, 701, 67.5], [697, 68.5], [692, 67], ['q', 686, 61, 687.5, 52]], 2.6, s*5.6), .8, 2), 'steel'))
+    tag(rod(48, 63, 1.35, 0, 0, 14, 'v', 695.2), 'steel'); tag(knurl(50, 53.4, 3.4, 10, 0, 0, 'v', 695.2, .5), 'steel')
+    both(lambda s: [screw(680.5, -9.4, s, 1.9, s*7.4, 'pin', 'worn', .7), screw(706.5, -9.4, s, 1.9, s*7.4, 'pin', 'worn', .7)])
+    lg = plate([[684, -11], [704, -11], [704, -21], [699, -21], [697.5, -17], [690, -17], [688.5, -21], [684, -21]], 11.5); bevel(lg, .9, 2); tag(lg, 'steel')                      # bayonet lug
+    sw = ring([[-2, 7], [2, 7]], -26, 0, 26, 'x', 678); cut(sw, ring([[-4, 4.6], [4, 4.6]], -26, 0, 22, 'x', 678)); tag(sw, 'steel'); tag(rod(660, 678, 2.5, 21, 0, 16), 'stainless')
+    # barrel: heavy, then turned down where the grenade launcher clamps, then heavy again
+    tag(ring([[671, 9], [724, 9.5], [725, 9.5], [727.5, 7.7], [763, 7.7], [765.5, 9.5], [795, 9.5], [797, 8.6], [812, 8.6]], 0, 0, 44), 'blued', '', 34)
+    tag(ring([[789, 10.2], [789.8, 11.2], [797, 11.2], [797.8, 10.2]], 0, 0, 40), 'steel'); tag(ring([[798, 10], [799, 11], [814, 11], [815, 10]], 0, 0, 6), 'steel')
+    # suppressor: rear mount with its locking gate, body, front cap with wrench cuts
+    rm = ring([[810, 12], [811.5, 15.4], [829, 15.4], [830, 14.6], [831.4, 14.6], [832.4, 18.4], [833, 19]], 0, 0, 60)
+    for k in range(12): cut(rm, rod(809, 826, 1.5, 15.9*math.sin(k*math.pi/6), 15.9*math.cos(k*math.pi/6), 12))
+    tag(rm, 'steel', '', 34); gt = plate([[812, 13], [830, 13], [833, 17], [833, 20.6], [826, 20.6], [812, 17]], 9); bevel(gt, 1.1, 2); tag(gt, 'steel'); tag(rod(-7, 7, 1.6, 17, 0, 14, 'x', 829), 'worn')
+    sp = ring([[832.5, 17], [834, 19], [838, 19], [838.8, 18.3], [841, 18.3], [841.8, 19], [979, 19], [979.8, 18.3], [982, 18.3], [982.8, 19], [994, 19], [998.6, 17], [1000, 15], [1000, 6.4], [994, 5]], 0, 0, 72)
+    for k in range(6): a = k*math.pi/3+.5; cut(sp, rod(985.5, 1003, 3, 20*math.sin(a), 20*math.cos(a), 18))
+    tag(sp, 'anod', 'skin', 28); tag(rod(975, 996, 4.6), 'hole')
+    for k in range(6): a = k*math.pi/3; tag(ring([[999, 1.9], [1000.5, 1.7]], 10.8*math.sin(a), 10.8*math.cos(a), 12), 'hole')
     # folded-down back-up rear sight
     tag(bevel(box(266, 290, 28, 34, 23), 1.4), 'anod'); tag(bevel(box(270, 300, 33, 37.4, 13), 1.4), 'steel'); both(lambda s: screw(274, 32, s, 4, s*11, 'slot', 'steel', 2))
 SPEC = dict(u0=380, muzzle=1000)
