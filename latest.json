@@ -1,15 +1,15 @@
 {
- "version": "1.11.0",
+ "version": "1.12.0",
  "launcher": 2,
- "notes": "Player market: list any skin for any price and buy from others on your server. Inspect view for every skin. New AWP, Desert Eagle and M4 sounds. Planting and defusing can be heard nearby, even a quick tap. Restart the game once to finish this update.",
+ "notes": "The Call of Duty 4 look: photographed skies, scanned crates, barrels, cars and barriers, real trees and mountains, worn walls, street litter, posters, bullet holes, smoke on the skyline, softer shadows and new lighting on every outdoor map.",
  "files": {
   "game": {
-   "path": "releases/1.11.0/index.html",
-   "sha256": "3baa5829d069e572c7d97f0b1810bc4b017b372553be8cde3f2bdcfe8507d537"
+   "path": "releases/1.12.0/index.html",
+   "sha256": "a6e80d7ba807b97b86a7ba0693fed701e25ff349f404cc3952746bb16224f3a3"
   },
   "core": {
-   "path": "releases/1.11.0/core.js",
-   "sha256": "71ce758e7aa723cb8cb1b5827315389e613b30b8c2dc6b40d7c6c97756cf3895"
+   "path": "releases/1.12.0/core.js",
+   "sha256": "aed1c07b393a1e217b331b8252f42173ede9d6e3f7c8630f202bdf9cd9b416ea"
   }
  },
  "zip": ""

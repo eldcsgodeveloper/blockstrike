@@ -7,7 +7,8 @@ This repo is public and is also the live update channel: players' copies read `l
 ## Where things are
 - `dev/pc/public/index.html`: THE game source (all code, CSS and markup, ~7,600 lines). Edit this one.
 - `dev/pc/server.js`, `dev/pc/core.js`: launcher and server (lobbies, profiles, updater).
-- `tex/`, `chars/`: photo textures (Poly Haven, CC0) and soldier models. The game loads these from jsDelivr at pinned commits (`PHOTO_REF`, `CHAR_REF`). After changing an asset: commit and push it, then point the constant at that commit.
+- `tex/`, `chars/`: photo textures (Poly Haven, CC0) and soldier models. The game loads these from jsDelivr at pinned commits (`PHOTO_REF`, `CHAR_REF`, `LOOK_REF`). After changing an asset: commit and push it, then point the constant at that commit.
+- `env/`, `props/`: photographed skies, tree cards, backdrops, decals and scanned props (Poly Haven, CC0), loaded at `LOOK_REF`. `dev/look/` has the recipes.
 - `releases/`, `latest.json`: written by the release tool. Never edit by hand.
 - `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures.
 
@@ -38,6 +39,7 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 ## How the main systems work
 - Maps are character grids with 2 m cells (`CELL`). `HM` holds heights. Props collide with the boxes of their drawn pieces (`buildPB`, `maxH`, `rayPB`), not the whole cell.
 - `fire()` handles hitscan and wallbangs (`penAt`). Kill-feed flag 8 means through a wall.
+- Scenery (the block marked THE LOOK): `P.model()` places a scan, `P.fb()` draws the hand-built stand-in until it loads, `P.col()` sets its collision, which must never depend on loading. `streetLife` adds litter, plants and decals that nothing collides with. `weather()` adds wear to walls and ground. Each map's mood is in its theme's `light`.
 - `hitboxes()` follows the soldiers' head and hip bones.
 - First-person arms: `attachVMArms` / `gripHand` / `HOLD` for guns, `attachKnifeArms` / `fitFist` / `karFit` for knives. `untwist` moves hand roll into the forearm. Fingers start from the straight bind pose and are curled by `curlHand`.
 - Skins: ids like `ak_gem#417` carry a pattern number; `SKIN[id]` resolves both kinds. Finishes with `fx` are drawn by one shader each (`FX_PAT`), with time for the animated ones.
