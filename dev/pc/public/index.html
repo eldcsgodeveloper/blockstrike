@@ -241,6 +241,8 @@ button:focus-visible,.side:focus-visible,#sens:focus-visible{outline:3px solid #
       <p class="sub" id="invSub">Click a skin to equip it. Click it again to go back to the default.</p>
       <div class="lbl">Knife you carry in matches</div>
       <div class="slots5 knifePick" id="knifePick"></div>
+      <div class="lbl">Sniper rifle: same gun, different look. Your AWP finish goes on either</div>
+      <div class="slots5 knifePick" id="awpPick"></div>
       <div class="lbl">Equipped finishes</div>
       <div class="slots5" id="invSlots"></div>
       <div class="invTools"><button class="btn alt" id="sellAll" hidden></button><span id="sellMsg" class="sub" style="margin:0"></span></div>
@@ -3242,6 +3244,7 @@ async function loadReal() {
     const [{ GLTFLoader }, SKU] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/utils/SkeletonUtils.js')]);
     const L = new GLTFLoader(), bases = ['chars/', `https://cdn.jsdelivr.net/gh/eldcsgodeveloper/blockstrike@${CHAR_REF}/chars/`, `https://raw.githubusercontent.com/eldcsgodeveloper/blockstrike/${CHAR_REF}/chars/`];
     const get = async f => { for (const b of bases) { try { return await L.loadAsync(b + f + '.glb'); } catch (e) {} } throw new Error('no ' + f); };
+    const gunsP = loadGuns(L).catch(e => console.warn('Using the drawn guns:', e && e.message)).then(() => { for (const k in FLATC) if (k.startsWith('g|')) delete FLATC[k]; for (const k in PV) if (!KNIVES[SKIN[k] ? SKIN[k].w : k.slice(4)]) delete PV[k]; vmKey = ''; try { refreshSaveUI(); $('imgT').src = previewOf(SAVE.equip.ak || 'def_ak'); $('imgCT').src = previewOf(SAVE.equip.m4 || 'def_m4'); } catch (e) { /* menu not up yet */ } });
     const files = [...CHAR_FILES.CT, ...CHAR_FILES.T], [gl, vm] = await Promise.all([Promise.all(files.map(get)), Promise.all(['vm_t', 'vm_ct'].map(get)).catch(() => null)]);
     if (vm) { REAL.arms = { T: armsOnly(vm[0].scene), CT: armsOnly(vm[1].scene) }; }
     gl.forEach((g, i) => {
@@ -3254,7 +3257,7 @@ async function loadReal() {
       (i < CHAR_FILES.CT.length ? REAL.models.CT : REAL.models.T).push(g.scene);
       for (const c of g.animations) { c.tracks = c.tracks.filter(t => !t.name.includes('morphTargetInfluences')); REAL.clips[CLIPKEY[c.name] || c.name] = c; }
     });
-    REAL.SKU = SKU; REAL.ready = true; upgradeModels();
+    await gunsP; REAL.SKU = SKU; REAL.ready = true; upgradeModels();
   } catch (err) { REAL.failed = true; console.warn('Realistic characters unavailable, using the drawn ones:', err && err.message); }
 }
 // first-person arms: keep only the triangles that ride on the arm and hand bones, so nothing else of the body can get in view
@@ -3278,7 +3281,7 @@ function armsOnly(sceneG) {
 // put real arms on a first-person gun: the arms' weapon socket goes on the gun's grip; the arms are drawn at the gun's scale
 function attachVMArms(g, type, team) {
   if (!REAL.ready || !REAL.arms || !GUNS[type]) return false;
-  const sp = GUNSPEC[type], gr = GRIP[type] || [300, -88], pistol = GUNS[type].pistol;
+  const mk = g.userData.mk || type, sp = GUNSPEC[mk], gr = GRIP[mk] || [300, -88], pistol = GUNS[type].pistol;
   const arms = REAL.SKU.clone(REAL.arms[team === 'CT' ? 'CT' : 'T']); arms.matrixAutoUpdate = false;
   const bind = restOf(arms), R = handBones(arms, 'Right'), L = handBones(arms, 'Left'), mixer = new THREE.AnimationMixer(arms), act = mixer.clipAction(REAL.clips[pistol ? 'pidle' : 'idle']); act.play(); mixer.update(0.5);
   const wr = arms.getObjectByName('WeaponR'); if (!wr) return false;
@@ -3292,9 +3295,9 @@ function attachVMArms(g, type, team) {
   // the arms are drawn at real size next to the gun (the motion-capture rig is about twice the size of our guns' units)
   const ak = sp.S * (window.__ARMK || 0.84), sock = new THREE.Matrix4().compose(G, q, V(ak, ak, ak));
   g.add(arms);
-  const half = pistol ? 0 : { ak: 0.018, m4: 0.026, awp: 0.026 }[type] || 0.02; // half the handguard's width: the knuckles sit just past its far edge
-  const grip = loc(gr).multiplyScalar(sp.S), sup = pistol ? grip.clone() : loc(SUPPORT[type] || [520, -38]).multiplyScalar(sp.S);
-  g.userData.arms = { arms, mixer, wr, sock, rel: new THREE.Matrix4(), R, L, grip, sup, S: sp.S, hold: HOLD[pistol ? 'pistol' : type] || HOLD.rifle, rest: bind, half, blade: pistol ? -0.25 : -0.62, shTo: pistol ? [0.15, -0.24, 0.16] : null };
+  const half = pistol ? 0 : { ak: 0.018, m4: 0.026, awp: 0.026, r700: 0.027 }[mk] || 0.02; // half the handguard's width: the knuckles sit just past its far edge
+  const grip = loc(gr).multiplyScalar(sp.S), sup = pistol ? grip.clone() : loc(SUPPORT[mk] || [520, -38]).multiplyScalar(sp.S);
+  g.userData.arms = { arms, mixer, wr, sock, rel: new THREE.Matrix4(), R, L, grip, sup, S: sp.S, hold: HOLD[pistol ? 'pistol' : mk] || HOLD.rifle, rest: bind, half, blade: pistol ? -0.25 : -0.62, shTo: pistol ? [0.15, -0.24, 0.16] : null };
   for (const o of g.userData.procHands || []) o.visible = false;
   placeVMArms(g.userData.arms, 0);
   return true;
@@ -3578,7 +3581,7 @@ function setHoldReal(e) {
   if (key === 'nade' || key === 'flash') { obj = nadeModel(key); G = V(0, 0.02, 0); kind = 'nade'; }
   else if (KNIVES[key]) { obj = flatKnife(key, skin ? SKIN[skin] : null); obj.scale.setScalar(0.72); G = V(0, 0.03, 0); kind = 'knife'; fwd = V(0, 1, 0); up = V(0, 0, 1); }
   else {
-    const sp = GUNSPEC[key], gr = GRIP[key] || [300, -88]; obj = flatGun(key, skin ? SKIN[skin] : null); obj.scale.setScalar(1 / sp.S);
+    const mk = modelKey(key, SKIN[skin]), sp = GUNSPEC[mk], gr = GRIP[mk] || [300, -88]; obj = flatGun(key, skin ? SKIN[skin] : null); obj.scale.setScalar(1 / sp.S);
     const loc = ([u, v]) => V(0, (v - (sp.v0 || 0)) / 1000, -(u - sp.u0) / 1000);
     G = loc(gr); M = loc([sp.muzzle, 0]).multiplyScalar(sp.S); kind = GUNS[key].pistol ? 'pistol' : 'rifle';
     G.y += kind === 'rifle' ? -0.035 : -0.02; // the socket sits in the palm, a little above where the fingers close
@@ -3650,8 +3653,8 @@ function ik2(A, T, l1, l2, pole, out) {
 const DOWN = new THREE.Vector3(0, -1, 0);
 function aimSeg(g, from, to) { g.position.copy(from); IKd.copy(to).sub(from).normalize(); g.quaternion.setFromUnitVectors(DOWN, IKd); }
 // where the weapon is gripped, in mm along the gun from the butt and up from the bore; SUPPORT is the left hand
-const GRIP = { ak: [312, -88], m4: [285, -88], awp: [300, -100], deagle: [36, 2] };
-const SUPPORT = { ak: [610, -36], m4: [610, -40], awp: [640, -40] };
+const GRIP = { r700: [296, -78], ak: [303, -92], m4: [285, -88], awp: [300, -100], deagle: [36, 2] };
+const SUPPORT = { r700: [640, -46], ak: [612, -31], m4: [610, -40], awp: [640, -40] };
 function setHold(e) {
   if (e.model && e.model.real) return setHoldReal(e);
   const key = e.held === 'knife' ? e.knife : e.held === 'nade' ? (e.nadeType === 'flash' ? 'flash' : 'nade') : e.weapon ? e.weapon.type : 'ak';
@@ -3669,7 +3672,7 @@ function setHold(e) {
     k.position.sub(new THREE.Vector3(0, 0.0, 0).applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(k.rotation))); m.hold.add(k);
     m.grips = { r: V(0.17, -0.2, -0.32), l: V(-0.2, -0.38, -0.12), obj: k, knife: true, chestYaw: -0.1, pitchK: 0.5 };
   } else {
-    const g = flatGun(key, skin ? SKIN[skin] : null), pistol = GUNS[key].pistol, sp = GUNSPEC[key], gr = GRIP[key] || [300, -88];
+    const g = flatGun(key, skin ? SKIN[skin] : null), pistol = GUNS[key].pistol, mk = modelKey(key, SKIN[skin]), sp = GUNSPEC[mk], gr = GRIP[mk] || [300, -88];
     g.scale.setScalar(1 / sp.S);
     const loc = ([u, v]) => V(0, (v - (sp.v0 || 0)) / 1000, -(u - sp.u0) / 1000);
     const gripL = loc(gr);
@@ -3677,7 +3680,7 @@ function setHold(e) {
     else {
       // butt in the shoulder pocket, bore under the right eye; left hand on the handguard
       g.position.set(0.06, 0.16, -0.12 - sp.u0 / 1000); g.rotation.y = 0.04;
-      g.updateMatrix(); const r = gripL.clone().applyMatrix4(g.matrix), l = loc(SUPPORT[key] || [520, -38]).applyMatrix4(g.matrix);
+      g.updateMatrix(); const r = gripL.clone().applyMatrix4(g.matrix), l = loc(SUPPORT[mk] || [520, -38]).applyMatrix4(g.matrix);
       m.grips = { r, l, chestYaw: -0.36, pitchK: 1 };
     }
     m.grips.muzzle = loc([sp.muzzle, 0]).applyMatrix4((g.updateMatrix(), g.matrix));
@@ -3767,7 +3770,7 @@ function pattern(def, s) {
 const newWeapon = (type, skin) => ({ type, skin: skin && SKIN[skin] && SKIN[skin].w === type ? skin : '', mag: GUNS[type].mag, reserve: GUNS[type].reserve, nextFire: 0, shot: 0, lastShot: -9, reloading: 0 });
 // which finish each weapon of an entity has: the player's equipped skins, a friend's (sent when they join), or a random mix for bots
 function cleanSkins(o) { const r = {}; if (o && typeof o === 'object') for (const [w, id] of Object.entries(o)) if (typeof id === 'string' && SKIN[id] && SKIN[id].w === w) r[w] = id; return r; }
-function mySkins() { return cleanSkins(SAVE.equip); }
+function mySkins() { const r = cleanSkins(SAVE.equip); if (SAVE.awpm === 'r700') r.awp = (r.awp || 'awp') + '~r7'; return r; }
 function botSkins() { const r = {}; for (const w of ['ak', 'm4', 'awp', 'deagle', ...KNIFE_ORDER]) { if (Math.random() < (KNIVES[w] ? 0.35 : 0.55)) { const l = SKINS.filter(s => s.w === w); if (l.length) r[w] = grown(pick(l)).id; } } return r; }
 
 // ======================================================================
@@ -4205,6 +4208,10 @@ function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Ma
 const GEN_MAX = 999, TIERS = [{ name: '', x: 1 }, { name: 'Rare pattern', x: 2 }, { name: 'Flawless', x: 5 }], SKINB = Object.assign(Object.create(null), Object.fromEntries(SKINS.map(s => [s.id, s]))), SKIND = new Map();
 const SKIN = new Proxy(SKINB, { get(t, k) {
   if (typeof k !== 'string' || k in t) return t[k];
+  if (k.endsWith('~r7')) { // the AWP drawn as an R700, plain or in any AWP finish
+    if (SKIND.has(k)) return SKIND.get(k); const b0 = k.slice(0, -3), b = b0 === 'awp' ? { w: 'awp', plain: true } : SKIN[b0]; if (!b || b.w !== 'awp') return undefined;
+    const r = { ...b, id: k, model: 'r700', of: b.plain ? null : b, name: b.plain ? 'R700' : 'R700 · ' + b.name }; SKIND.set(k, r); return r;
+  }
   const m = /^([a-z0-9_]+)#([1-9]\d{0,2})$/.exec(k), b = m && t[m[1]]; if (!b || !b.gen) return undefined;
   if (!SKIND.has(k)) SKIND.set(k, growSkin(b, +m[2])); return SKIND.get(k);
 } });
@@ -4446,6 +4453,7 @@ function fxMat(sk) {
   return m;
 }
 function skinMat(sk) {
+  if (sk.of) return skinMat(sk.of);
   if (sk.fx) return SMATC[sk.id] || (SMATC[sk.id] = fxMat(sk));
   if (SMATC[sk.id]) return SMATC[sk.id];
   const map = skinTex(sk), rm = RM_TEX[sk.id], top = ['pink', 'red', 'gold'].includes(sk.r);
@@ -4461,11 +4469,64 @@ function skinMat(sk) {
 // Real sizes (overall length): AKM 880 mm, M4A1 838 mm plus a 210 mm suppressor, AI AWM 1,230 mm, Desert Eagle Mark XIX 273 mm.
 // Rifles are drawn at 1.25x real size for the first-person view (third person scales them back down); the pistol is 1:1.
 const GUNSPEC = {
-  ak: { S: 1.25, u0: 400, muzzle: 890 },
+  ak: { S: 1.25, u0: 400, muzzle: 891 },
   m4: { S: 1.25, u0: 380, muzzle: 1000 },
   awp: { S: 1.25, u0: 420, muzzle: 1240 },
+  r700: { S: 1.25, u0: 420, muzzle: 1181 },
   deagle: { S: 1.0, u0: 100, v0: 95, muzzle: 272 },
 };
+const modelKey = (type, sk) => (sk && sk.model) || type;
+// The guns are modelled in Blender (dev/guns): one detailed mesh for your own hands, a light one for other players, and a baked
+// picture per gun whose red is contact shadow, green worn edges and blue grime. Until they arrive, or if they can't, the drawn guns below stand in.
+const GUN_REF = '92105b992fb888e81e420e697fa241ef3b3481b1', GUNM = {};
+const EDGE = { steel: [0x8d9095, 0.75], blued: [0x7d8188, 0.7], worn: [0xa2a5a8, 0.7], anod: [0x85857f, 0.55], scopeb: [0x6c6c6a, 0.4], dsteel: [0x90949a, 0.7], stainless: [0xe2e1dc, 0.45], bright: [0xd8d6cf, 0.4], poly: [0x5a5955, 0.35], rubber: [0x3c3c3e, 0.3], kevlar: [0x5b5e5c, 0.4], green: [0x7d8a62, 0.4], akwood: [0xc98a4c, 0.45], bake: [0x8a5238, 0.4], glass: [0, 0], hole: [0, 0] };
+async function loadGuns(L) {
+  const bases = lookBases('guns').map(b => b.replace(LOOK_REF, GUN_REF));
+  const any = async f => { for (const b of bases) { try { return await f(b); } catch (e) { /* next place */ } } throw new Error('gun files'); };
+  const parts = g => { const r = []; g.scene.traverse(o => { if (o.isMesh) { const [mat, fl] = o.name.split('__'); o.geometry.computeBoundingSphere(); r.push({ mat, fl: fl || '', geo: o.geometry }); } }); return r; };
+  await Promise.all(['ak', 'm4', 'awp', 'deagle', 'r700'].map(async k => {
+    const [a, b, mask] = await Promise.all([any(p => L.loadAsync(p + k + '.glb')), any(p => L.loadAsync(p + k + '_far.glb')), any(p => texLoader.loadAsync(p + k + '.webp'))]);
+    mask.flipY = false; mask.anisotropy = MAXANI; mask.needsUpdate = true; GUNM[k] = { near: parts(a), far: parts(b), mask, mats: {} };
+  }));
+}
+// a finish or bare material as it looks on one gun: shadowed in the seams, rubbed bright along the edges, dirty in the corners
+function gunMat(k, base, mat, sid) {
+  const G = GUNM[k], id = sid || mat; if (G.mats[id]) return G.mats[id];
+  const m = sid && SKIN[sid].fx ? fxMat(SKIN[sid]) : base.clone(), prev = m.onBeforeCompile, key = m.customProgramCacheKey ? m.customProgramCacheKey() : '', [ec, ek] = EDGE[sid ? 'anod' : mat] || EDGE.steel, sk = sid && SKIN[sid];
+  const U = { gM: { value: G.mask }, gE: { value: new THREE.Color(ec) }, gK: { value: new THREE.Vector4(sk ? (sk.fx ? 0.1 : 0.25) : ek, sk ? 0.35 : 0.6, ['steel', 'blued', 'worn', 'anod', 'dsteel', 'stainless', 'bright', 'scopeb'].includes(mat) || sk ? 0.9 : 0, sk ? 0.75 : 1) } };
+  m.onBeforeCompile = (s, r) => {
+    if (sid && sk.fx && prev) { prev.call(m, s, r); const sp = GUNSPEC[k], c = sp.S / 1000; s.vertexShader = s.vertexShader.replace('vec2(dot(position, uFA), dot(position, uFB))', `vec2(dot(position * ${c.toFixed(6)} + vec3(0., ${(-(sp.v0 || 0) * c).toFixed(5)}, ${(sp.u0 * c).toFixed(5)}), uFA), dot(position * ${c.toFixed(6)} + vec3(0., ${(-(sp.v0 || 0) * c).toFixed(5)}, ${(sp.u0 * c).toFixed(5)}), uFB))`); } Object.assign(s.uniforms, U); // finishes are drawn in the gun's drawn size, the models in millimetres
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif\nvarying vec2 vGm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGm = uv1;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+uniform sampler2D gM; uniform vec3 gE; uniform vec4 gK; varying vec2 vGm;
+float gh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(gh(i), gh(i + vec2(1., 0.)), f.x), mix(gh(i + vec2(0., 1.)), gh(i + 1.), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  vec3 gt = texture2D(gM, vGm).rgb; float gW = gn(vGm * 90.) * .55 + gn(vGm * 260.) * .45;
+  float gEd = smoothstep(.36, .64, gt.g + (gW - .5) * .38 * smoothstep(.08, .3, gt.g)) * gK.x, gDi = smoothstep(.9, .25, gt.b + (gW - .5) * .2) * gK.y;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.42, .39, .35), gDi); diffuseColor.rgb = mix(diffuseColor.rgb, gE, gEd);`)
+      .replace('#include <normal_fragment_begin>', `roughnessFactor = clamp(mix(roughnessFactor, .92, gDi * .6) - gEd * .16 + (gW - .5) * .1, .05, 1.); metalnessFactor = mix(metalnessFactor, gK.z, gEd);
+#include <normal_fragment_begin>`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+  float gA = mix(1., gt.r, gK.w); reflectedLight.indirectDiffuse *= gA; reflectedLight.directDiffuse *= mix(1., gA, .45); reflectedLight.directSpecular *= mix(1., gA, .55); reflectedLight.indirectSpecular *= clamp(pow(gA, 1.6) * 1.08, 0., 1.);
+  #ifdef USE_CLEARCOAT
+    clearcoatSpecularIndirect *= gA; clearcoatSpecularDirect *= mix(1., gA, .5);
+  #endif`);
+  };
+  m.customProgramCacheKey = () => 'gun|' + key + (sid && sk.fx ? k : ''); m.userData = { ...m.userData, sid: sid || '' }; return (G.mats[id] = m);
+}
+// drop finishes nobody is using any more would mean tracking them; the cache is small, so they stay
+function gunGroup(k, sk, far) {
+  const G = GUNM[k], g = new THREE.Group(), mag = new THREE.Group(), fin = sk && !sk.plain ? sk.of || sk : null;
+  for (const p of G[far ? 'far' : 'near']) {
+    const skin = fin && /skin/.test(p.fl), m = new THREE.Mesh(p.geo, gunMat(k, skin ? skinMat(fin) : gmat(p.mat), p.mat, skin ? fin.id : ''));
+    if (far) { m.castShadow = true; m.receiveShadow = true; } (/mag/.test(p.fl) && !far ? mag : g).add(m);
+  }
+  g.add(mag); const sp = GUNSPEC[k], S = sp.S; g.userData = { mag, muzzle: -(sp.muzzle - sp.u0) / 1000 * S };
+  for (const c of [...g.children]) { if (c === mag) for (const q of c.children) place(q); else place(c); }
+  function place(q) { q.scale.setScalar(S / 1000); q.position.set(0, -(sp.v0 || 0) * S / 1000, sp.u0 * S / 1000); }
+  return g;
+}
 let GDET = null;
 function GUNDET() {
   if (GDET) return GDET;
@@ -4499,7 +4560,12 @@ function GUNDET() {
   wg.putImageData(iw, 0, 0); wrg.putImageData(iwr, 0, 0);
   for (let i = 0; i < 90; i++) { const x = R() * S, y = R() * S; wg.strokeStyle = `rgba(20,8,2,${0.2 + R() * 0.3})`; wg.lineWidth = 0.7; wg.beginPath(); wg.moveTo(x, y); wg.lineTo(x + (R() - 0.5) * 30, y + (R() - 0.5) * 6); wg.stroke(); }
   const woodC = tex(wc, true), woodR = tex(wr), woodN = normalFrom(tex(wr), 1.1);
-  const [ac, ag] = cv(), ia = ag.createImageData(S, S); for (let i = 0; i < iw.data.length; i += 4) { const L = iw.data[i] / 104; ia.data[i] = clamp(178 * L, 0, 255); ia.data[i + 1] = clamp(92 * L, 0, 255); ia.data[i + 2] = clamp(40 * L, 0, 255); ia.data[i + 3] = 255; } ag.putImageData(ia, 0, 0);
+  const [ac, ag] = cv(), ia = ag.createImageData(S, S);
+  for (let i = 0, k = 0; i < iw.data.length; i += 4, k++) {
+    const x = k % S, y = k / S | 0, L = iw.data[i] / 104, st = clamp((fbm(x / S * 5, y / S * 5, 5, 83) - 0.47) * 3.4, 0, 1), wn = clamp((fbm(x / S * 9 + 3, y / S * 18, 9, 91) - 0.6) * 5, 0, 1);
+    const f = (1 - st * 0.5) * (0.92 + 0.16 * hash2(x >> 3, y, 41)); ia.data[i] = clamp((150 + wn * 62) * L * f, 0, 255); ia.data[i + 1] = clamp((66 + wn * 44) * L * f, 0, 255); ia.data[i + 2] = clamp((33 + wn * 20) * L * f, 0, 255); ia.data[i + 3] = 255;
+  }
+  ag.putImageData(ia, 0, 0);
   const akWoodC = tex(ac, true);
   // bakelite: reddish brown with darker swirls; polymer: fine stipple
   const [bc, bg2] = cv(), ib = bg2.createImageData(S, S), [pc, pg] = cv(), ip = pg.createImageData(S, S);
@@ -4521,21 +4587,25 @@ function gmat(key) {
   const D = GUNDET();
   const metal = (col, rough, met, k = 1) => new THREE.MeshStandardMaterial({ color: col, map: D.metalC, roughnessMap: D.metalR, roughness: rough * 1.35, metalness: met, normalMap: D.metalN, normalScale: new THREE.Vector2(0.35 * k, 0.35 * k) });
   const M = {
-    steel: () => metal(0x3a3b3e, 0.5, 0.82),
-    blued: () => metal(0x1f2125, 0.32, 0.9, 0.7),
-    worn: () => metal(0x45474a, 0.45, 0.85, 1.3),
-    poly: () => new THREE.MeshStandardMaterial({ color: 0x34332f, map: D.polyC, roughness: 0.78, metalness: 0.05, normalMap: D.polyN, normalScale: new THREE.Vector2(0.5, 0.5) }),
+    steel: () => metal(0x5f6368, 0.46, 0.84, 0.4),
+    blued: () => metal(0x2b2e33, 0.32, 0.9, 0.3),
+    worn: () => metal(0x63666a, 0.42, 0.88, 0.5),
+    poly: () => new THREE.MeshStandardMaterial({ color: 0x2b2c2d, map: D.polyC, roughness: 0.78, metalness: 0.05, normalMap: D.polyN, normalScale: new THREE.Vector2(0.5, 0.5) }),
     rubber: () => new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.9, metalness: 0, normalMap: D.polyN, normalScale: new THREE.Vector2(0.8, 0.8) }),
-    anod: () => metal(0x45443f, 0.62, 0.5, 0.7),
+    anod: () => metal(0x37383a, 0.6, 0.5, 0.35),
     wood: () => new THREE.MeshStandardMaterial({ map: D.woodC, roughness: 0.62, metalness: 0, normalMap: D.woodN, normalScale: new THREE.Vector2(0.4, 0.4), roughnessMap: D.woodR }),
     bake: () => new THREE.MeshStandardMaterial({ map: D.bakeC, color: 0xffffff, roughness: 0.55, metalness: 0.05, normalMap: D.polyN, normalScale: new THREE.Vector2(0.25, 0.25) }),
     green: () => new THREE.MeshStandardMaterial({ color: 0x4a5838, map: D.polyC, roughness: 0.8, metalness: 0 }),
     glass: () => new THREE.MeshStandardMaterial({ color: 0x3a7cc8, roughness: 0.05, metalness: 0.6, emissive: 0x102a4a }),
     hole: () => new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1 }),
-    stainless: () => metal(0xb4b3ae, 0.36, 1, 0.9),
+    stainless: () => metal(0xbab9b5, 0.27, 1, 0.16),
     akblack: () => new THREE.MeshPhysicalMaterial({ color: 0x161719, map: D.metalC, roughnessMap: D.metalR, roughness: 0.42, metalness: 0.55, normalMap: D.metalN, normalScale: new THREE.Vector2(0.18, 0.18), clearcoat: 0.6, clearcoatRoughness: 0.32 }),
     akwood: () => new THREE.MeshPhysicalMaterial({ map: D.akWoodC, roughness: 0.48, metalness: 0, normalMap: D.woodN, normalScale: new THREE.Vector2(0.25, 0.25), clearcoat: 0.35, clearcoatRoughness: 0.4 }),
-    dsteel: () => metal(0x3d4045, 0.4, 0.9),
+    dsteel: () => metal(0x3d4045, 0.4, 0.9, 0.4),
+    // moulded composite with its pebbled finish, and the matte coating on scope tubes
+    kevlar: () => new THREE.MeshStandardMaterial({ color: 0x2f3130, map: D.polyC, roughness: 0.82, metalness: 0.02, normalMap: D.polyN, normalScale: new THREE.Vector2(0.9, 0.9) }),
+    bright: () => metal(0xa5a39c, 0.33, 0.95, 0.35),
+    scopeb: () => metal(0x232425, 0.6, 0.55, 0.3),
   };
 
   return (gunMats[key] = M[key]());
@@ -4566,9 +4636,10 @@ function flatModel(key, build) {
   for (const [g, mat] of FLATC[key]) { const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; out.add(m); }
   return out;
 }
-const flatGun = (type, sk) => flatModel('g|' + type + '|' + (sk ? sk.id : ''), () => gunModel(type, sk));
+const flatGun = (type, sk) => GUNM[modelKey(type, sk)] ? gunGroup(modelKey(type, sk), sk, true) : flatModel('g|' + type + '|' + (sk ? sk.id : ''), () => gunModel(type, sk));
 const flatKnife = (type, sk) => flatModel('k|' + type + '|' + (sk ? sk.id : ''), () => knifeModelOf(type, sk));
 function gunModel(type, sk) {
+  if (GUNM[modelKey(type, sk)]) return gunGroup(modelKey(type, sk), sk); if (sk && sk.plain) sk = null; else if (sk && sk.of) sk = sk.of;
   const spec = GUNSPEC[type] || GUNSPEC.ak, S = spec.S / 1000, u0 = spec.u0, v0 = spec.v0 || 0;
   const g = new THREE.Group(), mag = new THREE.Group(), sm = sk ? skinMat(sk) : null;
   const xf = new THREE.Matrix4().set(0, 0, S, 0, 0, S, 0, -S * v0, -S, 0, 0, S * u0, 0, 0, 0, 1);
@@ -4696,7 +4767,9 @@ function gunModel(type, sk) {
 function vcyl(r, len, mat, x, y, z, rx = 0, ry = 0, rz = 0) { const grp = new THREE.Group(), m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.88, r, len, 16), mat); m.rotation.x = Math.PI / 2; grp.add(m); const cuff = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.95, r * 0.95, 0.03, 16), mat); cuff.rotation.x = Math.PI / 2; cuff.position.z = -len / 2 + 0.015; cuff.scale.setScalar(1.06); grp.add(cuff); grp.position.set(x, y, z); grp.rotation.set(rx, ry, rz); return grp; }
 function vglove(w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) { const grp = new THREE.Group(); const palm = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), mat); palm.scale.set(w, h, d); grp.add(palm); const kn = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 12), mat); kn.scale.set(w * 0.75, w * 0.9, d * 0.55); kn.rotation.z = Math.PI / 2; kn.position.set(0, h * 0.28, -d * 0.18); grp.add(kn); grp.position.set(x, y, z); grp.rotation.set(rx, ry, rz); return grp; }
 function buildVM(type, team, sk) {
-  const g = gunModel(type, sk), L = LOOK[team], mag = g.userData.mag, muzzle = g.userData.muzzle;
+  const g = gunModel(type, sk), L = LOOK[team], mag = g.userData.mag, muzzle = g.userData.muzzle, mk = modelKey(type, sk);
+  // in your own hands the AK is turned round left to right, as Counter-Strike does, so the bolt and charging handle face you
+  if (mk === 'ak' && GUNM.ak) g.traverse(o => { if (o.isMesh) o.scale.x *= -1; });
   if (GUNS[type] && GUNS[type].pistol) {
     const gm = fabric(L.glove, 0.7), sm2 = kitOf(team).uni, n0 = g.children.length;
     g.add(vglove(0.07, 0.1, 0.09, gm, 0.0, -0.075, 0.06, -0.25));          // right hand round the grip
@@ -4708,7 +4781,7 @@ function buildVM(type, team, sk) {
     for (let i = 0; i < 3; i++) { const p = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), fm); p.rotation.set(i === 2 ? Math.PI / 2 : 0, i === 1 ? Math.PI / 2 : 0, Math.PI / 4); flash.add(p); }
     const procHands = g.children.slice(n0, n0 + 4);
     flash.position.set(0, 0.03, muzzle); flash.visible = false; g.add(flash);
-    g.userData = { procHands, mag, flash, base: Object.assign(window.__REALVM !== 0 && REAL.arms ? { x: 0.13, y: -0.105, z: -0.42, rx: 0.07, ry: 0.16, rz: 0.04 } : { x: 0.115, y: -0.1, z: -0.28, rx: 0.12, ry: 0.32, rz: 0.12 }, (window.__VMB || {}).deagle || {}) };
+    g.userData = { mk, procHands, mag, flash, base: Object.assign(window.__REALVM !== 0 && REAL.arms ? { x: 0.13, y: -0.105, z: -0.42, rx: 0.07, ry: 0.16, rz: 0.04 } : { x: 0.115, y: -0.1, z: -0.28, rx: 0.12, ry: 0.32, rz: 0.12 }, (window.__VMB || {}).deagle || {}) };
     return g;
   }
   const gm = fabric(L.glove, 0.7), sm2 = kitOf(team).uni, n0 = g.children.length;
@@ -4722,14 +4795,14 @@ function buildVM(type, team, sk) {
   const fs = type === 'm4' ? 0.09 : type === 'awp' ? 0.32 : 0.22;
   for (let i = 0; i < 3; i++) { const p = new THREE.Mesh(new THREE.PlaneGeometry(fs, fs), fm); p.rotation.set(i === 2 ? Math.PI / 2 : 0, i === 1 ? Math.PI / 2 : 0, Math.PI / 4); flash.add(p); }
   flash.position.set(0, 0.01, muzzle); flash.visible = false; g.add(flash);
-  g.userData = { procHands, mag, flash, base: Object.assign(type === 'awp' ? { x: 0.23, y: -0.19, z: -0.46, rx: 0.04, ry: 0.08, rz: -0.1 } : (window.__REALVM !== 0 && REAL.arms ? { x: 0.19, y: -0.155, z: -0.37, rx: 0.05, ry: 0.14, rz: -0.08 } : { x: 0.235, y: -0.165, z: -0.42, rx: 0.045, ry: 0.09, rz: -0.1 }), (window.__VMB || {})[type] || {}) };
+  g.userData = { mk, procHands, mag, flash, base: Object.assign(type === 'awp' ? { x: 0.23, y: -0.19, z: -0.46, rx: 0.04, ry: 0.08, rz: -0.1 } : (window.__REALVM !== 0 && REAL.arms ? { x: 0.19, y: -0.155, z: -0.37, rx: 0.05, ry: 0.14, rz: -0.08 } : { x: 0.235, y: -0.165, z: -0.42, rx: 0.045, ry: 0.09, rz: -0.1 }), (window.__VMB || {})[type] || {}) };
   return g;
 }
 // ---------- persistent save: coins, inventory, equipped skins ----------
 // Kept in this page's private per-player storage (follows the player across devices), mirrored to localStorage.
 const SAVE_KEY = 'blockstrike.save.v1', PLACEMENTS = 5;
 const LOG_MAX = 40, LOGMODE = { ranked: 'Ranked', comp: 'Casual', dm: 'Deathmatch', kh: 'Kill House' }, khOrder = (a, b) => b.w - a.w || b.k - a.k || a.t - b.t;
-const freshSave = () => ({ mk: [], log: [], kh: { runs: [], kills: 0, n: 0 }, nm: '', khBest: 0, coins: 300, inv: [], equip: {}, ts: 0, knife: null, mmr: 1000, w: 0, l: 0, d: 0, last: 0, pl: 0, streak: 0, peak: 0, hist: [] });
+const freshSave = () => ({ mk: [], log: [], kh: { runs: [], kills: 0, n: 0 }, nm: '', khBest: 0, coins: 300, inv: [], equip: {}, awpm: '', ts: 0, knife: null, mmr: 1000, w: 0, l: 0, d: 0, last: 0, pl: 0, streak: 0, peak: 0, hist: [] });
 function cleanSave(d) {
   const s = freshSave();
   if (d && typeof d === 'object') {
@@ -4737,7 +4810,7 @@ function cleanSave(d) {
     if (Array.isArray(d.inv)) s.inv = d.inv.filter(it => it && SKIN[it.s]).map(it => ({ u: String(it.u), s: it.s, t: +it.t || 0 }));
     if (d.equip && typeof d.equip === 'object') for (const w of Object.keys(WNAME)) if (SKIN[d.equip[w]] && SKIN[d.equip[w]].w === w) s.equip[w] = d.equip[w];
     s.ts = +d.ts || 0;
-    s.knife = KNIVES[d.knife] ? d.knife : null;
+    s.knife = KNIVES[d.knife] ? d.knife : null; s.awpm = d.awpm === 'r700' ? 'r700' : '';
     if (Number.isFinite(d.mmr)) s.mmr = clamp(Math.round(d.mmr), 0, 5000);
     for (const k of ['w', 'l', 'd']) if (Number.isFinite(d[k])) s[k] = Math.max(0, d[k] | 0);
     if (Number.isFinite(d.last)) s.last = d.last | 0;
@@ -5358,7 +5431,7 @@ function poseKnife(ud, dt, breath) {
 }
 let vmGun = null, vmKey = '';
 const VM = { kick: 0, rot: 0, swayX: 0, swayY: 0, bob: 0, draw: 0, flashT: 0, ka: null, breath: 0 };
-function equippedSkin(w) { const id = SAVE.equip[w]; return id && SKIN[id] && SKIN[id].w === w ? SKIN[id] : null; }
+function equippedSkin(w) { const id = mySkins()[w]; return id && SKIN[id] && SKIN[id].w === w ? SKIN[id] : null; }
 function setVM(type, team, other, skinId) {
   const sk = skinId !== undefined ? (skinId && SKIN[skinId] ? SKIN[skinId] : null) : other ? null : equippedSkin(type);
   const k = type + team + (sk ? sk.id : '');
@@ -5643,7 +5716,7 @@ function stepFlash(dt) {
 // ======================================================================
 const drops = []; let dropSeq = 1;
 function dropMesh(w) {
-  const g = flatGun(w.type, w.skin ? SKIN[w.skin] : null), sp = GUNSPEC[w.type];
+  const g = flatGun(w.type, w.skin ? SKIN[w.skin] : null), sp = GUNSPEC[modelKey(w.type, SKIN[w.skin])];
   g.scale.setScalar(1 / sp.S);
   const r = new THREE.Group(); r.add(g); g.rotation.z = Math.PI / 2 * 0.96; g.position.x = 0.03; g.position.z = (sp.u0 - (sp.muzzle || 800) / 2) / 1000;
   scene.add(r); return r;
@@ -5697,7 +5770,8 @@ function tryPickUp() {
   if (isClient()) toHost({ t: 'pick', id: d.id }); else pickUp(player, d);
   return true;
 }
-const dropLabel = d => `${GUNS[d.w.type].name}${d.w.skin && SKIN[d.w.skin] ? ' | ' + SKIN[d.w.skin].name : ''}`;
+const gunName = w => modelKey(w.type, SKIN[w.skin]) === 'r700' ? 'R700' : GUNS[w.type].name;
+const dropLabel = d => SKIN[d.w.skin] && SKIN[d.w.skin].model ? SKIN[d.w.skin].name.replace(' · ', ' | ') : `${GUNS[d.w.type].name}${d.w.skin && SKIN[d.w.skin] ? ' | ' + SKIN[d.w.skin].name : ''}`;
 // ======================================================================
 // GAME STATE
 // ======================================================================
@@ -6926,8 +7000,8 @@ function updateHUD(dt) {
   const w = p.weapon;
   if (p.held === 'nade') { const fl = p.nadeType === 'flash'; setText('gunName', `${fl ? 'Flashbang' : 'Smoke grenade'} · left throw, right lob${(p.nades | 0) && (p.flashes | 0) ? ' · 4 to switch' : ''}`); setText('ammoVal', String(nadeCount(p, p.nadeType))); setText('reserve', ''); $('ammoVal').style.fontSize = ''; }
   else if (p.held === 'knife') { setText('gunName', 'Knife · you run faster'); setText('ammoVal', KNIVES[p.knife].name); setText('reserve', ''); $('ammoVal').style.fontSize = '30px'; }
-  else { setText('gunName', GUNS[w.type].name + (w.reloading > 0 ? ' · reloading' : '')); setText('ammoVal', String(w.mag)); setText('reserve', '/ ' + w.reserve); $('ammoVal').style.fontSize = ''; }
-  const so = slotOf(p), sl = `<span class="${so === 'primary' ? 'on' : ''}">1 ${GUNS[p.primary.type].name}</span><span class="${so === 'pistol' ? 'on' : ''}">2 Deagle</span><span class="${so === 'knife' ? 'on' : ''}">3 ${KNIVES[p.knife].name}</span>${p.nades > 0 || p.flashes > 0 ? `<span class="${so === 'nade' ? 'on' : ''}">4 ${[p.flashes > 0 ? 'Flash' + (p.flashes > 1 ? ' ×2' : '') : '', p.nades > 0 ? 'Smoke' : ''].filter(Boolean).join(' · ')}</span>` : ''}`;
+  else { setText('gunName', gunName(w) + (w.reloading > 0 ? ' · reloading' : '')); setText('ammoVal', String(w.mag)); setText('reserve', '/ ' + w.reserve); $('ammoVal').style.fontSize = ''; }
+  const so = slotOf(p), sl = `<span class="${so === 'primary' ? 'on' : ''}">1 ${gunName(p.primary)}</span><span class="${so === 'pistol' ? 'on' : ''}">2 Deagle</span><span class="${so === 'knife' ? 'on' : ''}">3 ${KNIVES[p.knife].name}</span>${p.nades > 0 || p.flashes > 0 ? `<span class="${so === 'nade' ? 'on' : ''}">4 ${[p.flashes > 0 ? 'Flash' + (p.flashes > 1 ? ' ×2' : '') : '', p.nades > 0 ? 'Smoke' : ''].filter(Boolean).join(' · ')}</span>` : ''}`;
   if (txtCache.slots !== sl) { txtCache.slots = sl; $('slots').innerHTML = sl; }
   $('slots').hidden = !p.alive;
   $('ammo').hidden = !p.alive; $('hp').hidden = !p.alive;
@@ -7354,7 +7428,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.12.0';
+const GAME_VERSION = '1.13.0';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -7857,7 +7931,7 @@ function liveStart(card, key, cycle) {
   const tick = t => {
     if (pvLive !== L) return; if (!cv.isConnected) return liveStop(); requestAnimationFrame(tick);
     if (t - last < 30) return; last = t; const e = Math.max(0, (t - t0) / 1000);
-    if (cycle && sk.gen) { const n = 1 + Math.floor(e / 0.7) * 37 % GEN_MAX; if (n !== seed) { seed = n; const old = L.mat || skinMat(sk), nw = skinMat(SKIN[sk.id + '#' + n]); L.holder.traverse(o => { if (o.material === old) o.material = nw; }); L.mat = nw; const p = card.querySelector('.pn'); if (p) p.textContent = '#' + n; } }
+    if (cycle && sk.gen) { const n = 1 + Math.floor(e / 0.7) * 37 % GEN_MAX; if (n !== seed) { seed = n; const old = L.sid || sk.id, id = sk.id + '#' + n, om = skinMat(SKIN[old]), nw = skinMat(SKIN[id]); L.holder.traverse(o => { if (!o.isMesh) return; if (o.material === om) o.material = nw; else if (o.material.userData.sid === old && GUNM[sk.w]) { const G = GUNM[sk.w]; if (L.sid && G.mats[old]) { G.mats[old].dispose(); delete G.mats[old]; } o.material = gunMat(sk.w, nw, 'anod', id); } }); L.sid = id; const p = card.querySelector('.pn'); if (p) p.textContent = '#' + n; } }
     L.holder.rotation.y = Math.sin(e * 0.9) * 0.45; pvCam.position.set(0, 0, L.dist * 1.04); pvCam.lookAt(0, 0, 0);
     const T0 = FXT.value; FXT.value = 2.6 + e; pvR.setClearColor(0, 0); pvR.clear(); pvR.render(pvScene, pvCam); FXT.value = T0;
     ctx.clearRect(0, 0, 320, 160); ctx.drawImage(pvR.domElement, 0, 0);
@@ -7888,13 +7962,14 @@ function previewOf(key) {
 }
 const DEF_RAR = { col: '#6b7280', name: 'Default' };
 function cardHTML(key, opt = {}) {
-  const sk = SKIN[key] || null, w = sk ? sk.w : key.slice(4), r = sk ? RAR[sk.r] : DEF_RAR;
+  const sk = SKIN[key] || null, w = sk ? sk.w : key.slice(4), r = (sk && RAR[sk.r]) || DEF_RAR;
   return `<button class="ic${opt.on ? ' on' : ''}" data-k="${key}"${opt.attr || ''} style="--rc:${r.col}"${opt.tab ? '' : ' tabindex="-1"'}><img alt="" src="${previewOf(key)}"><small>${WNAME[w]}</small><b>${sk ? sk.name : 'Default'}</b>${opt.on ? `<span class="eq">${opt.badge || 'Equipped'}</span>` : ''}${opt.count > 1 ? `<span class="cnt">×${opt.count}</span>` : ''}${sk && sk.fx ? `<span class="tags">${sk.gen ? `<i class="pn t${sk.tier || 0}">${sk.n ? '#' + sk.n + (sk.tier ? ' · ' + TIERS[sk.tier].name : '') : '999 patterns'}</i>` : ''}${sk.anim ? '<i>Animated</i>' : ''}</span>` : ''}</button>`;
 }
 // ---------- inventory ----------
 const SLOTW = ['ak', 'm4', 'awp', 'deagle', 'karambit', 'm9', 'butterfly', 'flip', 'stiletto', 'bowie'];
 let invFilter = 'all';
 function renderInv() {
+  $('awpPick').innerHTML = ['', 'r700'].map(m => { const sk = SAVE.equip.awp, key = m ? (sk || 'awp') + '~r7' : sk || 'def_awp'; return cardHTML(key, { tab: true, on: (SAVE.awpm || '') === m, badge: 'Using', attr: ` data-awpm="${m}"` }).replace(/<small>.*?<\/small><b>.*?<\/b>/, `<small>Sniper rifle</small><b>${m ? 'R700' : 'AWP'}</b>`).replace(/<span class="tags">.*?<\/span>/, ''); }).join('');
   $('knifePick').innerHTML = KNIFE_ORDER.map(k => cardHTML(SAVE.equip[k] || 'def_' + k, { tab: true, on: settings.knife === k, badge: 'Carrying', attr: ` data-knife="${k}"` })).join('');
   $('invSlots').innerHTML = SLOTW.map(w => cardHTML(SAVE.equip[w] || 'def_' + w, { tab: true }).replace('class="ic', `data-slot="${w}" class="ic`)).join('');
   const chips = [['all', 'All'], ['ak', 'AK-47'], ['m4', 'M4A4-S'], ['awp', 'AWP'], ['deagle', 'Deagle'], ['knife', 'Knives']];
@@ -7922,6 +7997,10 @@ function sellOne(id) {
 }
 $('invChips').onclick = e => { const b = e.target.closest('button'); if (!b) return; invFilter = b.dataset.f; renderInv(); };
 $('invSlots').onclick = e => { const b = e.target.closest('.ic'); if (!b) return; const w = b.dataset.slot; invFilter = KNIVES[w] ? 'knife' : w; renderInv(); };
+$('awpPick').onclick = e => {
+  const b = e.target.closest('[data-awpm]'); if (!b) return;
+  SAVE.awpm = b.dataset.awpm; initAudio(); SFX.draw(); persist(); refreshSaveUI(); renderInv();
+};
 $('knifePick').onclick = e => {
   const b = e.target.closest('[data-knife]'); if (!b) return;
   settings.knife = SAVE.knife = b.dataset.knife; initAudio(); SFX.draw(); snap(); persist(); renderInv();
@@ -7963,7 +8042,7 @@ function inspectShow(keep) {
   if (IN.h) { IN.sc.remove(IN.h.holder); IN.h.holder.traverse(o => o.geometry && o.geometry.dispose()); }
   IN.h = pvPose(key); IN.sc.add(IN.h.holder); const sz = new THREE.Box3().setFromObject(IN.h.holder).getSize(new THREE.Vector3()); IN.w = sz.x; IN.t = sz.y;
   if (!keep) { IN.yaw = 0.35; IN.pit = 0.08; IN.zoom = 1; IN.spin = true; }
-  const sk = SKIN[key], r = sk ? RAR[sk.r] : DEF_RAR; $('inspect').firstElementChild.style.setProperty('--rc', r.col); $('inWep').textContent = WNAME[sk ? sk.w : key.slice(4)]; $('inName').textContent = sk ? sk.name : 'Default'; $('inRar').textContent = r.name;
+  const sk = SKIN[key], r = (sk && RAR[sk.r]) || DEF_RAR; $('inspect').firstElementChild.style.setProperty('--rc', r.col); $('inWep').textContent = WNAME[sk ? sk.w : key.slice(4)]; $('inName').textContent = sk ? sk.name : 'Default'; $('inRar').textContent = r.name;
   $('inTags').innerHTML = sk ? (sk.n ? `<i class="t${sk.tier}">Pattern #${sk.n}${sk.tier ? ' · ' + TIERS[sk.tier].name : ''}</i>` : '') + (sk.anim ? '<i>Animated</i>' : '') : '';
   $('inPrev').hidden = $('inNext').hidden = IN.list.length < 2; inspectActs();
 }
@@ -8360,7 +8439,7 @@ window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.
 
 resize();
 $('loading').hidden = true; $('menu').hidden = false; refreshSaveUI(); renderMP(); netConnect(); profAutoLogin();
-window.__bs = { renderer, scene, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
+window.__bs = { renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8d99a6); sc.environment = envFor('office');
     sc.add(new THREE.HemisphereLight(0xffffff, 0x666055, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(2, 3, 2); sc.add(d);
     const sk = skin ? SKIN[skin] : null, m = KNIVES[type] ? knifeModelOf(type, sk) : gunModel(type, sk);

@@ -7,8 +7,9 @@ This repo is public and is also the live update channel: players' copies read `l
 ## Where things are
 - `dev/pc/public/index.html`: THE game source (all code, CSS and markup, ~7,600 lines). Edit this one.
 - `dev/pc/server.js`, `dev/pc/core.js`: launcher and server (lobbies, profiles, updater).
-- `tex/`, `chars/`: photo textures (Poly Haven, CC0) and soldier models. The game loads these from jsDelivr at pinned commits (`PHOTO_REF`, `CHAR_REF`, `LOOK_REF`). After changing an asset: commit and push it, then point the constant at that commit.
+- `tex/`, `chars/`: photo textures (Poly Haven, CC0) and soldier models. The game loads these from jsDelivr at pinned commits (`PHOTO_REF`, `CHAR_REF`, `LOOK_REF`, `GUN_REF`). After changing an asset: commit and push it, then point the constant at that commit.
 - `env/`, `props/`: photographed skies, tree cards, backdrops, decals and scanned props (Poly Haven, CC0), loaded at `LOOK_REF`. `dev/look/` has the recipes.
+- `guns/`: gun models with baked shading, loaded at `GUN_REF`. Made in Blender by `dev/guns/`.
 - `releases/`, `latest.json`: written by the release tool. Never edit by hand.
 - `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures.
 
@@ -22,7 +23,7 @@ This repo is public and is also the live update channel: players' copies read `l
 `npm run dev` uses its own data folder and disables the updater. Starting `pc/server.js` directly may run a downloaded release instead of your edits.
 
 Tests use installed Chrome. `SOFTWARE_GL=1` for no GPU, `CHROME_PATH` for a specific browser. Pictures go to `dev/out/`.
-- `shot-ingame`, `shot-hands`, `shot-skins`, `shot-maps`, `killcam`: pictures. `sound-levels`, `arm-motion`, `hitboxes`, `prop-boxes`, `killhouse-spawns`, `bots`, `grenades`, `fps`: measurements.
+- `shot-guns` (inspect view), `shot-ingame`, `shot-hands`, `shot-skins`, `shot-maps`, `killcam`: pictures. `sound-levels`, `arm-motion`, `hitboxes`, `prop-boxes`, `killhouse-spawns`, `bots`, `grenades`, `fps`: measurements.
 - `market-trades`: trades against a real server, with lost replies, a killed server and double buys. Run it after any change to `core.js`.
 - `online`, `online-killhouse`, `online-plant-defuse`, `market-online`: two players; need `npm run dev`.
 
@@ -42,6 +43,7 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - Scenery (the block marked THE LOOK): `P.model()` places a scan, `P.fb()` draws the hand-built stand-in until it loads, `P.col()` sets its collision, which must never depend on loading. `streetLife` adds litter, plants and decals that nothing collides with. `weather()` adds wear to walls and ground. Each map's mood is in its theme's `light`.
 - `hitboxes()` follows the soldiers' head and hip bones.
 - First-person arms: `attachVMArms` / `gripHand` / `HOLD` for guns, `attachKnifeArms` / `fitFist` / `karFit` for knives. `untwist` moves hand roll into the forearm. Fingers start from the straight bind pose and are curled by `curlHand`.
+- Guns: `gunGroup` builds from `GUNM`; `gunMat` adds the baked shadow, edge wear and grime to any finish. The drawn guns in `gunModel` are only the fallback. In first person the AK is mirrored so the bolt faces the player, as in Counter-Strike. The R700 is a look for the AWP: a finish id ending in `~r7`, chosen by `SAVE.awpm`, with its own `GUNSPEC`, `GRIP` and `SUPPORT`.
 - Skins: ids like `ak_gem#417` carry a pattern number; `SKIN[id]` resolves both kinds. Finishes with `fx` are drawn by one shader each (`FX_PAT`), with time for the animated ones.
 - Kill cam: `KC` records positions about 20 times a second and replays them through the killer's eyes.
 - Market: listings live in the server's `market.json`. Whatever a player is owed waits as a numbered receipt that the game applies once (`applyReceipts`, `settle`).
@@ -50,7 +52,7 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 
 ## What the owner has asked for
 - Realism, military, CoD4 style. Never blocky or cartoony.
-- Keep the AK-47 model and position from 1.7.0. The 1.8.0 redesign was rejected.
+- AK-47: must look like a real milled AK-47 and the Counter-Strike: Source one. It was rebuilt from their reference pictures in 1.13.0.
 - Karambit: index finger through the ring, hook out past the little finger, spins round the finger.
 - No hitmarker or hit sound for hits through a surface.
 - Stay on three.js.

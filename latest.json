@@ -1,15 +1,15 @@
 {
- "version": "1.12.0",
+ "version": "1.13.0",
  "launcher": 2,
- "notes": "The Call of Duty 4 look: photographed skies, scanned crates, barrels, cars and barriers, real trees and mountains, worn walls, street litter, posters, bullet holes, smoke on the skyline, softer shadows and new lighting on every outdoor map.",
+ "notes": "Every gun remodelled: a real AK-47, new M4, AWP and Desert Eagle with proper metal, worn edges and working-part detail. New R700 sniper look for the AWP: choose it in your loadout.",
  "files": {
   "game": {
-   "path": "releases/1.12.0/index.html",
-   "sha256": "a6e80d7ba807b97b86a7ba0693fed701e25ff349f404cc3952746bb16224f3a3"
+   "path": "releases/1.13.0/index.html",
+   "sha256": "285629380eb303c5c7e01f09a6423c22145be33e9b40111c3dcd654795563133"
   },
   "core": {
-   "path": "releases/1.12.0/core.js",
-   "sha256": "aed1c07b393a1e217b331b8252f42173ede9d6e3f7c8630f202bdf9cd9b416ea"
+   "path": "releases/1.13.0/core.js",
+   "sha256": "9a0476dc1f1b8e52af5a35d9fdd14a8f7a849a35cdb9fbcb60b7cec6b9c0be11"
   }
  },
  "zip": ""
