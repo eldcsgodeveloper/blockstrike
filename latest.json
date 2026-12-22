@@ -1,15 +1,15 @@
 {
- "version": "1.21.2",
+ "version": "1.21.3",
  "launcher": 2,
- "notes": "Hosting: Cloudflare is currently slow to switch new invite links on, so links looked ready but didn't open. The game now waits until a link really works, and there is a new backup link button that uses a different service. Leftover copies of the server close themselves. Press restart after updating.",
+ "notes": "The old stand-in soldiers no longer flash up in the menu while the game loads. Soldiers from earlier matches are now cleared from graphics memory, so long sessions stay smooth.",
  "files": {
   "game": {
-   "path": "releases/1.21.2/index.html",
-   "sha256": "0dcfa88070cc222cc4523e541aad49612d74ea6d0d4c2b16e634d6ace2fc7913"
+   "path": "releases/1.21.3/index.html",
+   "sha256": "3bfd7138e74e9d4cff71a7e5a1483f64f5407e13b1125544031a12de406e9b95"
   },
   "core": {
-   "path": "releases/1.21.2/core.js",
-   "sha256": "508af6bedb8eead9c93e1ce76bff0e7cf745396d014d8c26cd78175419f9073b"
+   "path": "releases/1.21.3/core.js",
+   "sha256": "d3e1ecd0c969c40d217b465be0e740e4d59fdab1a823bdc3fbd37869eaef22c2"
   }
  },
  "zip": ""

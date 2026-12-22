@@ -3498,6 +3498,16 @@ function makeHand(K, s) {
   h.add(mm(new THREE.CylinderGeometry(0.04, 0.042, 0.05, 12), K.glove, 0, 0.005, 0));
   return h;
 }
+// take a soldier out of the world and give back the graphics memory that was his alone. The real models share their shapes and
+// textures between men, so only his skeleton and name tag go; a drawn stand-in owns its shapes, so those go too.
+function dropChar(m) {
+  if (!m || !m.root) return; scene.remove(m.root); const done = new Set();
+  m.root.traverse(o => {
+    if (o.isSkinnedMesh && o.skeleton && !done.has(o.skeleton)) { done.add(o.skeleton); o.skeleton.dispose(); }
+    if (o.isSprite && o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+    if (!m.real && o.isMesh && o.geometry && !o.isSkinnedMesh) o.geometry.dispose();
+  });
+}
 function makeChar(team, name, showTag) {
   if (REAL.ready) return makeRealChar(team, name, showTag);
   const ct = team === 'CT', K = kitOf(team), tone = SKINS_TONE[(strHash(name || team) >>> 3) % SKINS_TONE.length], mSkin = fleshMat(tone);
@@ -3919,7 +3929,7 @@ function placeVMArms(A, dt) {
 function upgradeModels() {
   for (const e of ents) {
     const o = e.model; if (!o || o.real || !o.args) continue;
-    const n = makeChar(...o.args); n.root.visible = o.root.visible; scene.remove(o.root); e.model = n; fpBody(n, o.fp);
+    const n = makeChar(...o.args); n.root.visible = o.root.visible; dropChar(o); e.model = n; fpBody(n, o.fp);
   }
   vmKey = ''; if (player) refreshVM();
   if (typeof onRealReady === 'function') onRealReady();
@@ -6709,7 +6719,7 @@ function setTeam(e, team) {
 }
 function rebuildModels() {
   for (const e of ents) {
-    scene.remove(e.model.root);
+    dropChar(e.model);
     e.model = makeChar(e.side, e.name, !e.isPlayer && e.team === player.team);
     e.model.root.visible = true; fpBody(e.model, e.isPlayer); armUp(e);
   }
@@ -6734,7 +6744,7 @@ function applySwitches() {
 function startMatch(roster) {
   kcReset();
   game.heat = { A: 0, B: 0 }; game.ctLoc = { A: 0, B: 0 };
-  for (const e of ents) scene.remove(e.model.root);
+  for (const e of ents) dropChar(e.model);
   ents = []; menuModels.forEach(m => m.visible = false); MCAST.forEach(m => m.root.visible = false);
   if (roster) {
     for (const r of roster) {
@@ -8566,7 +8576,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.21.2';
+const GAME_VERSION = '1.21.3';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -8633,7 +8643,7 @@ function toMenu() {
   kcReset();
   matchSettings(false); game.state = 'menu'; game.paused = false; clearSmokes(); clearDrops();
   $('pause').hidden = true; $('end').hidden = true; $('hud').hidden = true; $('menu').hidden = false; $('sidePick').hidden = true; refreshSaveUI();
-  for (const e of ents) scene.remove(e.model.root);
+  for (const e of ents) dropChar(e.model);
   ents = []; player = null; bombMesh.visible = false;
   menuModels.forEach(m => m.visible = true);
   document.exitPointerLock?.();
@@ -8655,7 +8665,7 @@ function menuShot() {
   return MSHOT;
 }
 function buildMenuCast() {
-  for (const m of MCAST) scene.remove(m.root); MCAST = []; menuModels.length = 0;
+  for (const m of MCAST) dropChar(m); MCAST = []; menuModels.length = 0;
   const S = menuShot(), yaw = Math.atan2(-S.dx, -S.dz);
   const spots = [['T', 'Yuri', 2.4, 1.0, 0.35, 'ak', 1], ['T', 'Karim', 4.2, -0.9, 2.6, 'ak', 0]];
   for (const [team, name, f, r, yo, gun, crouch] of spots) {
@@ -8666,10 +8676,11 @@ function buildMenuCast() {
 }
 const back0 = S => Math.hypot(S.sx - S.cx, S.sz - S.cz);
 function stepMenuCast(dt) {
+  if (!REAL.ready && !REAL.failed) return; // never the drawn stand-ins while the real soldiers load
   if (!MCAST.length || MCAST[0].mapId !== curMap) { buildMenuCast(); for (const m of MCAST) m.mapId = curMap; }
   for (const m of MCAST) { m.root.visible = true; m.e.pitch = -0.05 + Math.sin(menuAng * 0.3 + m.e.yaw) * 0.04; poseChar(m, m.e, dt); }
 }
-function onRealReady() { MCAST.forEach(m => scene.remove(m.root)); MCAST = []; }
+function onRealReady() { MCAST.forEach(dropChar); MCAST = []; }
 
 // ======================================================================
 // MULTIPLAYER (PC version). A small relay server runs on the host's PC; the host's game is the authority
@@ -8723,7 +8734,7 @@ function hostOnLeave(id) {
   const e = entById(id);
   if (e) {
     if (bomb.state === 'carried' && bomb.carrier === e) { bomb.state = 'dropped'; bomb.carrier = null; bomb.pos.set(e.pos.x, maxH(e.pos.x, e.pos.z, 0.05), e.pos.z); bombMesh.visible = true; }
-    scene.remove(e.model.root); ents.splice(ents.indexOf(e), 1); buildHeads();
+    dropChar(e.model); ents.splice(ents.indexOf(e), 1); buildHeads();
     showMsg('', `${e.name} left the match`, 2); hostSend({ t: 'gone', id });
   }
   lobbyBroadcast(); renderMP();
@@ -8848,7 +8859,7 @@ function clientOnMsg(d) {
     case 're': if (/defused the bomb/.test(String(d.why || ''))) SFX.defused(); if (d.w && !(game.mode === 'kh' && d.w !== 'CT')) kcArm(); if (game.mode === 'kh') { if (d.w === 'CT') { showMsg(`WAVE ${d.kh | 0} CLEARED`, `Next: wave ${(d.kh | 0) + 1} in a new kill house`, 4, '#5ee07a'); addCoins(10 + (d.kh | 0) * 5, `Wave ${d.kh | 0} cleared`); SFX.jingle(true); } else { showMsg('SQUAD DOWN', 'The kill house beat you', 5, '#ff6b5b'); SFX.jingle(false); } KH.wave = d.kh | 0; break; }
     { const win = d.w === player.team; if (d.w !== 'T' && d.w !== 'CT') showMsg('ROUND DRAW', String(d.why || '').slice(0, 80), 5, '#cfd8e6'); else showMsg(d.w === 'T' ? 'TERRORISTS WIN' : 'COUNTER-TERRORISTS WIN', String(d.why || '').slice(0, 80), 5, d.w === 'T' ? '#ffb35c' : '#7db3ff'); SFX.jingle(win); player.plantT = player.defuseT = 0; if (win) addCoins(5, 'Round won'); break; }
     case 'boom': if (Array.isArray(d.p)) boomFx(new THREE.Vector3(+d.p[0], +d.p[1], +d.p[2])); break;
-    case 'gone': { const e = entById(d.id); if (e) { scene.remove(e.model.root); ents.splice(ents.indexOf(e), 1); buildHeads(); } break; }
+    case 'gone': { const e = entById(d.id); if (e) { dropChar(e.model); ents.splice(ents.indexOf(e), 1); buildHeads(); } break; }
     case 'end': if (Array.isArray(d.sc)) { game.score.T = d.sc[0] | 0; game.score.CT = d.sc[1] | 0; } NET.started = false; showMatchEnd(); break;
     case 'abort': NET.started = false; toMenu(); showTab('mp'); mpStatus('The host ended the match.'); break;
   }
@@ -9694,7 +9705,12 @@ function boot(d) {
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
 
 resize();
-$('loading').hidden = true; $('menu').hidden = false; refreshSaveUI(); renderMP(); netConnect(); profAutoLogin();
+$('loading').hidden = true; $('menu').hidden = false;
+if (!window.__BS_TEST && !window.__BS_NOREAL) { // the backdrop fades in when it's complete, and Play waits for the same moment
+  const pb = $('play'), t0 = performance.now(); canvas.style.opacity = 0; pb.disabled = true; pb.textContent = 'LOADING';
+  const go = () => { if (!REAL.ready && !REAL.failed && performance.now() - t0 < 30000) return setTimeout(go, 100); pb.disabled = false; pb.textContent = 'PLAY'; setTimeout(() => { canvas.style.transition = 'opacity .7s'; canvas.style.opacity = 1; setTimeout(() => { canvas.style.transition = canvas.style.opacity = ''; }, 900); }, 250); }; go();
+}
+ refreshSaveUI(); renderMP(); netConnect(); profAutoLogin();
 window.__bs = { CO, coStart, coDraw, coSize, coSkip, casePic, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8d99a6); sc.environment = envFor('office');
     sc.add(new THREE.HemisphereLight(0xffffff, 0x666055, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(2, 3, 2); sc.add(d);
@@ -9827,7 +9843,7 @@ h1,h2,h3,button,.lil{font-family:'Barlow Condensed',Impact,sans-serif;font-weigh
 .seg button.on{background:rgba(200,176,106,.18)!important;color:var(--ink)!important}
 .sumLine{color:var(--mute)!important;font:500 13px/1.45 Barlow,'Segoe UI',Arial,sans-serif!important}
 #play{background:rgba(200,176,106,.08)!important;border:1px solid var(--acc)!important;border-radius:0!important;color:var(--ink)!important;font:600 20px 'Barlow Condensed','Arial Narrow',sans-serif!important;letter-spacing:.55em!important;height:56px!important;box-shadow:none!important;text-shadow:none!important;transition:background .15s,color .15s}
-#play:hover{background:var(--acc)!important;color:#15140f!important}
+#play:hover{background:var(--acc)!important;color:#15140f!important}#play:disabled{opacity:.5;cursor:default;background:none!important;color:var(--mute)!important}
 .btn{border-radius:0!important;box-shadow:none!important;letter-spacing:.14em;text-transform:uppercase;font-family:'Barlow Condensed','Arial Narrow',sans-serif!important}
 .stage,.card,.aboutCard,.overlay .card{background:var(--glass)!important;backdrop-filter:blur(8px);border:1px solid var(--line)!important;border-radius:0!important;box-shadow:0 30px 80px rgba(0,0,0,.45)!important}
 .stage h2{font:600 26px 'Barlow Condensed','Arial Narrow',sans-serif!important;letter-spacing:.2em;text-transform:uppercase;color:var(--ink)!important}
