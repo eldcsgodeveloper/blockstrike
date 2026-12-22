@@ -11,6 +11,7 @@ This repo is public and is also the live update channel: players' copies read `l
 - `env/`, `props/`: photographed skies, tree cards, backdrops, decals and scanned props (Poly Haven, CC0), loaded at `LOOK_REF`. `dev/look/` has the recipes.
 - `guns/`: gun models with baked shading, loaded at `GUN_REF`. Made in Blender by `dev/guns/`.
 - `dev/props/`: recipes for our own Blender props (the last row of `PROP_FILES`): tram, burnt car, kiosk, ladle, containers, sandbags, grenades, bomb and more.
+- `snd/`: seven sound banks built from real recordings by `dev/sound/build.py`, loaded at `SND_REF`; `SNDX` in the game says where each take starts. Credits in `snd/CREDITS.md` (one source is CC BY: keep the credit there and in Settings).
 - `releases/`, `latest.json`: written by the release tool. Never edit by hand.
 - `dev/chars/`: character recipes (made with the ara3d CLI) and `glbtex.py`, which shrinks GLB textures. `dev/chars/kit/` dresses them in Blender: draped cloth, gear and baked textures.
 - `dev/knives/`: the six knives, made in Blender like the guns (`guns/k_*.glb`, loaded at `GUN_REF`).
@@ -55,7 +56,10 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - Skins: ids like `ak_gem#417` carry a pattern number; `SKIN[id]` resolves both kinds. Finishes with `fx` are drawn by one shader each (`FX_PAT`), with time for the animated ones.
 - Kill cam: `KC` records positions about 20 times a second and replays them through the killer's eyes.
 - Market: listings live in the server's `market.json`. Whatever a player is owed waits as a numbered receipt that the game applies once (`applyReceipts`, `settle`).
-- Gunshots: `synthShot` builds AWP, Deagle and M4 shots into sample buffers. `actFoley` plays plant and defuse sounds for everyone.
+- Sound: `REALSFX` replaces the generated `SFX` methods once the banks are in; the generated ones are only the fallback. `snd(key, pos, volume)` plays a take. Levels were balanced by measurement (loudest 100 ms), own guns on top. `actFoley` plays plant and defuse sounds for everyone.
+- Smoothness (`STILL` block): the map's shadows are drawn once and copied each frame, then only soldiers are drawn into them; `mapGroup` positions are frozen, so anything that moves inside it must update its own matrix. New scenery triggers a refresh and a hidden warm-up frame. Off-screen soldiers are skipped (`cullMen`).
+- Avoid: refracting glass (`transmission`) and one material shared between two scenes or between skinned and plain meshes. Each makes three.js redo work every frame.
+- Online movement: `updateNetEnt` plays received positions back about 0.1 s late at an even speed.
 - Online: the host simulates; clients send their state and claimed hits.
 
 ## What the owner has asked for

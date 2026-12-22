@@ -1,15 +1,15 @@
 {
- "version": "1.16.0",
+ "version": "1.17.0",
  "launcher": 2,
- "notes": "New soldiers: real cloth, body armour, helmets and radios, and both hands grip and reload their guns. All six knives rebuilt in fine detail. The karambit now rests flat across the fist with your open left hand in view.",
+ "notes": "Smoother: far less work per frame, even shadows, instant weapon switching and steadier online movement. All-new sound from real recordings: real AK, M4, sniper and pistol shots, real reloads, footsteps for every surface, bullet impacts and near misses, body falls, and wind, sea and machinery on the maps.",
  "files": {
   "game": {
-   "path": "releases/1.16.0/index.html",
-   "sha256": "ed7ae65c688cc66bec48b9ae0c0b8fa81040c1b1cc2860e03c4c77cabf188449"
+   "path": "releases/1.17.0/index.html",
+   "sha256": "f1d50f78c0dfa1f83b864bd56fd4c098189b7784d4321d000d870ed271e03161"
   },
   "core": {
-   "path": "releases/1.16.0/core.js",
-   "sha256": "6499756279ce0c4e3e923be7f0da9f37ecda9a4294b31f22fb68241f88fb55bc"
+   "path": "releases/1.17.0/core.js",
+   "sha256": "a41dbe576414cacfa35f499f159c28ff91636502014112d60546197554aff3ad"
   }
  },
  "zip": ""
