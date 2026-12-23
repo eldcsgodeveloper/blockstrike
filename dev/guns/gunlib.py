@@ -52,7 +52,7 @@ def ring(prof, v=0, x=0, seg=40, axis='u', at=0):
             V.append((a, -x + c, v + s) if axis == 'u' else (at + c, -(x + a), v + s) if axis == 'x' else (at + c, -x + s, v + a))
     for i in range(n-1):
         for k in range(seg): F.append([i*seg+k, i*seg+(k+1) % seg, (i+1)*seg+(k+1) % seg, (i+1)*seg+k])
-    F += [list(range(seg)), list(range((n-1)*seg, n*seg))]
+    if prof[0] != prof[-1]: F += [list(range(seg)), list(range((n-1)*seg, n*seg))]
     return mesh(V, F)
 def rod(a, b, r, v=0, x=0, seg=32, axis='u', at=0, ch=.6):
     ch = min(ch, r*.4, abs(b-a)*.3); return ring([[a, r-ch], [a+ch, r], [b-ch, r], [b, r-ch]], v, x, seg, axis, at)
@@ -170,7 +170,7 @@ def render(path, views, W=1700, H=560, spp=20, focus=None):
     """workshop photo of the parts as they are now"""
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = spp; sc.cycles.use_denoising = True; sc.render.resolution_x = W; sc.render.resolution_y = H; sc.view_settings.view_transform = 'Standard'
     for i, (o, mat, fl, a) in enumerate(PARTS):
-        m = bpy.data.materials.get(mat) or bpy.data.materials.new(mat); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (*COL.get(mat, (.2, .2, .2)), 1); b.inputs['Metallic'].default_value = 1 if mat in ('stainless', 'bright', 'satin', 'edge', 'brass') else .55 if mat in ('steel', 'blued', 'worn', 'dsteel') else 0; b.inputs['Roughness'].default_value = .3 if mat in ('stainless', 'blued', 'satin', 'edge', 'horn') else .5
+        m = bpy.data.materials.get(mat) or bpy.data.materials.new(mat); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (*COL.get(mat, (.2, .2, .2)), 1); b.inputs['Metallic'].default_value = 1 if mat in ('stainless', 'bright') else .55 if mat in ('steel', 'blued', 'worn', 'dsteel') else 0; b.inputs['Roughness'].default_value = .3 if mat in ('stainless', 'blued') else .5
         o.data.materials.clear(); o.data.materials.append(m); act(o); 
         if not o.get('sm'): bpy.ops.object.shade_auto_smooth(angle=math.radians(a)); o['sm'] = 1
     w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (.55, .58, .62, 1); w.node_tree.nodes['Background'].inputs[1].default_value = .9

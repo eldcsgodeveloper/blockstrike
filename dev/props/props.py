@@ -371,6 +371,121 @@ MAT.update(handY=('c79a1e', 'b88d1a', .4, .1, 0, 'd8c070', .4, .3, .3, .04), adc
     card=('9a7a54', '8a6c48', .95, 0, 0, 'ab8c66', .3, .4, .6, .1), graphite=('3a3b3e', '47484b', .3, 0, 0, '5a5b5e', .2, .3, 1.5, .03), seatblue=('2c4a6e', '27425f', .42, .3, .1, '8a9098', .7, .5, .3, .06), moquette=('33405e', '6a3038', .97, 0, 0, '58607a', .1, .5, 1.6, .3))
 JOBS.update(deskpod=(deskpod, 1024, 9000, 40), srvrack=(srvrack, 1024, 5200, 30), cabinets=(cabinets, 1024, 1800, 40), boardtable=(boardtable, 1024, 9000, 40), counter=(counter, 1024, 3400, 40), vending=(vending, 1024, 2000, 40), bench=(bench, 1024, 4200, 40), ticketgate=(ticketgate, 1024, 2200, 40), ticketmachine=(ticketmachine, 1024, 3400, 40), helppoint=(helppoint, 512, 2200, 40),
     carside=(carside, 1024, 3200, 50), cab=(cab, 1024, 6000, 60), wallkit=(wallkit, 512, 1500, 30))
+# ---------- 1.29.0: the Korean quarter and the castle ----------
+MAT.update(granite=('a7a49c', '8f8c84', .92, 0, 0, 'c4c1b8', .5, .7, .35, .35), onggi=('4a2e20', '2f1d15', .28, .05, 0, '7a5238', .3, .35, .3, .05), redlac=('8a2f22', '74261c', .5, 0, 0, 'a85a44', .5, .4, .4, .06), jade=('3f6f62', '34604f', .55, 0, 0, '7a9a8c', .4, .4, .4, .06), canvasR=('9a3b30', '86332a', .95, 0, 0, 'b06050', .1, .5, 1.4, .3), canvasB=('d8cfb8', 'c8bfa6', .95, 0, 0, 'e0d8c4', .1, .5, 1.4, .3), oldwood=('6b513a', '513c2a', .85, 0, 0, '917458', .6, .5, .5, .3), straw=('b99a55', '96783c', .97, 0, 0, 'd2b878', .4, .4, 2.2, .9), blackiron=('2a2b2d', '35332f', .6, .5, .5, '6a655f', .5, .5, .3, .15), bronze=('6f5a34', '4f5a44', .5, .7, 0, 'a08a56', .5, .5, .3, .1), ember=('1c1512', '3a1a0c', .95, 0, 0, '6a2a10', .3, .3, .2, .8), limest=('b8ab90', 'a0947a', .92, 0, 0, 'd2c7ae', .5, .75, .4, .35), fish=('8b9aa2', '6f7d86', .35, .2, 0, 'c0ccd0', .2, .3, .2, .05), cabbage=('7f9a52', 'b9c88a', .8, 0, 0, 'd8dfb8', .3, .3, .2, .5), orange=('c8641e', 'b2541a', .5, 0, 0, 'd88a4a', .1, .3, .1, .05))
+def ngon(r, z0, z1, n=6, mat='granite', b=2, r1=None, rot=0, seg=3):
+    P = [math.pi*2*k/n+rot for k in range(n)]; r1 = r if r1 is None else r1
+    o = mesh([(r*math.cos(a), r*math.sin(a), z0) for a in P]+[(r1*math.cos(a), r1*math.sin(a), z1) for a in P], [list(range(n))[::-1], list(range(n, 2*n))]+[[i, (i+1) % n, n+(i+1) % n, n+i] for i in range(n)]); bevel(o, b, seg); return t(o, mat) if mat else o
+def eave(r, z, h, n=8, mat='granite', lift=7, th=7):
+    """a stone roof with corners that turn up"""
+    V, F = [], []; m = n*6; R = [1, .8, .58, .36, .18]
+    for j, q in enumerate(R):
+        for k in range(m):
+            a = 2*math.pi*k/m; c = (k % 6)/6; e = abs(c-.5)*2; rr = r*q*math.cos(math.pi/n)/math.cos((a % (2*math.pi/n))-math.pi/n); V.append((rr*math.cos(a), rr*math.sin(a), z+th+h*(1-q)**.75+lift*e**3*q**3))
+    b = len(V)
+    for k in range(m): a = 2*math.pi*k/m; e = abs((k % 6)/6-.5)*2; rr = r*math.cos(math.pi/n)/math.cos((a % (2*math.pi/n))-math.pi/n); V.append((rr*.985*math.cos(a), rr*.985*math.sin(a), z+lift*.8*e**3))
+    for j in range(len(R)-1):
+        for k in range(m): F.append([j*m+k, j*m+(k+1) % m, (j+1)*m+(k+1) % m, (j+1)*m+k])
+    F += [[b+k, b+(k+1) % m, (k+1) % m, k] for k in range(m)]+[list(range((len(R)-1)*m, len(R)*m)), list(range(b, b+m))[::-1]]
+    return t(mesh(V, F), mat, 42)
+def lantern():
+    ngon(58, 0, 14, 4, rot=math.pi/4); ngon(50, 14, 22, 8, b=3, r1=44); lathe_ = t(ring([[22, 40], [30, 42], [38, 30], [42, 17], [70, 15], [74, 19], [80, 19], [84, 15], [104, 16], [110, 26], [118, 40], [122, 41]], 0, 0, 40, 'v'), 'granite', 40)
+    b = ngon(34, 122, 160, 8, None, 2, rot=math.pi/8); 
+    for k in range(4): a = k*math.pi/2; c = box(20, 60, 128, 154, 17); c.data.transform(Matrix.Rotation(a, 4, 'Z')); cut(b, c)
+    cut(b, ngon(22, 126, 157, 8, None, 0, rot=math.pi/8)); t(b, 'granite'); eave(62, 160, 16, 8, lift=8, th=6); t(ring([[180, 14], [184, 18], [190, 10], [197, 13], [205, 9], [211, 2]], 0, 0, 24, 'v'), 'granite', 50)
+def pagoda():
+    ngon(66, 0, 12, 4, rot=math.pi/4); ngon(56, 12, 20, 4, rot=math.pi/4)
+    z = 20
+    for k in range(3): r = 46-k*9; h = 34-k*8; ngon(r, z, z+h, 4, rot=math.pi/4, b=1.4); [bx(-r*.707+1, r*.707-1, z+3, z+h-3, s*(r*.707)-1, s*(r*.707)+1.2, 'granite', .5) for s in ()]; eave(r+26-k*3, z+h, 11, 4, lift=6, th=8) if 0 else None; q = ngon((r+24-k*3), z+h, z+h+7, 4, 'granite', 1.4, rot=math.pi/4); ngon((r+24-k*3), z+h+7, z+h+17, 4, 'granite', 1, r1=r-4, rot=math.pi/4); z += h+17
+    t(ring([[z, 13], [z+6, 15], [z+9, 7], [z+16, 10], [z+22, 6], [z+34, 2]], 0, 0, 20, 'v'), 'granite', 50)
+def onggi():
+    R = random.Random(4)
+    def jar(u, x, h, w):
+        p = [[0, w*.52], [h*.06, w*.6], [h*.3, w*.9], [h*.55, w], [h*.78, w*.88], [h*.9, w*.66], [h*.94, w*.62], [h*.96, w*.7], [h, w*.7], [h, w*.58]]; o = ring(p, 0, 0, 40, 'v'); move(o, u=u, x=x); t(o, 'onggi', 60)
+        l = ring([[h-.5, w*.6], [h, w*.8], [h+3.4, w*.8], [h+6, w*.66], [h+7.4, w*.2], [h+9, w*.16], [h+11, w*.12]], 0, 0, 36, 'v'); move(l, u=u, x=x); t(l, 'onggi', 50)
+        for z in (.62, .67): b = ring([[h*z-1, w*.985], [h*z, w*1.015], [h*z+1, w*.985]], 0, 0, 40, 'v'); move(b, u=u, x=x); t(b, 'onggi', 60)
+    for u, x, h, w in ((-46, -42, 84, 42), (44, -46, 78, 40), (0, 40, 86, 44), (-62, 46, 50, 27), (64, 38, 56, 29), (0, -20, 40, 20)): jar(u, x, h, w)
+    [ (lambda o: (move(o, u=a, x=b), t(o, 'granite', 40)))(ring([[0, 30], [4, 32], [6, 30]], 0, 0, 14, 'v')) for a, b in () ]
+def stall():
+    # a street market stall two metres square: counter, crates of produce, striped awning on poles
+    for u in (-90, 90):
+        for x in (-86, 86): bx(u-3, u+3, 0, 214 if x < 0 else 192, x-3, x+3, 'oldwood', .8)
+    bx(-94, 94, 72, 77, -60, 92, 'oldwood', 1); bx(-92, 92, 8, 72, 86, 89, 'canvasR', .6); [bx(-92+k*23, -91+k*23, 8, 72, 88.6, 90, 'oldwood', .3) for k in range(9)]; bx(-92, 92, 20, 23, -58, 86, 'oldwood', .6)
+    for k in range(8):
+        a = bx(-98+k*24.5, -74+k*24.5, 0, 3, -100, 104, None, 0); a.data.transform(Matrix.Translation((0, 0, 203)) @ Matrix.Rotation(.13, 4, 'X')); t(a, 'canvasR' if k % 2 else 'canvasB')
+        f = bx(-98+k*24.5, -74+k*24.5, -17, 0, 0, 2.6, None, 0); f.data.transform(Matrix.Translation((0, -104, 190.5))); t(f, 'canvasR' if k % 2 else 'canvasB')
+    R = random.Random(9)
+    for k, m in enumerate(('orange', 'cabbage', 'fish', 'orange')):
+        u0 = -88+k*45; c = bx(u0, u0+41, 77, 90, 26, 88, None); cut(c, bx(u0+2.4, u0+38.6, 79.4, 100, 28.4, 85.6)); bevel(c, .8); t(c, 'oldwood')
+        for i in range(4):
+            for j in range(6):
+                u, x = u0+7+i*9, 34+j*9.6
+                if m == 'fish': o = sweep([(-9, 0, 0, .6, .5, 2), (-5, 0, 0, 2.6, 1.7, 2), (3, 0, 0, 2.9, 1.9, 2), (7, 0, 0, 1.2, .8, 2), (10, 0, 0, 2.6, .4, 2)], 10, 2); place(o, u, 87+R.uniform(0, 3), x, R.uniform(-.2, .2), 0, R.uniform(-.3, .3))
+                else: r = 5.4 if m == 'cabbage' else 4.3; o = ring([[-r*.95, r*.3], [-r*.6, r*.8], [0, r], [r*.6, r*.8], [r*.95, r*.3]], 0, 0, 12, 'v'); place(o, u+R.uniform(-.6, .6), 87+R.uniform(0, 4), x, R.uniform(0, 3), R.uniform(0, 3))
+                t(o, m, 70)
+    [t(ring([[150-q*0, 1], [176, 1]], u, 0, 6, 'v', 0) if 0 else rod(150, 184, .6, 0, 30, 6, 'v', u), 'black') for u in (-45, 45)]; [t(ring([[128, 4], [131, 10], [140, 12], [149, 10], [152, 4]], 0, 30, 20, 'v', u), 'canvasB', 60) for u in (-45, 45)]
+    bx(-60, -20, 0, 44, -40, 0, 'oldwood', 1); bx(10, 60, 0, 30, -50, -6, 'card', .8)
+def well():
+    # a roofed castle well, three and a half metres across with its steps
+    ngon(172, 0, 14, 8, 'limest', 3, rot=math.pi/8); ngon(140, 14, 26, 8, 'limest', 3, rot=math.pi/8)
+    R = random.Random(2)
+    for j in range(5):
+        for k in range(18):
+            a = (k+.5*(j % 2))*math.pi*2/18; b = bx(-15.6, 15.6, 0, 15.4, 78, 104+R.uniform(-1.5, 1.5), None); bevel(b, 2.2, 2); b.data.transform(Matrix.Rotation(a, 4, 'Z') @ Matrix.Translation((0, 0, 26+j*15.8))); t(b, 'limest')
+    t(ring([[104, 74], [105, 107], [112, 109], [116, 106], [116, 78], [104, 74]], 0, 0, 40, 'v'), 'limest', 40); t(rod(30, 60, 80, 0, 0, 30, 'v'), 'dark')
+    for u in (-92, 92): bx(u-8, u+8, 110, 262, -8, 8, 'oldwood', 1.6); [ (lambda o: (o.data.transform(Matrix.Translation((u, 0, 232)) @ Matrix.Rotation(s*.8, 4, 'X')), t(o, 'oldwood')))(bx(-5, 5, -34, 34, -5, 5, None)) for s in (-1, 1)]
+    t(rod(-104, 104, 8, 176, 0, 20, 'u'), 'oldwood'); t(ring([[-22, 8], [-22, 12], [22, 12], [22, 8]], 176, 0, 20, 'u'), 'burlap', 40); tube([(104, 176, 0), (116, 176, 0), (116, 150, 0), (134, 150, 0)], 2, 'blackiron', 8); tube([(6, 166, 12), (6, 132, 12)], 1.4, 'burlap', 7); t(ring([[108, 11], [131, 15], [131, 13.4], [112, 9]], 0, 12, 20, 'v', 6), 'oldwood', 40)
+    bx(-128, 128, 258, 270, -6, 6, 'oldwood', 1.6)
+    for s in (-1, 1):
+        for j in range(8):
+            for k in range(11): q = bx(-137+k*25, -114+k*25, 0, 2.4, 0, 21, None); bevel(q, .5, 1); q.data.transform(Matrix.Translation((R.uniform(-.8, .8), s*(2+j*13.6), 290-j*9.7+(k % 2)*.5)) @ Matrix.Rotation(-s*.62, 4, 'X') @ Matrix.Scale(-s, 4, (0, 1, 0))); (q.data.flip_normals() if s > 0 else 0); t(q, 'oldwood')
+        for u in (-126, 126): r = bx(u-5, u+5, 0, 10, 0, 136, None); r.data.transform(Matrix.Translation((0, 0, 284)) @ Matrix.Rotation(-s*.62, 4, 'X') @ Matrix.Scale(-s, 4, (0, 1, 0))); (r.data.flip_normals() if s > 0 else 0); t(r, 'oldwood')
+def haycart():
+    bx(-90, 78, 58, 64, -56, 56, 'oldwood', 1); [bx(-90+k*24, -84+k*24, 50, 58, -58, 58, 'oldwood', .8) for k in range(8)]; [bx(-90, 78, 66+j*13, 76+j*13, s*58-2, s*58+2, 'oldwood', .8) for s in (-1, 1) for j in range(3)]; [bx(u-3, u+3, 58, 108, s*62-3, s*62+3, 'oldwood', .8) for s in (-1, 1) for u in (-84, -6, 72)]
+    [bx(78, 94, 52, 60, s*30-4, s*30+4, 'oldwood', 1) for s in (-1, 1)]
+    for s in (-1, 1):
+        w = ring([[-4, 46], [-4, 54], [4, 54], [4, 46], [-4, 46]], 54, s*76, 40, 'x', -6); t(w, 'oldwood', 40); t(ring([[-3.4, 53.4], [-3.4, 55.6], [3.4, 55.6], [3.4, 53.4], [-3.4, 53.4]], 54, s*76, 40, 'x', -6), 'blackiron', 40); t(ring([[-9, 9], [-9, 12], [9, 12], [9, 9]], 54, s*76, 20, 'x', -6), 'oldwood', 40)
+        for k in range(10): b = bx(-2.6, 2.6, 10, 47, -2.4, 2.4, None); bevel(b, .8); b.data.transform(Matrix.Translation((-6, -s*76, 54)) @ Matrix.Rotation(k*math.pi/5, 4, 'Y')); t(b, 'oldwood')
+    t(rod(-88, 88, 4, 54, 0, 16, 'x', -6), 'blackiron')
+    R = random.Random(3); o = sweep([(-88, 84, 0, 16, 40, 2.4), (-70, 104, 0, 38, 56, 2.6), (-20, 122, 0, 56, 60, 2.4), (30, 118, 0, 52, 58, 2.4), (66, 100, 0, 36, 52, 2.6), (78, 86, 0, 18, 40, 2.4)], 60, 10)
+    for p in o.data.vertices: p.co += p.normal*R.uniform(-4, 5)
+    t(o, 'straw', 180)
+    for k in range(260): a, l = R.uniform(0, 6.28), R.uniform(8, 20); u, x = R.uniform(-80, 70), R.uniform(-54, 54); z = 122+math.sqrt(max(0, 1-(x/62)**2))*50*(1-((u+5)/110)**2)-2; q = bx(-l, l, -.4, .4, -.7, .7, None); place(q, u, min(z, 172), x, 0, R.uniform(-.5, .5), a); t(q, 'straw')
+def cannon():
+    t(ring([[-78, 3], [-76, 7], [-70, 7.6], [-66, 4.5], [-62, 9], [-60, 20], [-54, 21], [-52, 18.6], [-20, 17], [-18, 19], [-13, 19], [-11, 16.4], [34, 13.6], [36, 15.4], [40, 15.4], [42, 13.4], [72, 12], [76, 14.6], [82, 16.4], [88, 15.6], [89, 8], [60, 7.4]], 66, 0, 44, 'u'), 'bronze', 40); t(rod(-26, 26, 5, 64, 0, 20, 'x', -4), 'bronze')
+    for s in (-1, 1): p = plate([(-104, 6), (-92, 24), (-40, 62), (30, 70), (36, 58), (10, 40), (-60, 12), (-80, 4)], 9, s*24); bevel(p, 1.6); t(p, 'oldwood'); [t(ring([[s*28-.6, 3], [s*28+1.2 if s > 0 else s*28-1.2, 2.4]] if s > 0 else [[s*28-1.2, 2.4], [s*28+.6, 3]], v, 0, 10, 'x', u), 'blackiron') for u, v in ((-70, 26), (-30, 52), (18, 60))]
+    [bx(u-5, u+5, v-5, v+5, -22, 22, 'oldwood', 1) for u, v in ((-86, 16), (-46, 42), (20, 54))]
+    for s in (-1, 1):
+        t(ring([[-4.6, 34], [-4.6, 43], [4.6, 43], [4.6, 34], [-4.6, 34]], 46, s*42, 40, 'x', 0), 'oldwood', 40); t(ring([[-4.8, 42.4], [-4.8, 45], [4.8, 45], [4.8, 42.4], [-4.8, 42.4]], 46, s*42, 40, 'x', 0), 'blackiron', 40); t(ring([[-9, 6], [-9, 10], [9, 10], [9, 6]], 46, s*42, 18, 'x', 0), 'oldwood', 40)
+        for k in range(10): b = bx(-2.8, 2.8, 8, 36, -2.6, 2.6, None); bevel(b, .8); b.data.transform(Matrix.Translation((0, -s*42, 46)) @ Matrix.Rotation(k*math.pi/5, 4, 'Y')); t(b, 'oldwood')
+    t(rod(-52, 52, 4.4, 46, 0, 16, 'x', 0), 'blackiron')
+    for i, (a, b) in enumerate(((58, -34), (72, -34), (65, -46), (65, -38))): o = ring([[-6.6, 2], [-4.6, 5], [0, 7], [4.6, 5], [6.6, 2]], 0, 0, 16, 'v'); place(o, a, 7 if i < 3 else 18, b); t(o, 'blackiron', 60)
+def mantlet():
+    # a wheeled siege shield, head high
+    for k in range(8): R = 188+((k*7) % 5)*2; bx(-94+k*23.6, -71+k*23.6, 14, R, 6, 13, 'oldwood', 1.2)
+    for z in (40, 100, 160): bx(-94, 94, z-5, z+5, 13, 17, 'blackiron', .8); [t(ring([[17, 2.4], [18.6, 1.6]], z, 0, 8, 'x', u), 'blackiron') for u in range(-84, 95, 23)]
+    for u in (-70, 70): bx(u-5, u+5, 10, 20, -80, 14, 'oldwood', 1); b = bx(-5, 5, 0, 172, -5, 5, None); b.data.transform(Matrix.Translation((u, 74, 16)) @ Matrix.Rotation(.46, 4, 'X')); t(b, 'oldwood')
+    bx(-76, 76, 8, 18, -82, -72, 'oldwood', 1); R = random.Random(8)
+    for u in (-86, 86): t(ring([[-4, 3], [-4, 17], [4, 17], [4, 3]], 17, -10, 26, 'x', u), 'oldwood') if 0 else (lambda o: (o.data.transform(Matrix.Translation((u, 20, 17)) @ Matrix.Rotation(math.pi/2, 4, 'Z')), t(o, 'oldwood', 40)))(ring([[-4, 3], [-4, 17], [4, 17], [4, 3]], 0, 0, 26, 'x', 0))
+    for k in range(5): u, z = R.uniform(-80, 80), R.uniform(60, 170); s = rod(0, 46, .7, 0, 0, 7); place(s, u, z, 16, 0, R.uniform(-.3, .2), -math.pi/2+R.uniform(-.3, .3)); t(s, 'wood')
+    c = bx(-60, 30, 100, 176, 17.4, 18.6, 'canvasR', .4)
+def hcolumn():
+    # a pillar of the great hall, floor to vault
+    ngon(62, 0, 16, 4, 'limest', 3, rot=math.pi/4); ngon(52, 16, 30, 8, 'limest', 3, rot=math.pi/8); t(ring([[30, 48], [36, 50], [42, 44], [46, 40]], 0, 0, 48, 'v'), 'limest', 40)
+    for j in range(9): z0 = 46+j*48; o = ring([[z0+.6, 37.6], [z0+2, 39], [z0+46, 39], [z0+47.4, 37.6]], 0, 0, 48, 'v'); t(o, 'limest', 30)
+    for k in range(4): a = k*math.pi/2; o = ring([[46, 9], [478, 9]], 0, 0, 16, 'v'); o.data.transform(Matrix.Translation((38*math.cos(a), 38*math.sin(a), 0))); t(o, 'limest', 60)
+    t(ring([[478, 40], [484, 48], [490, 46], [506, 56], [516, 62]], 0, 0, 48, 'v'), 'limest', 40); ngon(84, 516, 530, 4, 'limest', 2, rot=math.pi/4)
+def tomb():
+    # a knight's tomb: panelled chest and a carved lid
+    bx(-96, 96, 0, 12, -54, 54, 'limest', 2.4); b = bx(-84, 84, 12, 74, -42, 42); [cut(b, bx(-80+k*41, -44+k*41, 20, 66, s*42-3, s*42+3)) for k in range(4) for s in (-1, 1)]; bevel(b, 1.2); t(b, 'limest'); [ (lambda o: t(o, 'limest', 60))(ring([[s*38.6, 11], [s*41.4, 8]] if s > 0 else [[s*41.4, 8], [s*38.6, 11]], 43, 0, 24, 'x', -62+k*41)) for k in range(4) for s in (-1, 1)]
+    bx(-92, 92, 74, 84, -50, 50, 'limest', 3)
+    t(sweep([(-70, 90, 0, 6, 15, 2.2), (-40, 92, 0, 9, 14, 2.2), (0, 93, 0, 10, 17, 2.2), (34, 94, 0, 12, 24, 2.2), (46, 92, 0, 7, 12, 2.2), (52, 93, 0, 9, 9, 2), (66, 93, 0, 10, 10, 2), (72, 90, 0, 5, 7, 2)], 26, 4), 'limest', 60); s = plate([(-52, -3), (22, -3), (22, 3), (-52, 3)], 3); s.data.transform(Matrix.Translation((0, 0, 104)) @ Matrix.Rotation(math.pi/2, 4, 'X')); t(s, 'limest'); bx(18, 21, 100, 106, -11, 11, 'limest', .6)
+def brazier():
+    for k in range(3): a = k*2*math.pi/3; tube([(26*math.cos(a), 0, 26*math.sin(a)), (12*math.cos(a), 44, 12*math.sin(a)), (22*math.cos(a), 84, 22*math.sin(a))], 1.8, 'blackiron', 8)
+    t(ring([[42, 12.6], [44, 14], [46, 12.6]], 0, 0, 24, 'v'), 'blackiron'); t(ring([[70, 8], [74, 20], [92, 27], [96, 28.6], [96, 26.6], [76, 17], [72, 6]], 0, 0, 30, 'v'), 'blackiron', 40)
+    for k in range(10): a = k*math.pi/5; tube([(27*math.cos(a), 94, 27*math.sin(a)), (29*math.cos(a), 104, 29*math.sin(a))], 1.2, 'blackiron', 6)
+    R = random.Random(5); [t(place(chunk(R, 13, 13, 9), R.uniform(-15, 15), R.uniform(88, 97), R.uniform(-15, 15), R.uniform(0, 3), R.uniform(0, 3)), 'ember', 30) for _ in range(26)]
+JOBS.update(lantern=(lantern, 512, 2600, 50), pagoda=(pagoda, 512, 1400, 50), onggi=(onggi, 1024, 3600, 40), stall=(stall, 1024, 6400, 40), well=(well, 1024, 5600, 60), haycart=(haycart, 1024, 5200, 50), cannon=(cannon, 1024, 4200, 40), mantlet=(mantlet, 1024, 2600, 50), hcolumn=(hcolumn, 512, 1800, 60), tomb=(tomb, 1024, 2600, 50), brazier=(brazier, 512, 2200, 30))
 for n in sys.argv[1:]:
     clear(); f, px, tr, sz = JOBS[n]
     try: f(); finish(n, px, tr, sz)
