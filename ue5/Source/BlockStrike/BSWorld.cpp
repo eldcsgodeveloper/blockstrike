@@ -606,7 +606,7 @@ void ABSWorld::ShotAt(const FVector& At, const FVector& Normal)
 	int32 Section = 0;
 	const UMaterialInterface* M = H.GetComponent()->GetMaterialFromCollisionFaceIndex(H.FaceIndex, Section);
 	const FString Name = M ? M->GetName() : FString();
-	if (Name.Contains(TEXT("glassDark")) || Name.Contains(TEXT("glassWarm")) || Name.Contains(TEXT("homeG")) || Name.Contains(TEXT("winU")))
+	if (Name.StartsWith(TEXT("MI_M_glass_")))
 	{
 		if (UMaterialInterface* Crack = As->Material(TEXT("M_Crack")))
 		{

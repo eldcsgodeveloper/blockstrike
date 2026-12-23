@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BSCross.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "BSAssets.generated.h"
@@ -41,9 +42,19 @@ public:
 	int32 Tour = -1;
 	/** A test: bots play by themselves, fast, and the log says what happened. */
 	bool bSoak = false;
-	bool bDeathmatch = false;
+	/** What the menu starts: ranked, casual, deathmatch, Kill House. */
+	enum EPlay { Ranked, Casual, Deathmatch, House };
+	int32 PlayMode = Ranked;
+	FBSCross Cross;
+	/** Loudness of each kind of sound: weapons, footsteps, bomb and grenades, hits, music, menu. */
+	float Kinds[6] = { 1.f, 1.f, 1.f, 1.f, 1.f, 1.f };
+	/** How much is in view, in degrees from bottom to top, as in the browser game. */
+	float Fov = 70.f;
+	/** The same for a 16:9 camera, which is told its width. */
+	float FovWide() const { return FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Fov * 0.5f)) * 16.f / 9.f)); }
+	bool bFps = false, bWheelJumps = false;
 	int32 Level = 1;
-	int32 MenuTab = 0;
+	int32 MenuTab = 0, MenuSub = 0;
 	/** Loudness of everything, and of the wind and machines on top. */
 	float Loudness = 1.f, Ambience = 1.f;
 	void SetVolume(float V);

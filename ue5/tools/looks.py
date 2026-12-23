@@ -24,8 +24,10 @@ L=dict(
  killhouse=dict(fog=.008,fogCol=[0,0,0],air=.8,evMin=.4,evMax=3.0,lamp=1100,lampCol=hx('#fff0d8'),lampReach=1500,lampDrop=20,lampSize=30),
 )
 L['harbor_night']['lamp']=430; L['office']['lamp']=470; L['tube']['lamp']=480
-for k,q,b in (('dunes',2.6,.45),('souk',2.6,.45),('storm',1.8,.3),('villa',2.4,.4),('castle',2.2,.4),('foundry',2.2,.4),('alpine',1.6,.2),('harbor',1.4,.3),('tramline',1.4,.3),('hanok',1.6,.3),('alpine_snow',1.2,.2),('tramline_rain',1.4,.2)): L[k]['skyLight']=q; L[k].setdefault('bias',b)
+L['alpine_snow'].update(evMin=.5,evMax=3.0)
+for k,q,b in (('dunes',2.6,.45),('souk',2.6,.45),('storm',1.8,.3),('villa',2.4,.4),('castle',2.2,.4),('foundry',2.2,.4),('alpine',1.6,.2),('harbor',1.4,.3),('tramline',1.4,.3),('hanok',1.6,.3),('alpine_snow',2.2,.6),('tramline_rain',1.4,.2)): L[k]['skyLight']=q; L[k].setdefault('bias',b)
 for k in ('dunes','souk','villa','castle','foundry'): L[k]['sun']=round(L[k]['sun']*.62,2); L[k]['skyLight']=3.2; L[k]['evMin']-=.6
+for k,e,b,q in (('alpine',1.2,.5,2.4),('alpine_snow',.5,.6,2.4),('harbor',.2,.5,2.2),('tramline',.2,.5,2.2),('tramline_rain',-.6,.6,2.4),('storm',.6,.45,2.4)): L[k].update(evMin=e,bias=b,skyLight=q)
 L['hanok'].update(evMin=-1.0,bias=.7,lamp=600,skyLight=2.2)
 L['duel']=dict(L['dunes'])
 for k,v in L.items():

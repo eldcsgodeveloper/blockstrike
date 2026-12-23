@@ -163,11 +163,31 @@ void UBSRig::Paint(const FString& Finish)
 {
 	UBSAssets* As = UBSAssets::Get(this);
 	Worn = Finish;
+	Counted = -1;
 	for (UStaticMeshComponent* C : Parts)
 	{
 		if (As && C && C->GetStaticMesh() && Item >= 0)
 		{
 			As->Paint(C, Worn, BSGuns::List[Item].Key);
+		}
+	}
+}
+
+void UBSRig::Count(int32 Kills)
+{
+	if (Kills == Counted)
+	{
+		return;
+	}
+	Counted = Kills;
+	for (UStaticMeshComponent* C : Parts)
+	{
+		for (int32 I = 0; C && I < C->GetNumMaterials(); ++I)
+		{
+			if (UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(C->GetMaterial(I)))
+			{
+				D->SetScalarParameterValue(TEXT("Kills"), float(Kills));
+			}
 		}
 	}
 }

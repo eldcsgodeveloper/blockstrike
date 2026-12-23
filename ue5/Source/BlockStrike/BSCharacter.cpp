@@ -97,6 +97,8 @@ void ABSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ABSCharacter, bReloading);
 	DOREPLIFETIME(ABSCharacter, DeathDir);
 	DOREPLIFETIME(ABSCharacter, bHasBomb);
+	DOREPLIFETIME(ABSCharacter, FoundGun);
+	DOREPLIFETIME(ABSCharacter, Found);
 	DOREPLIFETIME(ABSCharacter, UseSince);
 	DOREPLIFETIME_CONDITION(ABSCharacter, Held, COND_SkipOwner);
 }
@@ -149,6 +151,12 @@ void ABSCharacter::ShowHeld()
 	ThrowT = 0.f;
 }
 
+FString ABSCharacter::Wears(int32 Item) const
+{
+	const ABSPlayerState* S = GetPlayerState<ABSPlayerState>();
+	return Item == FoundGun ? Found : S ? S->Finish(UBSProfile::WeaponKey(Item)) : FString();
+}
+
 void ABSCharacter::Repaint()
 {
 	UBSAssets* As = UBSAssets::Get(this);
@@ -157,7 +165,7 @@ void ABSCharacter::Repaint()
 	{
 		return;
 	}
-	const FString Id = S ? S->Finish(UBSProfile::WeaponKey(Held)) : FString();
+	const FString Id = Wears(Held);
 	As->Paint(BodyGun, Id, Def().Key);
 	Rig->Paint(Id);
 	Rig->Glove(S ? S->Finish(TEXT("glove")) : FString());
@@ -374,6 +382,7 @@ static void PutDown(ABSCharacter* By, uint8 Gun, uint8 Mag, uint8 Reserve)
 		D->Gun = Gun;
 		D->Mag = Mag;
 		D->Reserve = Reserve;
+		D->Skin = By->Wears(Gun);
 		D->FinishSpawning(Tm);
 	}
 }
@@ -385,6 +394,9 @@ void ABSCharacter::ServerPick_Implementation(ABSDrop* What, uint8 OldGun, uint8 
 		return;
 	}
 	PutDown(this, OldGun, OldMag, OldReserve);
+	FoundGun = What->Gun;
+	Found = What->Skin;
+	Repaint();
 	ClientGive(What->Gun, What->Mag, What->Reserve);
 	What->Destroy();
 }
@@ -1103,7 +1115,7 @@ void ABSCharacter::TickView(float Dt)
 		const float F = FMath::Min(1.f, DeadT / 0.6f);
 		Camera->SetRelativeLocation(FVector(0.f, 0.f, FMath::Lerp(82.f, -68.f, F * F)));
 		Camera->SetWorldRotation(FRotator(Look.Pitch * (1.f - F), Look.Yaw, 38.f * F));
-		Camera->SetFieldOfView(102.5f);
+		Camera->SetFieldOfView(UBSAssets::Get(this) ? UBSAssets::Get(this)->FovWide() : 102.5f);
 		return;
 	}
 	EyeH = FMath::FInterpTo(EyeH, IsCrouched() ? 118.f : 172.f, Dt, 12.f);
@@ -1113,10 +1125,14 @@ void ABSCharacter::TickView(float Dt)
 	Pattern(Shot, RP, RY);
 	Camera->SetWorldRotation(FRotator(FMath::Clamp(float(FRotator::NormalizeAxis(Look.Pitch)) + RP * 0.5f + Punch.Pitch, -89.f, 89.f), Look.Yaw + RY * 0.5f + Punch.Yaw, Jolt.X * 0.2f));
 
-	Camera->SetFieldOfView(Scope == 1 ? 54.f : Scope == 2 ? 21.2f : 102.5f);
+	Camera->SetFieldOfView(Scope == 1 ? 54.f : Scope == 2 ? 21.2f : UBSAssets::Get(this) ? UBSAssets::Get(this)->FovWide() : 102.5f);
 	Rig->Hold(Held, IsCT());
 	Rig->Show(Scope == 0);
 	Rig->Step(Dt);
+	if (const ABSPlayerState* Own = GetPlayerState<ABSPlayerState>())
+	{
+		Rig->Count(Own->Kills);
+	}
 
 	// the hands do the work; this only lets the gun trail the mouse, move with the steps and take the shock of a shot
 	Kick = FMath::FInterpTo(Kick, 0.f, Dt, 11.f);

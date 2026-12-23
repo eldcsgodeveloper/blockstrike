@@ -18,6 +18,9 @@ struct FBSSkin
 
 struct FBSCase { FString Id, Name; FLinearColor Colour; };
 struct FBSChallenge { FString Key, Skin; int32 Goal = 1; FString Name, How; };
+/** One line of the match history, and one Kill House run. */
+struct FBSLog { FString Mode, Map, Result, Score; int32 Kills = 0, Deaths = 0, Change = 0; int64 When = 0; };
+struct FBSRun { int32 Wave = 0, Kills = 0; FString With; int64 When = 0; };
 struct FBSOwned { FString Uid, Skin; };
 
 /** What this player owns and has done. Kept in Saved/Profile.json on his own PC. */
@@ -55,7 +58,12 @@ public:
 	int32 CountOf(const FString& Skin) const;
 	void Count(const FString& Challenge, int32 N = 1);
 	int32 Done(const FBSChallenge& C) const;
-	void EndMatch(bool bWon, int32 Theirs, float Margin);
+	void EndMatch(bool bWon, int32 Theirs, float Margin, bool bRanked);
+	void Note(const FBSLog& L);
+	void Run(const FBSRun& R);
+	/** Newest first, and the best runs first. */
+	TArray<FBSLog> Log;
+	TArray<FBSRun> Runs;
 	bool Placed() const { return Played >= 5; }
 
 	int32 Coins = 300, Mmr = 1000, Peak = 1000, Played = 0, Wins = 0, LastChange = 0, Kills = 0, Deaths = 0;

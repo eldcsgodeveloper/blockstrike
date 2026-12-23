@@ -302,7 +302,7 @@ void ABSFx::HeBlast(const FVector& C)
 	Puff(TEXT("front"), C + FVector(0.f, 0.f, 20.f), FVector::ZeroVector, 0.09f, 2.6f, 4.6f, G);
 	for (int32 I = 0; I < 7; ++I)
 	{
-		FOpt O; O.Col = FLinearColor(0.2f, 0.18f, 0.16f); O.Heat = 5.f; O.Drag = 3.f; O.Floor = Fl; O.Spin = J(0.4f);
+		FOpt O; O.Col = FLinearColor(0.2f, 0.18f, 0.16f); O.Heat = 2.1f; O.Drag = 3.f; O.Floor = Fl; O.Spin = J(0.4f);
 		Puff(TEXT("fire"), C + FVector(0.f, 0.f, R(0.f, 30.f)), Around(R(2.f, 5.f), R(1.f, 4.f)), R(0.4f, 0.8f), 0.9f, R(2.f, 3.f), O);
 	}
 	for (int32 I = 0; I < 9; ++I)
@@ -328,7 +328,7 @@ void ABSFx::HeBlast(const FVector& C)
 		Puff(TEXT("chip"), C, Around(FMath::Cos(E) * V, FMath::Sin(E) * V), R(0.8f, 1.6f), S, S, O);
 	}
 	Mark(TEXT("M_Scorch"), FVector(C.X, C.Y, Fl * 100.f), FVector::UpVector, 230.f);
-	Light(C, 9000.f, 1800.f, 0.16f);
+	Light(C, 3500.f, 1500.f, 0.14f);
 }
 
 void ABSFx::FlashPop(const FVector& C)
@@ -362,7 +362,7 @@ void ABSFx::BigBlast(const FVector& C)
 	for (int32 I = 0; I < 13; ++I)
 	{
 		const bool bUp = I < 4;
-		FOpt O; O.Col = FLinearColor(0.16f, 0.145f, 0.13f); O.Heat = 5.5f; O.Drag = 2.3f; O.Gravity = -0.5f; O.Floor = Fl; O.Spin = J(0.3f);
+		FOpt O; O.Col = FLinearColor(0.16f, 0.145f, 0.13f); O.Heat = 2.2f; O.Drag = 2.3f; O.Gravity = -0.5f; O.Floor = Fl; O.Spin = J(0.3f);
 		Puff(TEXT("fire"), C + FVector(J(60.f), J(60.f), R(0.f, 80.f)), bUp ? FVector(J(2.f), J(2.f), R(6.f, 12.f)) : Around(R(3.f, 9.f), R(1.f, 5.f)), R(1.5f, 2.5f), R(2.4f, 3.6f), R(6.5f, 9.5f), O);
 	}
 	for (int32 I = 0; I < 14; ++I)
@@ -388,7 +388,7 @@ void ABSFx::BigBlast(const FVector& C)
 		Puff(I % 3 ? TEXT("chip") : TEXT("splint"), C, Around(FMath::Cos(E) * V, FMath::Sin(E) * V), R(1.4f, 3.f), S, S, O);
 	}
 	Mark(TEXT("M_Scorch"), FVector(C.X, C.Y, 2.f), FVector::UpVector, 750.f, 120.f);
-	Light(C + FVector(0.f, 0.f, 150.f), 45000.f, 6000.f, 0.7f);
+	Light(C + FVector(0.f, 0.f, 150.f), 11000.f, 4500.f, 0.5f);
 }
 
 void ABSFx::Shatter(const FVector& P, uint8 Kind, float Z)

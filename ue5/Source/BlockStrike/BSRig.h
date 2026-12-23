@@ -20,6 +20,8 @@ public:
 	void Show(bool bOn);
 	void Paint(const FString& Finish);
 	void Glove(const FString& Finish);
+	/** Some finishes grow with the kills their owner has in this match. */
+	void Count(int32 Kills);
 	bool Has(FName Clip) const;
 	bool Busy() const { return !Now.IsNone(); }
 	float At() const { return T; }
@@ -42,4 +44,5 @@ private:
 	FString Worn, Gloves;
 	float T = 0.f, Speed = 1.f, Blend = 0.f;
 	bool bSide = false, bShown = true;
+	int32 Counted = -1;
 };

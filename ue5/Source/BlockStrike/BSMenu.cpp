@@ -4,8 +4,12 @@
 #include "BSGuns.h"
 #include "BSOnline.h"
 #include "BSProfile.h"
+#include "BSShow.h"
 #include "BSWorld.h"
 #include "Engine/Engine.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "Rendering/DrawElements.h"
+#include "Widgets/SLeafWidget.h"
 #include "GameFramework/GameUserSettings.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
@@ -53,6 +57,73 @@ namespace
 		}
 		return S[bStrong];
 	}
+	/** The crosshair on a plain wall, as large as life or four times that. */
+	class SCross : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SCross) {}
+			SLATE_ARGUMENT(TWeakObjectPtr<ABSPlayerController>, Owner)
+			SLATE_ARGUMENT(float, K)
+			SLATE_ARGUMENT(FLinearColor, Back)
+		SLATE_END_ARGS()
+		void Construct(const FArguments& A) { Owner = A._Owner; K = A._K; Back = A._Back; }
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(230.f, 150.f); }
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
+		{
+			const FVector2f S(G.GetLocalSize());
+			auto Box = [&](float X, float Y, float W, float H, const FLinearColor& C) { FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(FVector2f(W, H), FSlateLayoutTransform(FVector2f(X, Y))), White(), ESlateDrawEffect::None, C); };
+			Box(0.f, 0.f, S.X, S.Y, Back);
+			if (const UBSAssets* As = UBSAssets::Get(Owner.Get()))
+			{
+				As->Cross.Draw(K, 0.f, [&](float X, float Y, float W, float H, const FLinearColor& C) { Box(S.X * 0.5f + X, S.Y * 0.5f + Y, W, H, C); });
+			}
+			return Layer + 1;
+		}
+	private:
+		TWeakObjectPtr<ABSPlayerController> Owner;
+		float K = 1.f;
+		FLinearColor Back;
+	};
+
+	/** The studio's picture. Drag to turn, wheel to come closer. */
+	class SShow : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SShow) {}
+			SLATE_ARGUMENT(TWeakObjectPtr<ABSPlayerController>, Owner)
+		SLATE_END_ARGS()
+		void Construct(const FArguments& A) { Owner = A._Owner; SetCursor(EMouseCursor::GrabHand); }
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(960.f, 480.f); }
+		virtual void Tick(const FGeometry&, const double, const float) override { if (ABSShow* S = Studio()) { S->Look(); } Invalidate(EInvalidateWidgetReason::Paint); }
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
+		{
+			const ABSShow* S = Studio();
+			if (S && S->Brush())
+			{
+				// the film is black where there is nothing, so it is laid over the page like light
+				FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), S->Brush(), ESlateDrawEffect::NoBlending, FLinearColor::White);
+			}
+			return Layer + 1;
+		}
+		virtual FReply OnMouseButtonDown(const FGeometry&, const FPointerEvent&) override { return FReply::Handled().CaptureMouse(SharedThis(this)); }
+		virtual FReply OnMouseButtonUp(const FGeometry&, const FPointerEvent&) override { return FReply::Handled().ReleaseMouseCapture(); }
+		virtual FReply OnMouseMove(const FGeometry&, const FPointerEvent& E) override
+		{
+			if (HasMouseCapture()) { if (ABSShow* S = Studio()) { S->Turn(E.GetCursorDelta()); } return FReply::Handled(); }
+			return FReply::Unhandled();
+		}
+		virtual FReply OnMouseWheel(const FGeometry&, const FPointerEvent& E) override { if (ABSShow* S = Studio()) { S->Zoom(E.GetWheelDelta()); } return FReply::Handled(); }
+	private:
+		ABSShow* Studio() const { return ABSShow::Get(Owner.Get()); }
+		TWeakObjectPtr<ABSPlayerController> Owner;
+	};
+
+	FString Ago(int64 When)
+	{
+		const int64 S = FMath::Max<int64>(0, FDateTime::UtcNow().ToUnixTimestamp() - When);
+		return S < 3600 ? FString::Printf(TEXT("%d min"), int32(S / 60)) : S < 86400 ? FString::Printf(TEXT("%d h"), int32(S / 3600)) : FString::Printf(TEXT("%d d"), int32(S / 86400));
+	}
+
 	struct FSlotRow { const TCHAR* Key; const TCHAR* Name; };
 	const FSlotRow Slots[] = { { TEXT("ak"), TEXT("AK-47") }, { TEXT("m4"), TEXT("M4A1-S") }, { TEXT("awp"), TEXT("AWP") }, { TEXT("deagle"), TEXT("Desert Eagle") }, { TEXT("karambit"), TEXT("Karambit") }, { TEXT("m9"), TEXT("M9 Bayonet") }, { TEXT("butterfly"), TEXT("Butterfly Knife") }, { TEXT("flip"), TEXT("Flip Knife") }, { TEXT("stiletto"), TEXT("Stiletto") }, { TEXT("bowie"), TEXT("Bowie Knife") }, { TEXT("glove"), TEXT("Gloves") } };
 }
@@ -102,7 +173,7 @@ SBSMenu::W SBSMenu::Slide(const FString& Text, TFunction<float()> Get, TFunction
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1.f)[Label(Text, 22.f, Ink)]
-			+ SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Font(Font(22.f)).ColorAndOpacity(Sand).Text_Lambda([Get]() { return FText::FromString(FString::Printf(TEXT("%.2f"), Get())); })]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Font(Font(22.f)).ColorAndOpacity(Sand).Text_Lambda([Get, bWhole = Max > 5.f]() { return FText::FromString(bWhole ? FString::FromInt(FMath::RoundToInt32(Get())) : FString::Printf(TEXT("%.2f"), Get())); })]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
 		[
@@ -114,7 +185,7 @@ SBSMenu::W SBSMenu::Slide(const FString& Text, TFunction<float()> Get, TFunction
 	];
 }
 
-SBSMenu::W SBSMenu::Choice(const FString& Text, TArray<FString> Names, TFunction<int32()> Get, TFunction<void(int32)> Set)
+SBSMenu::W SBSMenu::Choice(const FString& Text, TArray<FString> Names, TFunction<int32()> Get, TFunction<void(int32)> Set, float Width)
 {
 	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
 	for (int32 I = 0; I < Names.Num(); ++I)
@@ -122,13 +193,13 @@ SBSMenu::W SBSMenu::Choice(const FString& Text, TArray<FString> Names, TFunction
 		Row->AddSlot().FillWidth(1.f).Padding(I ? 4.f : 0.f, 0.f, 0.f, 0.f)
 		[
 			SNew(SButton).ButtonStyle(&Flat(false)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-			.OnClicked_Lambda([this, Set, I]() { Click(); Set(I); return FReply::Handled(); })
+			.OnClicked_Lambda([this, Set, I]() { Click(); Set(I); if (Owner.IsValid()) { Owner->SaveMouse(); } return FReply::Handled(); })
 			[
 				SNew(STextBlock).Text(FText::FromString(Names[I])).Font(Font(20.f)).ColorAndOpacity_Lambda([Get, I]() { return FSlateColor(Get() == I ? Sand : Dim); })
 			]
 		];
 	}
-	return SNew(SBox).WidthOverride(460.f).Padding(FMargin(0.f, 0.f, 0.f, 14.f))
+	return SNew(SBox).WidthOverride(Width).Padding(FMargin(0.f, 0.f, 0.f, 14.f))
 	[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, Text.IsEmpty() ? 0.f : 5.f)[Label(Text, 22.f, Ink)]
@@ -165,17 +236,12 @@ void SBSMenu::Construct(const FArguments& Args)
 	const bool bIn = As && As->bInMatch;
 	if (As && !bIn)
 	{
-		if (As->MapId.IsEmpty())
-		{
-			GConfig->GetString(TEXT("BlockStrike"), TEXT("Map"), As->MapId, GGameUserSettingsIni);
-			GConfig->GetBool(TEXT("BlockStrike"), TEXT("Deathmatch"), As->bDeathmatch, GGameUserSettingsIni);
-			GConfig->GetInt(TEXT("BlockStrike"), TEXT("Level"), As->Level, GGameUserSettingsIni);
-		}
-		if (!FBSMap::Find(As->MapId))
+		if (!FBSMap::Find(As->MapId) || FBSMap::Find(As->MapId)->Team == 2)
 		{
 			As->MapId = TEXT("dunes");
 		}
 	}
+	Sub = As ? As->MenuSub : 0;
 	Tab = bIn ? int32(Settings) : As ? As->MenuTab : int32(Play);
 
 	TSharedRef<SVerticalBox> Nav = SNew(SVerticalBox);
@@ -309,16 +375,17 @@ SBSMenu::W SBSMenu::PagePlay()
 	TSharedRef<SWrapBox> Maps = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10.f, 10.f));
 	for (const FBSMap::FEntry& E : FBSMap::All())
 	{
-		if (!E.bListed)
+		if (!E.bListed || (E.Team == 2) != (As && As->PlayMode == UBSAssets::House))
 		{
 			continue;
 		}
 		const FString Id = E.Id;
-		Maps->AddSlot()[Card(TEXT("map_") + Id, E.Name, FString(), FLinearColor(1.f, 1.f, 1.f, 0.08f), As && As->MapId == Id, 1.f, [this, Id]()
+		Maps->AddSlot()[Card(TEXT("map_") + Id, E.Name, FString(), FLinearColor(1.f, 1.f, 1.f, 0.08f), (As && As->MapId == Id) || E.Team == 2, 1.f, [this, Id, bHouse = E.Team == 2]()
 		{
-			if (UBSAssets* X = UBSAssets::Get(Owner.Get()))
+			if (UBSAssets* X = UBSAssets::Get(Owner.Get()); X && !bHouse)
 			{
 				X->MapId = Id;
+				Owner->ShowMap();
 				Go(Play);
 			}
 		}, 232.f)];
@@ -332,8 +399,8 @@ SBSMenu::W SBSMenu::PagePlay()
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 18.f, 0.f, 0.f)
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 14.f, 0.f)[Choice(FString(), { TEXT("Bomb"), TEXT("Deathmatch") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->bDeathmatch ? 1 : 0; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->bDeathmatch = V == 1; } })]
-			+ SHorizontalBox::Slot().AutoWidth()[Choice(FString(), { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Level : 1; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Level = V; } })]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 14.f, 0.f)[SNew(SBox).WidthOverride(640.f)[Choice(FString(), { TEXT("Ranked"), TEXT("Casual"), TEXT("Deathmatch"), TEXT("Kill House") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->PlayMode : 0; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = V; Go(Play); } }, 640.f)]]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(As && As->PlayMode == UBSAssets::Ranked ? EVisibility::Hidden : EVisibility::Visible)[Choice(FString(), { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Level : 1; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Level = V; } })]]
 		]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
@@ -453,9 +520,26 @@ SBSMenu::W SBSMenu::PageLoadout()
 		}
 		Grid->AddSlot()[Cell];
 	}
+	// the carried one of the two models, or the first
+	int32 Shown = Models.Num() ? Models[0] : -1;
+	for (const int32 I : Models)
+	{
+		Shown = Pc->Rifle == I || Pc->Knife == I ? I : Shown;
+	}
+	ABSShow* Studio = ABSShow::Get(Owner.Get());
+	if (Studio && Shown >= 0)
+	{
+		Studio->Put(Shown, Worn);
+	}
+	TSharedRef<SVerticalBox> Right = SNew(SVerticalBox);
+	if (Studio && Shown >= 0)
+	{
+		Right->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 14.f)[SNew(SBox).WidthOverride(980.f).HeightOverride(440.f)[SNew(SShow).Owner(Owner)]];
+	}
+	Right->AddSlot().FillHeight(1.f)[SNew(SScrollBox) + SScrollBox::Slot()[Grid]];
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 20.f, 0.f)[List]
-		+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(980.f)[SNew(SScrollBox) + SScrollBox::Slot()[Grid]]];
+		+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(980.f)[Right]];
 }
 
 // ---------------------------------------------------------------- store
@@ -489,7 +573,7 @@ SBSMenu::W SBSMenu::PageStore()
 	{
 		const FBSSkin& S = UBSProfile::Skins()[Id];
 		const int32 N = P->CountOf(Id);
-		Grid->AddSlot()[Card(Id, S.Name, N > 1 ? FString::Printf(TEXT("x%d"), N) : N ? TEXT("Owned") : FString(), UBSProfile::RarityColour(S.Rarity), false, N ? 1.f : 0.45f, []() {}, 196.f)];
+		Grid->AddSlot()[Card(Id, S.Name, N > 1 ? FString::Printf(TEXT("x%d"), N) : N ? TEXT("Owned") : FString(), UBSProfile::RarityColour(S.Rarity), false, N ? 1.f : 0.45f, [this, Id]() { Inspect(Id); }, 196.f)];
 	}
 	const bool bCan = P->Coins >= 100;
 	return SNew(SBox).WidthOverride(1250.f)
@@ -513,6 +597,33 @@ SBSMenu::W SBSMenu::PageStore()
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)[SNew(SScrollBox) + SScrollBox::Slot()[Grid]]
 	];
+}
+
+/** One finish, close up. */
+void SBSMenu::Inspect(const FString& Id)
+{
+	const FBSSkin* S = UBSProfile::Find(Id);
+	ABSShow* Studio = ABSShow::Get(Owner.Get());
+	int32 Item = -1;
+	for (int32 I = 0; S && I < BSGuns::HE && Item < 0; ++I)
+	{
+		Item = UBSProfile::WeaponKey(I) == S->Weapon ? I : -1;
+	}
+	if (!S || !Studio || Item < 0)
+	{
+		return;
+	}
+	Studio->Put(Item, Id);
+	Over->SetContent(SNew(SOverlay)
+		+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 1.f))]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(SBox).WidthOverride(1700.f).HeightOverride(850.f)[SNew(SShow).Owner(Owner)]]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 0.f, 60.f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Label(UBSProfile::RarityName(S->Rarity), 22.f, UBSProfile::RarityColour(S->Rarity))]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 16.f)[Label(S->Name, 46.f, Ink)]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Button(TEXT("Back"), [this]() { Over->SetContent(SNullWidget::NullWidget); }, false, 160.f)]
+		]);
 }
 
 /** The draw is made and saved first; then the light climbs through the rarities and stops at what is inside. */
@@ -544,6 +655,15 @@ void SBSMenu::OpenCase()
 	}
 	FString Base, Number;
 	Won.Split(TEXT("#"), &Base, &Number);
+	int32 Item = -1;
+	for (int32 I = 0; I < BSGuns::HE && Item < 0; ++I)
+	{
+		Item = UBSProfile::WeaponKey(I) == S->Weapon ? I : -1;
+	}
+	if (ABSShow* Studio = Item >= 0 ? ABSShow::Get(Owner.Get()) : nullptr)
+	{
+		Studio->Put(Item, Won);
+	}
 	auto Shown = [this]() { return ShowT >= EndT ? EVisibility::Visible : EVisibility::Collapsed; };
 	Over->SetContent(SNew(SOverlay)
 		+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0.004f, 0.004f, 0.004f, 0.97f))]
@@ -582,7 +702,7 @@ void SBSMenu::OpenCase()
 				SNew(SBox).WidthOverride(960.f).HeightOverride(480.f).RenderTransformPivot(FVector2D(0.5f, 0.5f))
 				.RenderTransform_Lambda([this]() -> TOptional<FSlateRenderTransform> { const float K = 1.f - FMath::Pow(1.f - FMath::Clamp((ShowT - EndT) / 0.7f, 0.f, 1.f), 3.f); return FSlateRenderTransform(0.45f + 0.55f * K, FVector2f(0.f, 60.f * (1.f - K))); })
 				[
-					SNew(SImage).Image(Picture(Id))
+					Item >= 0 ? StaticCastSharedRef<SWidget>(SNew(SShow).Owner(Owner)) : StaticCastSharedRef<SWidget>(SNew(SImage).Image(Picture(Id)))
 				]
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Label(Kind + (Number.IsEmpty() ? FString() : TEXT("   #") + Number), 24.f, Col)]
@@ -778,31 +898,247 @@ SBSMenu::W SBSMenu::PageProfile()
 			+ SHorizontalBox::Slot().AutoWidth()[Stat(TEXT("Kills"), FString::FromInt(P->Kills))]
 			+ SHorizontalBox::Slot().AutoWidth()[Stat(TEXT("Peak"), FString::FromInt(P->Peak))]
 		]
-	], 34.f)];
+	], 34.f)]
+	+ SVerticalBox::Slot().FillHeight(1.f).Padding(0.f, 14.f, 0.f, 0.f)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 14.f, 0.f)[History()]
+		+ SHorizontalBox::Slot().AutoWidth()[RunsList()]
+	];
+}
+
+/** The last matches, newest first. */
+SBSMenu::W SBSMenu::History()
+{
+	const UBSProfile* P = UBSProfile::Get(Owner.Get());
+	TSharedRef<SVerticalBox> L = SNew(SVerticalBox);
+	auto Cell = [this](const FString& T, float Width, const FLinearColor& C, bool bBold = true) { return SNew(SBox).WidthOverride(Width).VAlign(VAlign_Center)[Label(T, 21.f, C, bBold)]; };
+	for (const FBSLog& G : P->Log)
+	{
+		const FBSMap::FEntry* M = FBSMap::Find(G.Map);
+		const FLinearColor C = G.Result == TEXT("W") ? Green : G.Result == TEXT("L") ? FLinearColor(0.55f, 0.1f, 0.06f) : Dim;
+		L->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 3.f)
+		[
+			SNew(SBox).HeightOverride(42.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 14.f, 0.f)[SNew(SBox).WidthOverride(5.f)[SNew(SImage).Image(White()).ColorAndOpacity(C)]]
+				+ SHorizontalBox::Slot().AutoWidth()[Cell(M ? M->Name : G.Map, 190.f, Ink)]
+				+ SHorizontalBox::Slot().AutoWidth()[Cell(G.Mode, 130.f, Dim, false)]
+				+ SHorizontalBox::Slot().AutoWidth()[Cell(G.Score, 100.f, Ink)]
+				+ SHorizontalBox::Slot().AutoWidth()[Cell(FString::Printf(TEXT("%d / %d"), G.Kills, G.Deaths), 110.f, Ink)]
+				+ SHorizontalBox::Slot().AutoWidth()[Cell(G.Change ? FString::Printf(TEXT("%+d"), G.Change) : FString(), 80.f, G.Change > 0 ? Green : FLinearColor(0.55f, 0.1f, 0.06f))]
+				+ SHorizontalBox::Slot().AutoWidth()[Cell(Ago(G.When), 80.f, Dim, false)]
+			]
+		];
+	}
+	if (!P->Log.Num())
+	{
+		L->AddSlot().AutoHeight()[Label(TEXT("No matches yet"), 21.f, Dim, false)];
+	}
+	return Panel(SNew(SBox).WidthOverride(770.f)[SNew(SScrollBox) + SScrollBox::Slot()[L]], 24.f);
+}
+
+SBSMenu::W SBSMenu::RunsList()
+{
+	const UBSProfile* P = UBSProfile::Get(Owner.Get());
+	TSharedRef<SVerticalBox> L = SNew(SVerticalBox);
+	L->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 12.f)[Label(TEXT("Kill House"), 26.f, Ink)];
+	int32 N = 0;
+	for (const FBSRun& R : P->Runs)
+	{
+		L->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(34.f)[Label(FString::FromInt(++N), 21.f, Dim)]]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(110.f)[Label(FString::Printf(TEXT("Wave %d"), R.Wave), 21.f, N == 1 ? Sand : Ink)]]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(100.f)[Label(FString::Printf(TEXT("%d kills"), R.Kills), 21.f, Ink)]]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(100.f)[Label(R.With, 21.f, Dim, false)]]
+		];
+	}
+	if (!N)
+	{
+		L->AddSlot().AutoHeight()[Label(TEXT("No runs yet"), 21.f, Dim, false)];
+	}
+	return Panel(SNew(SBox).WidthOverride(350.f)[L], 24.f);
 }
 
 SBSMenu::W SBSMenu::PageSettings()
 {
-	UGameUserSettings* Gs = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
+	static const TCHAR* Names[] = { TEXT("Controls"), TEXT("Audio"), TEXT("Video"), TEXT("Crosshair"), TEXT("About") };
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
+	{
+		Tabs->AddSlot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)
+		[
+			SNew(SBox).WidthOverride(170.f).HeightOverride(44.f)
+			[
+				SNew(SButton).ButtonStyle(&Flat(false)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+				.OnClicked_Lambda([this, I]() { Click(); Sub = I; Go(Settings); return FReply::Handled(); })[Label(Names[I], 22.f, Sub == I ? Sand : Ink)]
+			]
+		];
+	}
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 12.f)[Tabs]
+		+ SVerticalBox::Slot().AutoHeight()[Panel(Sub == 1 ? SetAudio() : Sub == 2 ? SetVideo() : Sub == 3 ? SetCross() : Sub == 4 ? SetAbout() : SetControls(), 34.f)];
+}
+
+SBSMenu::W SBSMenu::SetControls()
+{
 	auto Mouse = [this](float ABSPlayerController::* M) { return [this, M]() { return Owner.IsValid() ? Owner.Get()->*M : 1.f; }; };
 	auto SetTo = [this](float ABSPlayerController::* M) { return [this, M](float V) { if (Owner.IsValid()) { Owner.Get()->*M = V; } }; };
-	return SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[Panel(SNew(SHorizontalBox)
+	static const TCHAR* Keys[][2] = {
+		{ TEXT("W A S D"), TEXT("Move") }, { TEXT("Shift"), TEXT("Walk") }, { TEXT("Ctrl or C"), TEXT("Crouch") }, { TEXT("Space"), TEXT("Jump") },
+		{ TEXT("Mouse 1"), TEXT("Shoot, throw") }, { TEXT("Mouse 2"), TEXT("Scope, stab, lob") }, { TEXT("R"), TEXT("Reload") }, { TEXT("F"), TEXT("Inspect") },
+		{ TEXT("1 2 3 4"), TEXT("Rifle, pistol, knife, grenades") }, { TEXT("Q"), TEXT("Last weapon") }, { TEXT("E"), TEXT("Pick up, plant, defuse, take over") }, { TEXT("B"), TEXT("Choose weapons") },
+		{ TEXT("Tab"), TEXT("Scores") }, { TEXT("M"), TEXT("Other side next round") }, { TEXT("Esc"), TEXT("Menu") } };
+	TSharedRef<SVerticalBox> L = SNew(SVerticalBox);
+	for (const auto& K : Keys)
+	{
+		L->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 7.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(130.f)[Label(K[0], 20.f, Ink)]]
+			+ SHorizontalBox::Slot().AutoWidth()[Label(K[1], 20.f, Dim, false)]
+		];
+	}
+	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 50.f, 0.f)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Slide(TEXT("Mouse"), Mouse(&ABSPlayerController::Sens), SetTo(&ABSPlayerController::Sens), 0.05f, 4.f)]
 			+ SVerticalBox::Slot().AutoHeight()[Slide(TEXT("Mouse in a scope"), Mouse(&ABSPlayerController::ScopeSens), SetTo(&ABSPlayerController::ScopeSens), 0.1f, 2.f)]
-			+ SVerticalBox::Slot().AutoHeight()[Slide(TEXT("Volume"), [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Loudness : 1.f; }, [this](float V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->SetVolume(V); } }, 0.f, 1.f)]
-			+ SVerticalBox::Slot().AutoHeight()[Slide(TEXT("Ambience"), [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Ambience : 1.f; }, [this](float V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Ambience = V; } }, 0.f, 1.f)]
+			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Wheel"), { TEXT("Switch weapon"), TEXT("Jump") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->bWheelJumps ? 1 : 0; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->bWheelJumps = V == 1; } })]
+		]
+		+ SHorizontalBox::Slot().AutoWidth()[L];
+}
+
+SBSMenu::W SBSMenu::SetAudio()
+{
+	auto Part = [this](const TCHAR* Name, int32 I) { return Slide(Name, [this, I]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Kinds[I] : 1.f; }, [this, I](float V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Kinds[I] = V; } }, 0.f, 1.f); };
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 50.f, 0.f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Slide(TEXT("Everything"), [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Loudness : 1.f; }, [this](float V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->SetVolume(V); } }, 0.f, 1.f)]
+			+ SVerticalBox::Slot().AutoHeight()[Part(TEXT("Weapons"), 0)]
+			+ SVerticalBox::Slot().AutoHeight()[Part(TEXT("Footsteps"), 1)]
+			+ SVerticalBox::Slot().AutoHeight()[Part(TEXT("Bomb and grenades"), 2)]
 		]
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
 			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Part(TEXT("Hits"), 3)]
+			+ SVerticalBox::Slot().AutoHeight()[Slide(TEXT("Ambience"), [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Ambience : 1.f; }, [this](float V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Ambience = V; } }, 0.f, 1.f)]
+			+ SVerticalBox::Slot().AutoHeight()[Part(TEXT("Music"), 4)]
+			+ SVerticalBox::Slot().AutoHeight()[Part(TEXT("Menu"), 5)]
+		];
+}
+
+SBSMenu::W SBSMenu::SetVideo()
+{
+	UGameUserSettings* Gs = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	auto Quality = [Gs](int32 (UGameUserSettings::*Get)() const) { return [Gs, Get]() { return Gs ? FMath::Clamp((Gs->*Get)(), 0, 3) : 3; }; };
+	auto SetQ = [Gs](void (UGameUserSettings::*Set)(int32)) { return [Gs, Set](int32 V) { if (Gs) { (Gs->*Set)(V); Gs->ApplySettings(false); } }; };
+	const TArray<FString> Steps = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 50.f, 0.f)
+		[
+			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Window"), { TEXT("Full screen"), TEXT("Window") }, [Gs]() { return Gs && Gs->GetFullscreenMode() == EWindowMode::Windowed ? 1 : 0; }, [Gs](int32 V) { if (Gs) { Gs->SetFullscreenMode(V ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen); Gs->SetScreenResolution(V ? FIntPoint(1600, 900) : Gs->GetDesktopResolution()); Gs->ApplySettings(false); } })]
-			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Graphics"), { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") }, [Gs]() { return Gs ? FMath::Clamp(Gs->GetOverallScalabilityLevel() < 0 ? 3 : Gs->GetOverallScalabilityLevel(), 0, 3) : 3; }, [Gs](int32 V) { if (Gs) { Gs->SetOverallScalabilityLevel(V); Gs->ApplySettings(false); } })]
-			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Sharpness"), { TEXT("50%"), TEXT("67%"), TEXT("80%"), TEXT("100%") }, [Gs]() { const float R = Gs ? Gs->GetResolutionScaleNormalized() * 100.f : 67.f; return R < 58.f ? 0 : R < 74.f ? 1 : R < 90.f ? 2 : 3; }, [Gs](int32 V) { static const float K[] = { 0.5f, 0.67f, 0.8f, 1.f }; if (Gs) { Gs->SetResolutionScaleNormalized(K[V]); Gs->ApplySettings(false); } })]
 			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("V-Sync"), { TEXT("Off"), TEXT("On") }, [Gs]() { return Gs && Gs->IsVSyncEnabled() ? 1 : 0; }, [Gs](int32 V) { if (Gs) { Gs->SetVSyncEnabled(V == 1); Gs->ApplySettings(false); } })]
-		], 34.f)];
+			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Frame limit"), { TEXT("60"), TEXT("144"), TEXT("240"), TEXT("None") }, [Gs]() { const float F = Gs ? Gs->GetFrameRateLimit() : 0.f; return F < 1.f || F > 250.f ? 3 : F < 100.f ? 0 : F < 200.f ? 1 : 2; }, [Gs](int32 V) { static const float K[] = { 60.f, 144.f, 240.f, 0.f }; if (Gs) { Gs->SetFrameRateLimit(K[V]); Gs->ApplySettings(false); } })]
+			+ SVerticalBox::Slot().AutoHeight()[Slide(TEXT("Field of view"), [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Fov : 70.f; }, [this](float V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Fov = FMath::RoundToFloat(V); } }, 60.f, 90.f)]
+			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Show FPS and ping"), { TEXT("Off"), TEXT("On") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->bFps ? 1 : 0; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->bFps = V == 1; } })]
+		]
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("All graphics"), Steps, [Gs]() { return Gs ? Gs->GetOverallScalabilityLevel() : 3; }, [Gs](int32 V) { if (Gs) { const float R = Gs->GetResolutionScaleNormalized(); Gs->SetOverallScalabilityLevel(V); Gs->SetResolutionScaleNormalized(R); Gs->ApplySettings(false); } })]
+			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Lighting"), Steps, Quality(&UGameUserSettings::GetGlobalIlluminationQuality), [Gs](int32 V) { if (Gs) { Gs->SetGlobalIlluminationQuality(V); Gs->SetReflectionQuality(V); Gs->ApplySettings(false); } })]
+			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Shadows"), Steps, Quality(&UGameUserSettings::GetShadowQuality), SetQ(&UGameUserSettings::SetShadowQuality))]
+			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Effects"), Steps, Quality(&UGameUserSettings::GetVisualEffectQuality), SetQ(&UGameUserSettings::SetVisualEffectQuality))]
+			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Sharpness"), { TEXT("50%"), TEXT("67%"), TEXT("80%"), TEXT("100%") }, [Gs]() { const float R = Gs ? Gs->GetResolutionScaleNormalized() * 100.f : 67.f; return R < 58.f ? 0 : R < 74.f ? 1 : R < 90.f ? 2 : 3; }, [Gs](int32 V) { static const float K[] = { 0.5f, 0.67f, 0.8f, 1.f }; if (Gs) { Gs->SetResolutionScaleNormalized(K[V]); Gs->ApplySettings(false); } })]
+		];
+}
+
+SBSMenu::W SBSMenu::SetCross()
+{
+	UBSAssets* As = UBSAssets::Get(Owner.Get());
+	if (!As)
+	{
+		return SNew(SSpacer);
+	}
+	auto Whole = [this](const TCHAR* Name, int32 FBSCross::* M, int32 Lo, int32 Hi) { return Slide(Name, [this, M]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? float(X->Cross.*M) : 0.f; }, [this, M](float V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Cross.*M = FMath::RoundToInt32(V); } }, float(Lo), float(Hi)); };
+	auto Flag = [this](const TCHAR* Name, bool FBSCross::* M) { return Choice(Name, { TEXT("Off"), TEXT("On") }, [this, M]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->Cross.*M ? 1 : 0; }, [this, M](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Cross.*M = V == 1; } }, 222.f); };
+	TSharedRef<SHorizontalBox> Paint = SNew(SHorizontalBox);
+	static const FColor Cols[] = { FColor(124, 255, 107), FColor(0, 255, 255), FColor(255, 210, 63), FColor(255, 60, 240), FColor(255, 64, 64), FColor(255, 255, 255), FColor(61, 139, 255) };
+	for (const FColor& C : Cols)
+	{
+		Paint->AddSlot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)
+		[
+			SNew(SBox).WidthOverride(56.f).HeightOverride(34.f)
+			[
+				SNew(SButton).ButtonStyle(&Flat(false)).ContentPadding(3.f).HAlign(HAlign_Fill).VAlign(VAlign_Fill)
+				.OnClicked_Lambda([this, C]() { Click(); if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Cross.Colour = C; Owner->SaveMouse(); } return FReply::Handled(); })
+				[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(C))]
+			]
+		];
+	}
+	struct FMade { const TCHAR* Name; const TCHAR* Code; };
+	static const FMade Made[] = { { TEXT("Classic"), TEXT("BS1-0.8.2.4.1.1.7cff6b.100.0.0.0") }, { TEXT("Small"), TEXT("BS1-0.4.1.1.1.1.00ffff.100.0.0.0") }, { TEXT("Dot"), TEXT("BS1-1.8.3.4.1.1.ff3cf0.100.0.0.0") }, { TEXT("T"), TEXT("BS1-0.6.2.2.1.1.ffd23f.100.0.1.0") }, { TEXT("Circle"), TEXT("BS1-2.10.2.4.1.1.ffffff.100.1.0.0") }, { TEXT("Dynamic"), TEXT("BS1-0.6.2.3.1.1.7cff6b.100.0.0.1") } };
+	TSharedRef<SWrapBox> Sets = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.f, 6.f));
+	for (const FMade& M : Made)
+	{
+		const FString Code = M.Code;
+		Sets->AddSlot()[Button(M.Name, [this, Code]() { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Cross.Read(Code); Owner->SaveMouse(); Go(Settings); } }, false, 150.f)];
+	}
+	TSharedPtr<SEditableTextBox> Box;
+	W Right = SNew(SBox).WidthOverride(470.f)
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 10.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 10.f, 0.f)[SNew(SCross).Owner(Owner).K(1.f).Back(FLinearColor(0.32f, 0.27f, 0.19f))]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SCross).Owner(Owner).K(4.f).Back(FLinearColor(0.05f, 0.055f, 0.06f))]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 16.f)[Paint]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 16.f)[Sets]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)
+		[
+			SNew(SBox).HeightOverride(44.f)
+			[
+				SAssignNew(Box, SEditableTextBox).Font(Font(18.f, false)).HintText(FText::FromString(TEXT("Share code"))).Text(FText::FromString(As->Cross.Code()))
+				.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How) { UBSAssets* X = UBSAssets::Get(Owner.Get()); if (X && How == ETextCommit::OnEnter && X->Cross.Read(T.ToString())) { Owner->SaveMouse(); Go(Settings); } })
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)[Button(TEXT("Copy code"), [this, Box]() { if (const UBSAssets* X = UBSAssets::Get(Owner.Get())) { const FString C = X->Cross.Code(); Box->SetText(FText::FromString(C)); FPlatformApplicationMisc::ClipboardCopy(*C); } }, false, 180.f)]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Use code"), [this, Box]() { UBSAssets* X = UBSAssets::Get(Owner.Get()); if (X && X->Cross.Read(Box->GetText().ToString())) { Owner->SaveMouse(); Go(Settings); } }, false, 180.f)]
+		]
+	];
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 50.f, 0.f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Choice(FString(), { TEXT("Classic"), TEXT("Dot"), TEXT("Circle") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Cross.Style : 0; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Cross.Style = V; } })]
+			+ SVerticalBox::Slot().AutoHeight()[Whole(TEXT("Length"), &FBSCross::Len, 0, 20)]
+			+ SVerticalBox::Slot().AutoHeight()[Whole(TEXT("Thickness"), &FBSCross::Thick, 1, 6)]
+			+ SVerticalBox::Slot().AutoHeight()[Whole(TEXT("Gap"), &FBSCross::Gap, 0, 12)]
+			+ SVerticalBox::Slot().AutoHeight()[Whole(TEXT("Opacity"), &FBSCross::Alpha, 10, 100)]
+			+ SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 16.f, 0.f)[Flag(TEXT("Outline"), &FBSCross::bEdge)] + SHorizontalBox::Slot().AutoWidth()[Flag(TEXT("Centre dot"), &FBSCross::bDot)]]
+			+ SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 16.f, 0.f)[Flag(TEXT("No top line"), &FBSCross::bT)] + SHorizontalBox::Slot().AutoWidth()[Flag(TEXT("Opens as you move"), &FBSCross::bOpens)]]
+		]
+		+ SHorizontalBox::Slot().AutoWidth()[Right];
+}
+
+SBSMenu::W SBSMenu::SetAbout()
+{
+	const TCHAR* Text = TEXT("Sounds: The Free Firearm Sound Library (CC0). \"Oculus Audio Pack 01\" by Oculus VR, LLC, licensed under CC BY 4.0 (creativecommons.org/licenses/by/4.0), edited. Kenney and other CC0 packs.\n\nSurfaces, skies and scanned props: Poly Haven (CC0).\n\nMade with Unreal Engine. Unreal is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. Unreal Engine, Copyright 1998 - 2026, Epic Games, Inc. All rights reserved.");
+	return SNew(SBox).WidthOverride(900.f)[SNew(STextBlock).Text(FText::FromString(Text)).Font(Font(20.f, false)).ColorAndOpacity(Dim).AutoWrapText(true)];
 }
 
 // ---------------------------------------------------------------- starting and joining
@@ -818,10 +1154,10 @@ void SBSMenu::Start(bool bHost)
 			X->bHosting = bHost;
 			X->LastProblem.Empty();
 			GConfig->SetString(TEXT("BlockStrike"), TEXT("Map"), *X->MapId, GGameUserSettingsIni);
-			GConfig->SetBool(TEXT("BlockStrike"), TEXT("Deathmatch"), X->bDeathmatch, GGameUserSettingsIni);
+			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Mode"), X->PlayMode, GGameUserSettingsIni);
 			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Level"), X->Level, GGameUserSettingsIni);
 			GConfig->Flush(false, GGameUserSettingsIni);
-			UGameplayStatics::OpenLevel(Who.Get(), TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + X->MapId + (X->bDeathmatch ? TEXT("?bsmode=dm") : TEXT("")) + FString::Printf(TEXT("?bslevel=%d"), X->Level) + (bHost ? TEXT("?listen") : TEXT("")));
+			UGameplayStatics::OpenLevel(Who.Get(), TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + (X->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : X->MapId) + (X->PlayMode == UBSAssets::Deathmatch ? FString(TEXT("?bsmode=dm")) : X->PlayMode == UBSAssets::Ranked ? FString::Printf(TEXT("?bsrank=%d"), UBSProfile::Get(Who.Get()) ? UBSProfile::Get(Who.Get())->Mmr : 1000) : FString()) + FString::Printf(TEXT("?bslevel=%d"), X->Level) + (bHost ? TEXT("?listen") : TEXT("")));
 		}
 	};
 	UBSOnline* On = UBSOnline::Get(Owner.Get());

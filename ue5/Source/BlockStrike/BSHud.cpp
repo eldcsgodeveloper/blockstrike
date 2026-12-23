@@ -1,4 +1,5 @@
 #include "BSGame.h"
+#include "BSAssets.h"
 #include "BSCharacter.h"
 #include "BSKillCam.h"
 #include "BSNade.h"
@@ -108,12 +109,10 @@ void ABSHUD::DrawHUD()
 		}
 		else if (!Me->Def().bSniper)
 		{
-			const float Gap = (4.f + FMath::Tan(FMath::DegreesToRadians(Me->Spread)) / 1.246f * 540.f) * U, Ln = 9.f * U, Tk = FMath::Max(2.f, 2.f * U);
-			const FLinearColor Cr(0.45f, 1.f, 0.45f, 0.9f);
-			DrawRect(Cr, Cx - Gap - Ln, Cy - Tk * 0.5f, Ln, Tk);
-			DrawRect(Cr, Cx + Gap, Cy - Tk * 0.5f, Ln, Tk);
-			DrawRect(Cr, Cx - Tk * 0.5f, Cy - Gap - Ln, Tk, Ln);
-			DrawRect(Cr, Cx - Tk * 0.5f, Cy + Gap, Tk, Ln);
+			static const FBSCross Plain;
+			const UBSAssets* As = UBSAssets::Get(this);
+			const float Open = FMath::Tan(FMath::DegreesToRadians(Me->Spread)) / 1.246f * 540.f;
+			(As ? As->Cross : Plain).Draw(U, Open, [&](float X, float Y, float W, float H, const FLinearColor& C) { DrawRect(C, FMath::RoundToFloat(Cx + X), FMath::RoundToFloat(Cy + Y), FMath::Max(1.f, FMath::RoundToFloat(W)), FMath::Max(1.f, FMath::RoundToFloat(H))); });
 		}
 		if (Me->HitMark > 0.f)
 		{
@@ -191,7 +190,7 @@ void ABSHUD::DrawHUD()
 		const APlayerState* Ps = Other->GetPlayerState();
 		Plate(Cx - 170.f * U, Ht - 150.f * U, 340.f * U, 66.f * U);
 		Say(Ps ? Ps->GetPlayerName() : FString(), Cx, Ht - 146.f * U, Side(Other->Team), 28.f, 1);
-		Say(Ps && Ps->IsABot() && Gs->Mode == EBSMode::Bomb ? TEXT("E  Take over") : TEXT("Click  Next"), Cx, Ht - 112.f * U, Dim, 18.f, 1, false);
+		Say(Ps && Ps->IsABot() && (Gs->Mode == EBSMode::Bomb || Gs->Mode == EBSMode::Kill) ? TEXT("E  Take over") : TEXT("Click  Next"), Cx, Ht - 112.f * U, Dim, 18.f, 1, false);
 	}
 	if (Pc->KillT > 0.f)
 	{
@@ -210,6 +209,17 @@ void ABSHUD::DrawHUD()
 	}
 	Top(Gs);
 	Feed(Gs);
+	if (const UBSAssets* Set = UBSAssets::Get(this); Set && Set->bFps)
+	{
+		Smooth = FMath::Lerp(Smooth, 1.f / FMath::Max(0.0005f, float(FApp::GetDeltaTime())), 0.06f);
+		const APlayerState* Ps = Pc->PlayerState;
+		const int32 Ping = Ps && GetNetMode() == NM_Client ? FMath::RoundToInt32(Ps->GetPingInMilliseconds()) : -1;
+		Say(FString::Printf(TEXT("%d FPS"), FMath::RoundToInt32(Smooth)) + (Ping >= 0 ? FString::Printf(TEXT("   %d ms"), Ping) : FString()), 36.f * U, 24.f * U, Dim, 20.f);
+	}
+	if (Gs->CoinAt > 0.f && Gs->Clock() - Gs->CoinAt < 4.6f && Mine)
+	{
+		Coin(Gs->Clock() - Gs->CoinAt, Mine->Team);
+	}
 	if (Now - Gs->MsgAt < 4.f && !Gs->Msg.IsEmpty())
 	{
 		const float T = Now - Gs->MsgAt, A = FMath::Clamp(FMath::Min(T * 5.f, (4.f - T) * 2.f), 0.f, 1.f);
@@ -406,5 +416,31 @@ void ABSHUD::Scores()
 			Y += 36.f * U;
 		}
 		Y += 26.f * U;
+	}
+}
+
+/** The toss that decides who attacks first. It lands on your own side. */
+void ABSHUD::Coin(float T, int32 Team)
+{
+	const float Fly = 2.6f, K = FMath::Clamp(T / Fly, 0.f, 1.f), Out = FMath::Clamp((4.6f - T) * 3.f, 0.f, 1.f);
+	const float Cx = Canvas->ClipX * 0.5f, R = 74.f * U, Cy = Canvas->ClipY * 0.5f - 60.f * U - FMath::Sin(K * UE_PI) * 210.f * U;
+	// it slows as it comes down, and always ends face on
+	const float Turn = (1.f - FMath::Pow(1.f - K, 1.6f)) * UE_PI * 14.f, F = FMath::Cos(Turn);
+	const int32 Face = F >= 0.f ? Team : 1 - Team;
+	const float H = FMath::Max(FMath::Abs(F) * R, 5.f * U), Rim = FMath::Abs(FMath::Sin(Turn)) * 12.f * U;
+	const FLinearColor C = Side(Face), Dark = C * 0.35f;
+	const float Step = FMath::Max(1.f, 1.5f * U);
+	auto Disc = [&](float Y0, float Rx, float Ry, FLinearColor Q) { Q.A = Out; for (float Y = -Ry; Y < Ry; Y += Step) { const float W = Rx * FMath::Sqrt(FMath::Max(0.f, 1.f - FMath::Square((Y + Step * 0.5f) / Ry))); DrawRect(Q, Cx - W, Y0 + Y, W * 2.f, Step); } };
+	Disc(Cy + Rim, R, H, Dark);
+	Disc(Cy, R, H, C * 0.7f);
+	Disc(Cy, R * 0.86f, H * 0.86f, C);
+	Disc(Cy, R * 0.8f, H * 0.8f, C * 0.55f);
+	if (FMath::Abs(F) > 0.75f)
+	{
+		Say(Face == 1 ? TEXT("CT") : TEXT("T"), Cx, Cy - 38.f * U, A_(Ink, Out * FMath::Min(1.f, (FMath::Abs(F) - 0.75f) * 6.f)), 64.f, 1);
+	}
+	if (K >= 1.f)
+	{
+		Say(Team == 1 ? TEXT("You defend first") : TEXT("You attack first"), Cx, Cy + 96.f * U, A_(Ink, Out), 30.f, 1);
 	}
 }

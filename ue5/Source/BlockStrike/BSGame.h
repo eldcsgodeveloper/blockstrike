@@ -86,6 +86,10 @@ public:
 	UPROPERTY(Replicated) uint8 ScoreT = 0;
 	UPROPERTY(Replicated) uint8 ScoreCT = 0;
 	UPROPERTY(Replicated) uint8 Round = 0;
+	/** This match counts for everyone's rank. */
+	UPROPERTY(Replicated) bool bRanked = false;
+	/** When the coin was tossed, for the picture of it; 0 before that. */
+	UPROPERTY(Replicated) float CoinAt = 0.f;
 	/** Kill House: the wave, and how many are left. */
 	UPROPERTY(Replicated) uint8 Wave = 0;
 	UPROPERTY(Replicated) uint8 Left = 0;
@@ -126,6 +130,10 @@ public:
 	TSharedPtr<FBSMap> Map;
 	EBSMode Mode = EBSMode::Team;
 	int32 Level = 1; // how good the bots are: 0 easy, 1 normal, 2 hard
+	/** The same without steps, a little past hard at the top. Ranked matches set it from the host's rating. */
+	float Skill = 1.f;
+	/** What the other side is worth when ratings are worked out. */
+	int32 Rating = 1050;
 	/** This round's plan: the site the attackers go for, and which way. */
 	int32 Site = 0, Way = 0;
 	float LiveAt = 0.f;
@@ -157,7 +165,7 @@ private:
 	void RespawnAll(bool bOnlyMissing = false);
 	ABSGameState* Gs() const;
 	class ABSBot* SpawnBot(uint8 Team, int32 N);
-	bool bOpen = false;
+	bool bOpen = false, bRanked = false, bEmpty = false;
 	bool Soak() const;
 };
 
@@ -200,6 +208,8 @@ public:
 	virtual void PlayerTick(float Dt) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	void ToggleMenu(bool bOpen);
+	/** Puts the map chosen in the menu behind it. */
+	void ShowMap();
 	bool bMenu = false, bScores = false;
 	/** Mouse speed as in the browser game (1 = 0.126 degrees a count), and how much of it is left in a scope. */
 	float Sens = 1.f, ScopeSens = 1.f;
@@ -246,6 +256,11 @@ private:
 	bool bBoom = false;
 	void TickSoak(float Dt);
 	void Spectate(float Dt);
+	/** The menu's camera: at eye level in the empty map, swaying slowly. */
+	void MenuCam(float Dt);
+	void NextOnTour();
+	UPROPERTY() TObjectPtr<class ACameraActor> Lens;
+	float LensT = 0.f;
 	TSharedPtr<SBSMenu> Menu;
 	TWeakObjectPtr<ABSCharacter> Known, Watched;
 	float DeadFor = 0.f;
@@ -269,5 +284,6 @@ private:
 	void Top(const class ABSGameState* Gs);
 	void Feed(class ABSGameState* Gs);
 	void Pick(const class ABSPlayerController* Pc);
-	float U = 1.f;
+	void Coin(float T, int32 Team);
+	float U = 1.f, Smooth = 60.f;
 };

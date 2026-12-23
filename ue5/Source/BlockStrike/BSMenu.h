@@ -31,10 +31,18 @@ private:
 	W PageProfile();
 	W PageSettings();
 	W PageMarket();
+	W SetControls();
+	W SetAudio();
+	W SetVideo();
+	W SetCross();
+	W SetAbout();
+	W History();
+	W RunsList();
+	void Inspect(const FString& Id);
 	W Button(const FString& Text, TFunction<void()> Do, bool bStrong = false, float Width = 220.f);
 	W Label(const FString& Text, float Px, const FLinearColor& C, bool bBold = true);
 	W Slide(const FString& Text, TFunction<float()> Get, TFunction<void(float)> Set, float Min, float Max);
-	W Choice(const FString& Text, TArray<FString> Names, TFunction<int32()> Get, TFunction<void(int32)> Set);
+	W Choice(const FString& Text, TArray<FString> Names, TFunction<int32()> Get, TFunction<void(int32)> Set, float Width = 460.f);
 	/** A picture card. Line is the colour along its foot. */
 	W Card(const FString& Picture, const FString& Title, const FString& Small, const FLinearColor& Line, bool bOn, float Dim, TFunction<void()> Do, float Width = 220.f);
 	W Panel(W Inside, float Pad = 14.f, float Alpha = 0.72f);
@@ -51,6 +59,8 @@ private:
 	TSharedPtr<SBox> Page;
 	TSharedPtr<SBox> Over;
 	int32 Tab = Play;
+	/** Which page of the settings. */
+	int32 Sub = 0;
 	FString Slot = TEXT("ak"), Case;
 	/** The finish about to be put on the market, and its price. */
 	FString Selling;

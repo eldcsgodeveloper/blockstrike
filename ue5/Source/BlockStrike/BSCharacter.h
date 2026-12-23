@@ -62,6 +62,12 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_Held) uint8 Held = BSGuns::AK;
 	UPROPERTY(Replicated) FVector_NetQuantizeNormal DeathDir = FVector::ForwardVector;
 	UPROPERTY(Replicated) bool bHasBomb = false;
+	/** The rifle picked up off the ground keeps the finish it had: which one, and what it wears. */
+	UPROPERTY(ReplicatedUsing = OnRep_Found) uint8 FoundGun = 255;
+	UPROPERTY(ReplicatedUsing = OnRep_Found) FString Found;
+	UFUNCTION() void OnRep_Found() { Repaint(); }
+	/** The finish on one of his weapons. */
+	FString Wears(int32 Item) const;
 	/** Planting or defusing since this moment of the host's clock; 0 when he isn't. */
 	UPROPERTY(Replicated) float UseSince = 0.f;
 	/** Can't be hurt until then. */

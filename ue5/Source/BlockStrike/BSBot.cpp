@@ -22,6 +22,16 @@ namespace
 		int32 Nades;
 	};
 	const FLevel Levels[3] = { { 0.7f, 5.f, 8.f, 1.3f, 0.12f, 1.5f, 0.2f, 0.f, 0 }, { 0.38f, 9.f, 5.f, 2.4f, 0.32f, 0.95f, 0.6f, 0.2f, 1 }, { 0.2f, 15.f, 2.8f, 4.4f, 0.55f, 0.6f, 1.f, 0.5f, 2 } };
+	/** Between two of them, or a little past the last. */
+	FLevel Blend(float Skill)
+	{
+		const int32 I = Skill < 1.f ? 0 : 1;
+		const FLevel& A = Levels[I];
+		const FLevel& B = Levels[I + 1];
+		const float K = Skill - I;
+		auto M = [K](float P, float Q) { return P + (Q - P) * K; };
+		return { FMath::Max(0.12f, M(A.React, B.React)), M(A.Turn, B.Turn), FMath::Max(1.6f, M(A.Err, B.Err)), M(A.Settle, B.Settle), FMath::Min(0.8f, M(A.Head, B.Head)), FMath::Max(0.4f, M(A.Spread, B.Spread)), FMath::Min(1.f, M(A.Still, B.Still)), FMath::Min(0.7f, M(A.Crouch, B.Crouch)), FMath::RoundToInt32(M(float(A.Nades), float(B.Nades))) };
+	}
 	enum EJob { Roam, Attack, Hold, Lurk };
 }
 
@@ -52,11 +62,11 @@ void ABSBot::Brief(int32 Number)
 	SeenT = LostT = StuckT = HoldT = NadeT = WaitT = PeekT = UseT = NextPlan = BurstT = RestT = BlindT = ChaseT = 0.f;
 	NadeKind = -1;
 	bThrown = bHolding = bCrouchy = false;
-	bHeadShot = Gm && FMath::FRand() < Levels[Gm->Level].Head;
+	bHeadShot = Gm && FMath::FRand() < Blend(Gm->Skill).Head;
 	Job = Roam;
 	if (!Gm || !S || !Gm->Map.IsValid() || Gm->Mode != EBSMode::Bomb || !Gm->Map->Sites.Num())
 	{
-		bHolding = Gm && Gm->Mode == EBSMode::Kill && Number % 2 == 0;
+		bHolding = Gm && S && S->Team == 0 && Gm->Mode == EBSMode::Kill && Number % 2 == 0;
 		return;
 	}
 	if (S->Team == 0)
@@ -171,7 +181,7 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 	const TSharedPtr<FBSMap> M = Gm->Map;
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FVector At = Me->GetActorLocation();
-	const FLevel& L = Levels[Gm->Level];
+	const FLevel L = Blend(Gm->Skill);
 	Me->bWantUse = false;
 	Watch = FVector::ZeroVector;
 
@@ -344,7 +354,7 @@ void ABSBot::Tick(float Dt)
 		Path.Reset();
 		return;
 	}
-	const FLevel& L = Levels[Gm->Level];
+	const FLevel L = Blend(Gm->Skill);
 	const float Now = GetWorld()->GetTimeSeconds();
 	BlindT = FMath::Max(0.f, BlindT - Dt);
 	WaitT = Gs->Phase == EBSPhase::Freeze ? WaitT : FMath::Max(0.f, WaitT - Dt);
@@ -361,9 +371,12 @@ void ABSBot::Tick(float Dt)
 		ABSCharacter* See = BlindT > 0.f ? nullptr : Look();
 		if (See && See != Foe.Get())
 		{
-			SeenT = 0.f;
+			// a man already standing still with his sights on the way in is quicker than the one who walks into them
+			const FVector Dir = (See->GetActorLocation() - Me->GetActorLocation()).GetSafeNormal();
+			const bool bReady = Me->GetVelocity().Size2D() < 60.f && (GetControlRotation().Vector() | Dir) > 0.8f;
+			SeenT = bReady ? L.React * 0.34f : 0.f;
 			const float A = FMath::FRand() * 2.f * PI;
-			Err = FVector2D(FMath::Cos(A), FMath::Sin(A) * 0.6f) * L.Err * FMath::FRandRange(0.6f, 1.2f);
+			Err = FVector2D(FMath::Cos(A), FMath::Sin(A) * 0.6f) * L.Err * FMath::FRandRange(0.6f, 1.2f) * (bReady ? 0.7f : 1.f);
 			bHeadShot = FMath::FRand() < L.Head;
 			bCrouchy = FMath::FRand() < L.Crouch;
 			BurstT = RestT = 0.f;

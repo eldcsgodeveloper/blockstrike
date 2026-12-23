@@ -252,6 +252,62 @@ def map_meshes():
         for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
         os.makedirs(ROOT + 'Saved/Imported', exist_ok=True); open(done, 'w').write(key); note('%s: %d meshes' % (f, n)); json.dump(REP, open(ROOT + 'Saved/import_report.json', 'w'), indent=1); unreal.SystemLibrary.collect_garbage()
 
+@stage('rooms')
+def rooms():
+    """every window shows a room: walls, a door, shelves or a picture, curtains. Worked out per pixel, there is nothing behind the glass."""
+    m = fresh_material('M_Room', unreal.BlendMode.BLEND_OPAQUE); P = unreal.MaterialProperty
+    def E(c, x, y, **k):
+        e = MEL.create_material_expression(m, c, x, y)
+        for a, v in k.items(): e.set_editor_property(a, v)
+        return e
+    def custom(code, ins, x, y, out):
+        c = E(unreal.MaterialExpressionCustom, x, y); c.set_editor_property('code', code); c.set_editor_property('output_type', out); L = []
+        for nm, _ in ins: q = unreal.CustomInput(); q.set_editor_property('input_name', nm); L.append(q)
+        c.set_editor_property('inputs', L)
+        for nm, e in ins: MEL.connect_material_expressions(e, '', c, nm)
+        return c
+    W = E(unreal.MaterialExpressionWorldPosition, -900, 0); C = E(unreal.MaterialExpressionCameraPositionWS, -900, 100); N = E(unreal.MaterialExpressionVertexNormalWS, -900, 200); U = E(unreal.MaterialExpressionTextureCoordinate, -900, 300); VC = E(unreal.MaterialExpressionVertexColor, -900, 400)
+    look = custom(ROOM_HLSL, [('Wp', W), ('Cp', C), ('Np', N), ('Uv', U), ('Vc', VC)], -500, 0, unreal.CustomMaterialOutputType.CMOT_FLOAT4)
+    rgb = E(unreal.MaterialExpressionComponentMask, -250, 0, r=True, g=True, b=True, a=False); MEL.connect_material_expressions(look, '', rgb, ''); hole = E(unreal.MaterialExpressionComponentMask, -250, 150, r=False, g=False, b=False, a=True); MEL.connect_material_expressions(look, '', hole, '')
+    inv = E(unreal.MaterialExpressionEyeAdaptationInverse, -250, 300)
+    MEL.connect_material_property(custom('return c * I * saturate(I * .6) * .85;', [('c', rgb), ('I', inv)], 0, 0, unreal.CustomMaterialOutputType.CMOT_FLOAT3), '', P.MP_EMISSIVE_COLOR)
+    MEL.connect_material_property(custom('float d = .3 * (.35 + .4 * smoothstep(.36, .5, max(abs(Uv.x - .5), abs(Uv.y - .5)))) * (1 - h); return float3(.24, .19, .12) * d;', [('Uv', U), ('h', hole)], 0, 150, unreal.CustomMaterialOutputType.CMOT_FLOAT3), '', P.MP_BASE_COLOR)
+    MEL.connect_material_property(custom('return lerp(.07, 1, h);', [('h', hole)], 0, 300, unreal.CustomMaterialOutputType.CMOT_FLOAT1), '', P.MP_ROUGHNESS)
+    MEL.connect_material_property(custom('return .5 * (1 - h);', [('h', hole)], 0, 400, unreal.CustomMaterialOutputType.CMOT_FLOAT1), '', P.MP_SPECULAR)
+    try: m.set_editor_property('used_with_nanite', True); m.set_editor_property('used_with_instanced_static_meshes', True)
+    except Exception: note('room usage flags')
+    MEL.recompile_material(m); EAL.save_loaded_asset(m, False)
+    for name, d in MAN['materials'].items():
+        if d.get('win') and not d.get('gun'):
+            mi = EAL.load_asset('/Game/BS/Materials/I/MI_' + name)
+            if mi: MEL.set_material_instance_parent(mi, m); MEL.update_material_instance(mi); EAL.save_loaded_asset(mi, False); note('rooms behind ' + name)
+
+def fresh_material(n, blend):
+    path = '/Game/BS/Materials/' + n
+    if EAL.does_asset_exist(path): m = EAL.load_asset(path); MEL.delete_all_material_expressions(m)
+    else: m = TOOLS.create_asset(n, '/Game/BS/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property('blend_mode', blend); return m
+
+ROOM_HLSL = """struct FR { float H(float3 p) { return frac(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453); } }; FR r;
+float3 vRP = Wp.xzy * .01, cam = Cp.xzy * .01, rN = normalize(Np.xzy), rV = normalize(vRP - cam), rT = normalize(float3(rN.z, 0, -rN.x) + 1e-5), g = 0, day = float3(.30, .33, .38) * 2.4; float hole = 0;
+if (abs(rN.y) >= .5) return 0;
+float3 cell = floor(vRP * float3(.5, .33, .5) - rN * .05 + .001); float h1 = r.H(cell), h2 = r.H(cell + 7.1), h3 = r.H(cell + 13.7), lit = step(.93, h3);
+float3 Q = float3((Uv.x - .5) * 1.15, (Uv.y - .5) * 1.4 * UPV, 0), D = float3(dot(rV, rT), rV.y, max(-dot(rV, rN), .04)); D += (step(0, D) * 2 - 1) * 1e-4;
+float dp = 1.7 + h2 * 1.4; float3 lo = float3(-1.25, -1.45, 0), hi = float3(1.25, 1.05, dp), t3 = (lerp(lo, hi, step(0, D)) - Q) / D;
+float t = min(t3.x, min(t3.y, t3.z)); float3 X = Q + D * t;
+float3 wall = lerp(float3(.62, .55, .44), lerp(float3(.42, .52, .54), float3(.60, .42, .34), step(.5, h2)), step(.4, h1)), c = wall;
+if (t == t3.y) c = D.y < 0 ? float3(.24, .17, .12) * (.8 + .4 * step(.5, frac(X.x * 2.5))) : float3(.66, .64, .60);
+else if (t == t3.z) { float2 q = X.xy - float2((h1 - .5) * 1.1, 0);
+  if (h2 < .4) c = lerp(c, (abs(q.x) < .34 && q.y < .62) ? float3(.10, .08, .07) : float3(.34, .24, .16), step(abs(q.x), .4) * step(q.y, .68));
+  else if (h2 < .7) { float2 f = abs(q - float2(0, .2)); if (f.x < .3 && f.y < .22) c = (f.x < .26 && f.y < .18) ? lerp(float3(.30, .38, .36), float3(.55, .42, .28), smoothstep(-.1, .1, q.y - .2 + sin(q.x * 9) * .06)) : float3(.20, .14, .09); }
+  else if (abs(q.x) < .62 && q.y < .7) { float s = frac(q.y * 2.6), b = r.H(float3(floor(q.x * 11), floor(q.y * 2.6), h3)); c = s < .1 ? float3(.30, .20, .12) : s < .35 + b * .5 ? lerp(float3(.45, .2, .14), float3(.2, .32, .38), b) : float3(.12, .09, .07); } }
+float fall = exp(-X.z * .75) * (.55 + .45 * smoothstep(-1.4, .2, X.y)); g = c * day * fall * .62;
+float3 lamp = X - float3(0, .85, dp * .5); g += lit * c * float3(1, .72, .42) * (.32 + 1.1 / (1 + 2.4 * dot(lamp, lamp)));
+float3 K = Q + D * (.1 / D.z); float fold = .72 + .28 * sin(K.x * 46 + sin(K.y * 3 + h1 * 9) * .9), op = .12 + h3 * .5; float3 cl = lerp(float3(.70, .64, .52), lerp(float3(.50, .26, .20), float3(.42, .48, .42), step(.6, h1)), step(.45, h1)) * fold;
+if (h2 > .25 && abs(K.x - (h1 - .5) * .3) > op) g = cl * (day * .42 + lit * float3(.5, .33, .18)); else if (h2 <= .25 && K.y > .1 - h3 * .7) g = float3(.62, .58, .48) * (.6 + .4 * step(.25, frac(K.y * 14))) * (day * .4 + lit * float3(.45, .3, .16));
+if (r.H(cell + 3.3) > .91) { float2 q = Uv.xy - float2(.3 + h1 * .4, .35 + h2 * .3); float an = atan2(q.y, q.x), k = floor(an * 2.1), rr = .10 + .16 * r.H(float3(k, h1, h2)), l = length(q * float2(1, 1.2)); hole = step(l, rr); float cr = smoothstep(.012, 0, abs(frac(an * 2.1 + sin(l * 23 + k * 2) * .16 + h3) - .5) * l) * step(l, rr + .22) * (1 - hole); g += cr * smoothstep(rr + .22, rr, l) * day * .16; }
+return float4(g, hole);""".replace('UPV', '-1')
+
 @stage('guns')
 def guns():
     """weapons part by part, and the first-person arms"""
@@ -495,6 +551,7 @@ if want('textures') or 'retex' in only: textures()
 if 'sounds' in only or not EAL.does_directory_exist('/Game/BS/Sounds'): sounds()
 if want('materials') or want('maps') or 'guns' in only or 'soldiers' in only or 'skins' in only: materials()
 if want('maps'): map_meshes()
+if 'rooms' in only or not only: rooms()
 if 'fx' in only: fx_materials()
 if 'moving' in only: moving()
 if 'gloves' in only: gloves()

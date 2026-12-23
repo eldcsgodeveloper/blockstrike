@@ -2,7 +2,7 @@
 import json,base64,numpy as np,os,struct,shutil,re
 from PIL import Image
 src=open('pack2.py').read().replace("n=f'M_","n=f'V_"); exec(src[:src.index('# ------------------------------------------------ props')].replace("O='Import2/'","O='Import3/'"))
-V='export/vm/'; TX={t['id']:t for t in json.load(open(V+'tex.json'))}; OUT='BlockStrikeUE/Content/Data/VM/'; shutil.rmtree(OUT,ignore_errors=True); os.makedirs(OUT); shutil.rmtree('Import3',ignore_errors=True); [os.makedirs(O+d) for d in ('Textures','Meshes')]
+V='export/vm/'; TX={t['id']:t for f in('tex.json','tex_alt.json') if os.path.exists(V+f) for t in json.load(open(V+f))}; OUT='BlockStrikeUE/Content/Data/VM/'; shutil.rmtree(OUT,ignore_errors=True); os.makedirs(OUT); shutil.rmtree('Import3',ignore_errors=True); [os.makedirs(O+d) for d in ('Textures','Meshes')]
 G='/home/claude/blockstrike/guns/'; ITEMS='ak g3 m4 g36 awp r700 deagle karambit m9 butterfly flip stiletto bowie he flash nade'.split()
 P4=np.array([[1,0,0,0],[0,0,1,0],[0,1,0,0],[0,0,0,1]],'f8')
 def f32(b,*s): return np.frombuffer(base64.b64decode(b),'<f4').reshape(s)

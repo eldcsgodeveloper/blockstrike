@@ -218,8 +218,7 @@ void ABSKillCam::Tick(float Dt)
 				M.bDead = It->bDead;
 				M.bGround = It->GetCharacterMovement()->IsMovingOnGround();
 				M.bReload = It->bReloading;
-				const ABSPlayerState* Ps = It->GetPlayerState<ABSPlayerState>();
-				M.Finish = Ps ? Ps->Finish(UBSProfile::WeaponKey(It->Held)) : FString();
+				M.Finish = It->Wears(It->Held);
 			}
 			while (Tape.Num() && Now - Tape[0].T > 7.f)
 			{

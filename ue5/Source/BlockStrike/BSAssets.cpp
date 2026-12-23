@@ -1,5 +1,7 @@
 #include "BSAssets.h"
 #include "BSProfile.h"
+#include "BSWorld.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "AudioDevice.h"
@@ -32,6 +34,14 @@ void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 	if (GEngine)
 	{
 		GEngine->OnNetworkFailure().AddUObject(this, &UBSAssets::OnNetError);
+	}
+	GConfig->GetString(TEXT("BlockStrike"), TEXT("Map"), MapId, GGameUserSettingsIni);
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Mode"), PlayMode, GGameUserSettingsIni);
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Level"), Level, GGameUserSettingsIni);
+	PlayMode = FMath::Clamp(PlayMode, 0, 3);
+	if (!FBSMap::Find(MapId) || FBSMap::Find(MapId)->Team == 2)
+	{
+		MapId = TEXT("dunes");
 	}
 }
 
@@ -94,6 +104,17 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 	}
 	USoundWave* S = Cast<USoundWave>(Load(FString::Printf(TEXT("/Game/BS/Sounds/%s_%d"), *Name, FMath::RandHelper(*N))));
 	if (!S)
+	{
+		return;
+	}
+	{
+		FString Kind, Rest;
+		Name.Split(TEXT("_"), &Kind, &Rest);
+		const int32 I = Kind == TEXT("own") || Kind == TEXT("near") || Kind == TEXT("far") || Kind == TEXT("hand") ? 0 : Kind == TEXT("foot") ? 1 : Kind == TEXT("big") || Kind == TEXT("bomb") || Kind == TEXT("nade") ? 2 : Kind == TEXT("imp") || Kind == TEXT("body") || Kind == TEXT("blade") || Kind == TEXT("brk") ? 3 : Kind == TEXT("music") ? 4 : Kind == TEXT("ui") || Kind == TEXT("case") ? 5 : -1;
+		// a slider at half should sound like half
+		Volume *= I < 0 ? 1.f : Kinds[I] * FMath::Sqrt(Kinds[I]);
+	}
+	if (Volume <= 0.001f)
 	{
 		return;
 	}

@@ -189,6 +189,24 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 			Items.Add({ V->AsObject()->GetStringField(TEXT("u")), V->AsObject()->GetStringField(TEXT("s")) });
 		}
 	}
+	auto Whole = [](const TSharedPtr<FJsonObject>& Q, const TCHAR* K) { double D = 0.0; Q->TryGetNumberField(K, D); return D; };
+	auto Words = [](const TSharedPtr<FJsonObject>& Q, const TCHAR* K) { FString S; Q->TryGetStringField(K, S); return S; };
+	if (J->TryGetArrayField(TEXT("log"), A))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *A)
+		{
+			const TSharedPtr<FJsonObject> Q = V->AsObject();
+			Log.Add({ Words(Q, TEXT("g")), Words(Q, TEXT("m")), Words(Q, TEXT("r")), Words(Q, TEXT("s")), int32(Whole(Q, TEXT("k"))), int32(Whole(Q, TEXT("x"))), int32(Whole(Q, TEXT("d"))), int64(Whole(Q, TEXT("t"))) });
+		}
+	}
+	if (J->TryGetArrayField(TEXT("runs"), A))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *A)
+		{
+			const TSharedPtr<FJsonObject> Q = V->AsObject();
+			Runs.Add({ int32(Whole(Q, TEXT("w"))), int32(Whole(Q, TEXT("k"))), Words(Q, TEXT("m")), int64(Whole(Q, TEXT("t"))) });
+		}
+	}
 	const TSharedPtr<FJsonObject>* O;
 	if (J->TryGetObjectField(TEXT("equip"), O))
 	{
@@ -234,6 +252,31 @@ void UBSProfile::Save() const
 		A.Add(MakeShared<FJsonValueObject>(O));
 	}
 	J->SetArrayField(TEXT("items"), A);
+	TArray<TSharedPtr<FJsonValue>> Lg, Rn;
+	for (const FBSLog& I : Log)
+	{
+		TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+		O->SetStringField(TEXT("g"), I.Mode);
+		O->SetStringField(TEXT("m"), I.Map);
+		O->SetStringField(TEXT("r"), I.Result);
+		O->SetStringField(TEXT("s"), I.Score);
+		O->SetNumberField(TEXT("k"), I.Kills);
+		O->SetNumberField(TEXT("x"), I.Deaths);
+		O->SetNumberField(TEXT("d"), I.Change);
+		O->SetNumberField(TEXT("t"), double(I.When));
+		Lg.Add(MakeShared<FJsonValueObject>(O));
+	}
+	for (const FBSRun& I : Runs)
+	{
+		TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+		O->SetNumberField(TEXT("w"), I.Wave);
+		O->SetNumberField(TEXT("k"), I.Kills);
+		O->SetStringField(TEXT("m"), I.With);
+		O->SetNumberField(TEXT("t"), double(I.When));
+		Rn.Add(MakeShared<FJsonValueObject>(O));
+	}
+	J->SetArrayField(TEXT("log"), Lg);
+	J->SetArrayField(TEXT("runs"), Rn);
 	TSharedRef<FJsonObject> E = MakeShared<FJsonObject>(), C = MakeShared<FJsonObject>();
 	for (const auto& P : Equipped)
 	{
@@ -407,8 +450,28 @@ void UBSProfile::Count(const FString& Key, int32 N)
 }
 
 /** Elo on the averages, as in the browser game: placement matches move twice as far, a clear score a little more. */
-void UBSProfile::EndMatch(bool bWon, int32 Theirs, float Margin)
+void UBSProfile::Note(const FBSLog& L)
 {
+	Log.Insert(L, 0);
+	Log.SetNum(FMath::Min(Log.Num(), 40));
+	Save();
+}
+
+void UBSProfile::Run(const FBSRun& R)
+{
+	Runs.Add(R);
+	Runs.StableSort([](const FBSRun& A, const FBSRun& B) { return A.Wave != B.Wave ? A.Wave > B.Wave : A.Kills > B.Kills; });
+	Runs.SetNum(FMath::Min(Runs.Num(), 10));
+	Save();
+}
+
+void UBSProfile::EndMatch(bool bWon, int32 Theirs, float Margin, bool bRanked)
+{
+	if (!bRanked)
+	{
+		AddCoins(bWon ? 40 : 10, bWon ? TEXT("Match won") : TEXT("Match played"));
+		return;
+	}
 	const float Ex = 1.f / (1.f + FMath::Pow(10.f, (Theirs - Mmr) / 400.f));
 	int32 D = FMath::RoundToInt32((Placed() ? 32.f : 64.f) * (1.f + Margin / 16.f) * ((bWon ? 1.f : 0.f) - Ex));
 	D = bWon ? FMath::Max(D, 3) : FMath::Min(D, -2);

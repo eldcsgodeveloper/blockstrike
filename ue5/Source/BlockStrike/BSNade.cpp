@@ -549,6 +549,7 @@ void ABSDrop::Tick(float Dt)
 		{
 			UStaticMesh* M = As->Mesh(FString(TEXT("TP_")) + BSGuns::List[FMath::Min<int32>(Gun, BSGuns::Num - 1)].Key);
 			Mesh->SetStaticMesh(M);
+			As->Paint(Mesh, Skin, BSGuns::List[FMath::Min<int32>(Gun, BSGuns::Num - 1)].Key);
 			if (M)
 			{
 				// lying on its side, turned about its middle
