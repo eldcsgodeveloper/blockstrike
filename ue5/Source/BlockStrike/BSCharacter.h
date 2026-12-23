@@ -5,9 +5,24 @@
 #include "BSGuns.h"
 #include "BSCharacter.generated.h"
 
+class ABSDrop;
+class UBSRig;
 class UCameraComponent;
 class UPointLightComponent;
 class UStaticMeshComponent;
+
+/** What a bullet went through on its way. */
+struct FBSPath
+{
+	struct FThrough { FVector In, Normal, Out; bool bMetal; };
+	TArray<FThrough> Walls;
+	FVector End = FVector::ZeroVector, Normal = FVector::UpVector;
+	class ABSCharacter* Victim = nullptr;
+	int32 Part = 0;
+	uint8 Kind = 0;
+	float Power = 1.f;
+	bool bSolid = false;
+};
 
 UCLASS()
 class ABSCharacter : public ACharacter
@@ -26,72 +41,109 @@ public:
 	void WantFire(bool bOn) { bTrigger = bTrigger || (bOn && !bFire); bFire = bOn; if (!bOn) { bTrigger = false; } }
 	void PressJump() { JumpAsked = 0.12f; }
 	void StartReload();
-	void Hurt(float Amount, ABSCharacter* From, bool bHead);
+	void Hurt(float Amount, ABSCharacter* From, bool bHead, int32 Gun = -1, uint8 Flags = 0);
 
 	/** Where a ray meets this man: 0 nothing, 1 body, 2 head, 3 leg. T is the distance. */
 	int32 RayHit(const FVector& O, const FVector& D, float Max, float& T) const;
 	FVector EyePos() const;
+	/** Where he looks: his own mouse, or what the network says. */
+	FRotator LookRot() const;
 	bool IsCT() const { return Team == 1; }
+	bool IsEnemy(const ABSCharacter* Other) const;
+	/** The person at this PC sees through his eyes, as himself or while watching. */
+	bool IsSeen() const;
+	bool IsMine() const { return IsLocallyControlled() && IsPlayerControlled(); }
 
 	UPROPERTY(ReplicatedUsing = OnRep_Team) uint8 Team = 255;
-	UPROPERTY(ReplicatedUsing = OnRep_Health) float Health = 100.f;
+	UPROPERTY(Replicated) float Health = 100.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Dead) bool bDead = false;
 	UPROPERTY(Replicated) bool bReloading = false;
 	/** What is in his hands: an index into BSGuns::List. */
 	UPROPERTY(ReplicatedUsing = OnRep_Held) uint8 Held = BSGuns::AK;
 	UPROPERTY(Replicated) FVector_NetQuantizeNormal DeathDir = FVector::ForwardVector;
+	UPROPERTY(Replicated) bool bHasBomb = false;
+	/** Planting or defusing since this moment of the host's clock; 0 when he isn't. */
+	UPROPERTY(Replicated) float UseSince = 0.f;
+	/** Can't be hurt until then. */
+	float SafeUntil = 0.f;
+	bool bWantUse = false;
+	UFUNCTION(Server, Reliable) void ServerUse(bool bOn);
 
 	const FBSGun& Def() const { return BSGuns::List[FMath::Min<int32>(Held, BSGuns::Num - 1)]; }
 	void Equip(int32 Gun);
 	void EquipSlot(int32 Slot);
 	void NextSlot(int32 Step);
 	void Aim();
+	void Inspect();
 	bool IsKnife() const { return Def().Slot == 3; }
+	bool IsNade() const { return Def().Slot == 4; }
 	int32 GetMag() const { return Mags[Held]; }
 	int32 GetReserve() const { return Reserves[Held]; }
 	int32 Rifle = BSGuns::AK, Knife = BSGuns::Karambit, Scope = 0;
 	int32 Mags[BSGuns::Num], Reserves[BSGuns::Num];
-	float Shot = 0.f, ReloadLeft = 0.f, HitMark = 0.f, HurtFlash = 0.f, Spread = 0.12f;
+	/** Grenades left: high explosive, flash, smoke. */
+	int32 Nades[3] = { 1, 1, 1 };
+	float Shot = 0.f, ReloadLeft = 0.f, HitMark = 0.f, HurtFlash = 0.f, Spread = 0.12f, Shake = 0.f;
+	FVector HurtFrom = FVector::ZeroVector;
 	bool bHitHead = false;
 	/** Extra spread for bots, in degrees. */
 	float BotSpread = 0.f;
 
-	UFUNCTION(Server, Reliable) void ServerFire(FVector_NetQuantize Start, FVector_NetQuantize End, ABSCharacter* Victim, uint8 Part);
-	UFUNCTION(NetMulticast, Unreliable) void MultiFire(FVector_NetQuantize End, FVector_NetQuantizeNormal Normal, bool bSolid);
+	void Blind(float Seconds);
+	/** How long a flash at this spot blinds him, in seconds. */
+	float FlashAmount(const FVector& At) const;
+	float BlindLeft = 0.f, BlindFull = 1.f;
+
+	/** The host's throw, for people and bots. */
+	UFUNCTION(Server, Reliable) void ServerThrow(uint8 Kind, FVector_NetQuantize10 At, FVector_NetQuantize10 V);
+	UFUNCTION(Server, Reliable) void ServerFire(FVector_NetQuantize Start, FVector_NetQuantize End, ABSCharacter* Victim, uint8 Part, uint8 Flags);
+	UFUNCTION(NetMulticast, Unreliable) void MultiFire(FVector_NetQuantize Start, FVector_NetQuantize End, FVector_NetQuantizeNormal Normal, uint8 Kind, bool bSolid);
+	UFUNCTION(NetMulticast, Unreliable) void MultiHit(FVector_NetQuantize At, FVector_NetQuantizeNormal Dir, bool bHead);
 	UFUNCTION(Server, Reliable) void ServerReload();
 	UFUNCTION(Server, Reliable) void ServerEquip(uint8 Index);
 	UFUNCTION(NetMulticast, Unreliable) void MultiSwing();
-	UFUNCTION(Client, Reliable) void ClientHurt(bool bHead);
+	UFUNCTION(Client, Reliable) void ClientHurt(FVector_NetQuantize From);
+	UFUNCTION(Server, Reliable) void ServerPick(ABSDrop* What, uint8 OldGun, uint8 OldMag, uint8 OldReserve);
+	UFUNCTION(Client, Reliable) void ClientGive(uint8 Gun, uint8 Mag, uint8 Reserve);
+	UFUNCTION(Server, Reliable) void ServerDropRifle(uint8 Mag, uint8 Reserve);
+	/** The rifle on the ground that E would pick up. */
+	ABSDrop* DropNear() const;
+	void Take(ABSDrop* D);
 
 	void SetTeam(uint8 T);
+	static FName Pose(const FVector& V, const FRotator& Facing, bool bGround, bool bCrouch, bool bReload, int32 Slot, float& Rate);
+	/** Counts his shots, for the kill cam. */
+	uint8 ShotCount = 0;
+	/** Puts the owner's finish on what he holds. */
+	void Repaint();
+	FBSPath Trace(const FVector& O, const FVector& D, float Max, int32 GunIx, bool bFindMen) const;
 
 private:
 	void Fire();
-	void Impact(const FVector& End, const FVector& Normal, bool bSolid);
+	void StartThrow(bool bSoft);
+	void Shoot(const FVector& O, const FBSPath& P);
 	void TickView(float Dt);
 	void TickBody(float Dt);
 	void Dress();
 	void Swing(bool bHard);
 	void ShowHeld();
+	void HearShot(const FVector& At);
 	void Pattern(float S, float& Pitch, float& Yaw) const;
+	FString Surface() const;
 	UFUNCTION() void OnRep_Held() { ShowHeld(); }
 	UFUNCTION() void OnRep_Team() { Dress(); }
-	UFUNCTION() void OnRep_Health() {}
 	UFUNCTION() void OnRep_Dead();
 
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<USceneComponent> View;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> Gun;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> GunMag;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> GunSlide;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> Arms;
+	UPROPERTY() TObjectPtr<UBSRig> Rig;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> BodyGun;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Flash;
 
-	bool bFire = false, bTrigger = false, bResume = false;
-	int32 LastSlot = 1, ScopeWas = 0;
-	float DrawT = 0.f, SwingT = 0.f, ServerSwing = 0.f;
-	float NextFire = 0.f, LastShot = -9.f, JumpAsked = 0.f, LandT = -9.f, EyeH = 172.f, Kick = 0.f, KickRot = 0.f, Bob = 0.f, StepT = 0.f, SlideBack = 0.f, FlashT = 0.f, DeadT = 0.f, ServerNext = 0.f;
+	bool bFire = false, bTrigger = false, bResume = false, bSoftThrow = false, bWasSeen = false;
+	int32 LastSlot = 1, ScopeWas = 0, SwingN = 0;
+	float ServerSwing = 0.f, ThrowT = 0.f;
+	float NextFire = 0.f, LastShot = -9.f, JumpAsked = 0.f, LandT = -9.f, EyeH = 172.f, Kick = 0.f, KickRot = 0.f, Bob = 0.f, StepT = 0.f, FlashT = 0.f, DeadT = 0.f, ServerNext = 0.f, CaseT = -1.f;
 	FVector2D Sway = FVector2D::ZeroVector;
-	FRotator LastRot = FRotator::ZeroRotator;
+	FRotator LastRot = FRotator::ZeroRotator, Punch = FRotator::ZeroRotator;
 };

@@ -24,8 +24,11 @@ public:
 
 	UStaticMesh* Mesh(const FString& Name);
 	USkeletalMesh* Soldier(bool bCT);
+	USkeletalMesh* Skin(const FString& Name);
 	UAnimSequence* Clip(bool bCT, FName Name);
 	UMaterialInterface* Material(const FString& Name);
+	/** Puts a finish on every paintable part of a weapon; an empty id takes it off. Gun is the model's own key. */
+	void Paint(class UStaticMeshComponent* C, const FString& Skin, const FString& Gun);
 
 	/** Plays a random take of a sound, such as "own_ak". Loc is ignored when bFlat. */
 	void Play(const UObject* Context, const FString& Name, const FVector& Loc, float Volume = 1.f, bool bFlat = false, float Radius = 4000.f);
@@ -33,6 +36,17 @@ public:
 	/** Set once a match has been chosen, so the menu doesn't open again after the level loads. */
 	bool bInMatch = false;
 	bool bHosting = false;
+	/** The map chosen in the menu, and how far a test tour has got. */
+	FString MapId;
+	int32 Tour = -1;
+	bool bDeathmatch = false;
+	int32 Level = 1;
+	int32 MenuTab = 0;
+	/** Loudness of everything, and of the wind and machines on top. */
+	float Loudness = 1.f, Ambience = 1.f;
+	void SetVolume(float V);
+	/** A menu picture from /Game/BS/UI, or null. */
+	const struct FSlateBrush* Picture(const FString& Name);
 	FString PublicIP;
 	FString LastProblem;
 
@@ -41,6 +55,8 @@ private:
 
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<UObject>> Kept;
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<USoundAttenuation>> Falloff;
+	UPROPERTY(Transient) TMap<FString, TObjectPtr<class UMaterialInstanceDynamic>> Paints;
+	TMap<FString, TSharedPtr<struct FSlateBrush>> Pictures;
 	TMap<FString, int32> Takes;
 	void OnNetError(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Text);
 };

@@ -4,9 +4,11 @@
 #include "Widgets/SCompoundWidget.h"
 
 class ABSPlayerController;
+class SBox;
 class SEditableTextBox;
+struct FSlateBrush;
 
-/** The menu: play, host, join, quit. */
+/** The menu. Tabs on the left, one page at a time on the right, the chosen map behind it all. */
 class SBSMenu : public SCompoundWidget
 {
 public:
@@ -16,13 +18,42 @@ public:
 
 	void Construct(const FArguments& Args);
 	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual void Tick(const FGeometry& G, const double Now, const float Dt) override;
 
 private:
-	TSharedRef<SWidget> Item(const FText& Label, TFunction<void()> Do);
-	TSharedRef<SWidget> Slide(const FText& Label, TFunction<float&(ABSPlayerController&)> Value, float Min, float Max);
+	enum ETab { Play, Loadout, Store, Challenges, Profile, Settings };
+	typedef TSharedRef<SWidget> W;
+	void Go(int32 Tab);
+	W PagePlay();
+	W PageLoadout();
+	W PageStore();
+	W PageChallenges();
+	W PageProfile();
+	W PageSettings();
+	W Button(const FString& Text, TFunction<void()> Do, bool bStrong = false, float Width = 220.f);
+	W Label(const FString& Text, float Px, const FLinearColor& C, bool bBold = true);
+	W Slide(const FString& Text, TFunction<float()> Get, TFunction<void(float)> Set, float Min, float Max);
+	W Choice(const FString& Text, TArray<FString> Names, TFunction<int32()> Get, TFunction<void(int32)> Set);
+	/** A picture card. Line is the colour along its foot. */
+	W Card(const FString& Picture, const FString& Title, const FString& Small, const FLinearColor& Line, bool bOn, float Dim, TFunction<void()> Do, float Width = 220.f);
+	W Panel(W Inside, float Pad = 14.f, float Alpha = 0.72f);
+	const FSlateBrush* Picture(const FString& Name) const;
+	void Click(const TCHAR* Sound = TEXT("ui_click")) const;
+
 	void Start(bool bHost);
 	void Join();
 	void FindMyAddress();
+	void OpenCase();
+
 	TWeakObjectPtr<ABSPlayerController> Owner;
 	TSharedPtr<SEditableTextBox> Address;
+	TSharedPtr<SBox> Page;
+	TSharedPtr<SBox> Over;
+	int32 Tab = Play;
+	FString Slot = TEXT("ak"), Case;
+	/** Opening a case: what was won, how far the show has got, and the light climbing through the rarities. */
+	FString Won;
+	float ShowT = 0.f, EndT = 0.f;
+	int32 Climb = -1, WonRank = 0;
+	int32 Cue = 0;
 };

@@ -1,14 +1,16 @@
 #include "BSGame.h"
 #include "BSAssets.h"
 #include "BSCharacter.h"
+#include "BSFx.h"
+#include "BSKillCam.h"
 #include "BSMenu.h"
+#include "BSNade.h"
 #include "BSOnline.h"
-#include "CanvasItem.h"
+#include "BSProfile.h"
+#include "BSWorld.h"
 #include "Components/CapsuleComponent.h"
 #include "InputCoreTypes.h"
-#include "Engine/Canvas.h"
 #include "Engine/Engine.h"
-#include "Engine/Font.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Components/StaticMeshComponent.h"
@@ -18,6 +20,7 @@
 #include "GameFramework/PlayerStart.h"
 #include "Net/UnrealNetwork.h"
 #include "GameFramework/PlayerInput.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
@@ -26,7 +29,8 @@
 #include "UnrealClient.h"
 #include "Widgets/SWeakWidget.h"
 
-static const TCHAR* BotNames[] = { TEXT("Karim"), TEXT("Hayes"), TEXT("Yuri"), TEXT("Walker"), TEXT("Mason"), TEXT("Orlov"), TEXT("Reyes"), TEXT("Novak"), TEXT("Bishop"), TEXT("Tariq") };
+static const TCHAR* NamesT[] = { TEXT("Karim"), TEXT("Yuri"), TEXT("Danko"), TEXT("Orlov"), TEXT("Tariq"), TEXT("Novak"), TEXT("Sergei"), TEXT("Marko"), TEXT("Rashid"), TEXT("Viktor"), TEXT("Emil"), TEXT("Anton") };
+static const TCHAR* NamesCT[] = { TEXT("Hayes"), TEXT("Walker"), TEXT("Mercer"), TEXT("Mason"), TEXT("Reyes"), TEXT("Bishop"), TEXT("Doyle"), TEXT("Pike") };
 
 void ABSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
@@ -34,21 +38,139 @@ void ABSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ABSPlayerState, Team);
 	DOREPLIFETIME(ABSPlayerState, Kills);
 	DOREPLIFETIME(ABSPlayerState, Deaths);
+	DOREPLIFETIME(ABSPlayerState, bAlive);
+	DOREPLIFETIME(ABSPlayerState, Worn);
+}
+
+void ABSPlayerState::OnRep_Worn()
+{
+	if (ABSCharacter* C = Cast<ABSCharacter>(GetPawn()))
+	{
+		C->Repaint();
+	}
+}
+
+FString ABSPlayerState::Finish(const FString& Weapon) const
+{
+	for (const FString& S : Worn)
+	{
+		FString W, Id;
+		if (S.Split(TEXT("="), &W, &Id) && W == Weapon)
+		{
+			return Id;
+		}
+	}
+	return FString();
 }
 
 void ABSGameState::MultiFeed_Implementation(const FBSFeed& Line)
 {
 	Feed.Add(Line);
+	if (ABSKillCam* K = ABSKillCam::Get(this))
+	{
+		K->Kill(Line.By, Line.Man);
+	}
 	if (Feed.Num() > 5)
 	{
 		Feed.RemoveAt(0);
 	}
 }
 
+void ABSGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ABSGameState, MapId);
+	DOREPLIFETIME(ABSGameState, Mode);
+	DOREPLIFETIME(ABSGameState, Phase);
+	DOREPLIFETIME(ABSGameState, EndsAt);
+	DOREPLIFETIME(ABSGameState, ScoreT);
+	DOREPLIFETIME(ABSGameState, ScoreCT);
+	DOREPLIFETIME(ABSGameState, Round);
+	DOREPLIFETIME(ABSGameState, Wave);
+	DOREPLIFETIME(ABSGameState, Left);
+	DOREPLIFETIME(ABSGameState, Bomb);
+}
+
+void ABSGameState::OnRep_MapId()
+{
+	if (Built && Built->Map.IsValid() && Built->Map->Id != MapId)
+	{
+		// the next Kill House
+		Built->Destroy();
+		Built = nullptr;
+	}
+	if (!Built && !MapId.IsEmpty())
+	{
+		Built = GetWorld()->SpawnActor<ABSWorld>();
+		Built->Build(MapId);
+	}
+}
+
+TSharedPtr<FBSMap> ABSGameState::Map() const
+{
+	return Built ? Built->Map : nullptr;
+}
+
+int32 ABSGameState::SiteAt(const FVector& P, float Radius) const
+{
+	const TSharedPtr<FBSMap> M = Map();
+	for (int32 I = 0; M.IsValid() && I < M->Sites.Num(); ++I)
+	{
+		if (FVector2D::Distance(M->Sites[I].At, FVector2D(P)) < Radius)
+		{
+			return M->Sites[I].Name == TEXT("B") ? 1 : 0;
+		}
+	}
+	return -1;
+}
+
+void ABSGameState::MultiSay_Implementation(const FString& Text, const FString& Small, uint8 Tone, const FString& Sound)
+{
+	Msg = Text;
+	MsgSmall = Small;
+	MsgTone = Tone;
+	MsgAt = GetWorld()->GetTimeSeconds();
+	UBSAssets* As = UBSAssets::Get(this);
+	if (As && !Sound.IsEmpty())
+	{
+		As->Play(this, Sound, FVector::ZeroVector, 0.9f, true);
+	}
+}
+
+void ABSGameState::MultiSound_Implementation(const FString& Sound, FVector_NetQuantize At, float Volume)
+{
+	if (UBSAssets* As = UBSAssets::Get(this))
+	{
+		As->Play(this, Sound, At, Volume, false, 4000.f);
+	}
+}
+
+void ABSGameState::MultiEnd_Implementation(uint8 Winner)
+{
+	const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+	const ABSPlayerState* S = Pc ? Pc->GetPlayerState<ABSPlayerState>() : nullptr;
+	if (ABSKillCam* K = ABSKillCam::Get(this))
+	{
+		K->Play();
+	}
+	UBSAssets* As = UBSAssets::Get(this);
+	if (S && As)
+	{
+		As->Play(this, S->Team == Winner ? TEXT("music_win") : TEXT("music_lose"), FVector::ZeroVector, 0.55f, true);
+	}
+}
+
 // ---------------------------------------------------------------- game mode
+
+namespace
+{
+	constexpr float FreezeT = 5.f, RoundT = 105.f, DuelT = 60.f, PlantT = 3.2f, FuseT = 40.f, DefuseT = 5.f, AfterT = 5.f;
+	constexpr int32 ToWin = 8, Half = 7;
+}
 
 ABSGameMode::ABSGameMode()
 {
+	PrimaryActorTick.bCanEverTick = true;
 	DefaultPawnClass = ABSCharacter::StaticClass();
 	PlayerControllerClass = ABSPlayerController::StaticClass();
 	PlayerStateClass = ABSPlayerState::StaticClass();
@@ -56,15 +178,79 @@ ABSGameMode::ABSGameMode()
 	HUDClass = ABSHUD::StaticClass();
 }
 
+ABSGameState* ABSGameMode::Gs() const
+{
+	return GetGameState<ABSGameState>();
+}
+
+void ABSGameMode::InitGame(const FString& Name, const FString& Options, FString& Error)
+{
+	Super::InitGame(Name, Options, Error);
+	const UBSAssets* As = UBSAssets::Get(this);
+	MapId = UGameplayStatics::ParseOption(Options, TEXT("bsmap"));
+	if (!FBSMap::Find(MapId))
+	{
+		MapId = As && FBSMap::Find(As->MapId) ? As->MapId : FString(TEXT("harbor_night"));
+	}
+	if (FBSMap::Find(MapId)->Team == 2)
+	{
+		MapId = FBSMap::Get(TEXT("killhouse_1")).IsValid() ? TEXT("killhouse_1") : TEXT("killhouse");
+	}
+	Map = FBSMap::Get(MapId);
+	const FString M = UGameplayStatics::ParseOption(Options, TEXT("bsmode"));
+	const FString L = UGameplayStatics::ParseOption(Options, TEXT("bslevel"));
+	Level = L.IsEmpty() ? 1 : FMath::Clamp(FCString::Atoi(*L), 0, 2);
+	const FBSMap::FEntry* E = FBSMap::Find(MapId);
+	if (E->Team == 2)
+	{
+		Mode = EBSMode::Kill;
+		PerSide = 0;
+	}
+	else if (M == TEXT("dm") || !As || !As->bInMatch)
+	{
+		Mode = EBSMode::Free;
+		PerSide = 4;
+	}
+	else
+	{
+		Mode = EBSMode::Bomb;
+		PerSide = E->Team == 1 ? 1 : 3;
+	}
+}
+
+void ABSGameMode::InitGameState()
+{
+	Super::InitGameState();
+	if (ABSGameState* S = Gs())
+	{
+		S->MapId = MapId;
+		S->Mode = Mode;
+		S->OnRep_MapId();
+	}
+}
+
 void ABSGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-	BuildGrid();
+	bOpen = true;
 	FillBots();
-	if (FParse::Param(FCommandLine::Get(), TEXT("BSShots")))
+	if (Mode == EBSMode::Bomb)
 	{
-		FTimerHandle Th;
-		GetWorldTimerManager().SetTimer(Th, FTimerDelegate::CreateWeakLambda(this, [this]() { BuildGrid(); }), 5.f, false);
+		StartRound();
+		return;
+	}
+	Gs()->Phase = EBSPhase::Live;
+	if (Mode != EBSMode::Kill)
+	{
+		RespawnAll();
+	}
+	if (Mode == EBSMode::Free)
+	{
+		Gs()->EndsAt = Gs()->Clock() + 300.f;
+	}
+	if (Mode == EBSMode::Kill)
+	{
+		StartWave();
 	}
 }
 
@@ -74,18 +260,30 @@ int32 ABSGameMode::Count(uint8 Team, bool bBots) const
 	for (const APlayerState* P : GameState->PlayerArray)
 	{
 		const ABSPlayerState* S = Cast<ABSPlayerState>(P);
-		if (S && S->Team == Team && (!bBots || S->IsABot()))
-		{
-			++N;
-		}
+		N += S && S->Team == Team && (!bBots || S->IsABot()) ? 1 : 0;
+	}
+	return N;
+}
+
+int32 ABSGameMode::Alive(uint8 Team) const
+{
+	int32 N = 0;
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+	{
+		N += !It->bDead && It->Team == Team && It->GetController() ? 1 : 0;
 	}
 	return N;
 }
 
 void ABSGameMode::GiveTeam(ABSPlayerState* S)
 {
+	if (Mode == EBSMode::Kill)
+	{
+		S->Team = 1;
+		return;
+	}
 	const int32 A = Count(0, false) - Count(0, true), B = Count(1, false) - Count(1, true);
-	S->Team = B < A ? 1 : 0;
+	S->Team = B < A ? 1 : A < B ? 0 : uint8(FMath::RandRange(0, 1));
 	if (Count(S->Team, false) <= PerSide)
 	{
 		return;
@@ -96,8 +294,12 @@ void ABSGameMode::GiveTeam(ABSPlayerState* S)
 		const ABSPlayerState* Bs = It->GetPlayerState<ABSPlayerState>();
 		if (Bs && Bs->Team == S->Team)
 		{
-			if (APawn* Pw = It->GetPawn())
+			if (ABSCharacter* Pw = Cast<ABSCharacter>(It->GetPawn()))
 			{
+				if (Pw->bHasBomb)
+				{
+					DropBomb(Pw->GetActorLocation());
+				}
 				Pw->Destroy();
 			}
 			It->Destroy();
@@ -108,12 +310,47 @@ void ABSGameMode::GiveTeam(ABSPlayerState* S)
 
 void ABSGameMode::Logout(AController* Exiting)
 {
+	if (const ABSCharacter* Pw = Exiting ? Cast<ABSCharacter>(Exiting->GetPawn()) : nullptr)
+	{
+		if (Pw->bHasBomb && !GetWorld()->bIsTearingDown)
+		{
+			DropBomb(Pw->GetActorLocation());
+		}
+	}
 	Super::Logout(Exiting);
-	if (!GetWorld()->bIsTearingDown)
+	if (!GetWorld()->bIsTearingDown && Mode == EBSMode::Free)
 	{
 		FTimerHandle Th;
-		GetWorldTimerManager().SetTimer(Th, FTimerDelegate::CreateWeakLambda(this, [this]() { FillBots(); }), 1.f, false);
+		GetWorldTimerManager().SetTimer(Th, FTimerDelegate::CreateWeakLambda(this, [this]() { FillBots(); RespawnAll(true); }), 1.f, false);
 	}
+}
+
+ABSBot* ABSGameMode::SpawnBot(uint8 Team, int32 N)
+{
+	FActorSpawnParameters Pr;
+	Pr.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ABSBot* Bot = GetWorld()->SpawnActor<ABSBot>(ABSBot::StaticClass(), FTransform::Identity, Pr);
+	if (ABSPlayerState* S = Bot ? Bot->GetPlayerState<ABSPlayerState>() : nullptr)
+	{
+		S->SetIsABot(true);
+		S->Team = Team;
+		TSet<FString> Used;
+		for (const APlayerState* P : GameState->PlayerArray)
+		{
+			Used.Add(P->GetPlayerName());
+		}
+		const TArrayView<const TCHAR*> Names = Team == 1 ? MakeArrayView(NamesCT) : MakeArrayView(NamesT);
+		FString Name = Names[N % Names.Num()];
+		for (const TCHAR* Q : Names)
+		{
+			if (Used.Contains(Name))
+			{
+				Name = Q;
+			}
+		}
+		S->SetPlayerName(Name);
+	}
+	return Bot;
 }
 
 void ABSGameMode::FillBots()
@@ -122,56 +359,117 @@ void ABSGameMode::FillBots()
 	{
 		for (int32 N = Count(Team, false); N < PerSide; ++N)
 		{
-			FActorSpawnParameters Pr;
-			Pr.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			ABSBot* Bot = GetWorld()->SpawnActor<ABSBot>(ABSBot::StaticClass(), FTransform::Identity, Pr);
-			if (!Bot)
+			if (!SpawnBot(Team, N))
 			{
 				return;
 			}
-			if (ABSPlayerState* S = Bot->GetPlayerState<ABSPlayerState>())
-			{
-				S->SetIsABot(true);
-				S->Team = Team;
-				S->SetPlayerName(BotNames[(N * 2 + Team) % UE_ARRAY_COUNT(BotNames)]);
-			}
-			RestartPlayer(Bot);
 		}
 	}
 }
 
+FVector ABSGameMode::NearestOpen(const FVector& P) const
+{
+	if (!Map.IsValid())
+	{
+		return P;
+	}
+	const int32 C = Map->Cell(P), X = C % Map->W, Y = C / Map->W;
+	for (int32 R = 0; R < 8; ++R)
+	{
+		for (int32 Dy = -R; Dy <= R; ++Dy)
+		{
+			for (int32 Dx = -R; Dx <= R; ++Dx)
+			{
+				const int32 Nx = X + Dx, Ny = Y + Dy;
+				if (FMath::Max(FMath::Abs(Dx), FMath::Abs(Dy)) == R && Nx >= 0 && Ny >= 0 && Nx < Map->W && Ny < Map->H && Map->Open[Ny * Map->W + Nx])
+				{
+					return Map->Mid(Ny * Map->W + Nx);
+				}
+			}
+		}
+	}
+	return P;
+}
+
 bool ABSGameMode::FindSpawn(uint8 Team, FTransform& Out) const
 {
-	const FName Tag = Team == 1 ? FName(TEXT("CT")) : FName(TEXT("T"));
-	TArray<const APlayerStart*> Free, Any;
-	for (TActorIterator<APlayerStart> It(GetWorld()); It; ++It)
+	if (!Map.IsValid())
 	{
-		if (It->PlayerStartTag != Tag)
+		return false;
+	}
+	const FVector Centre(Map->W * 100.f, Map->H * 100.f, 94.f);
+	if (Mode == EBSMode::Free || (Mode == EBSMode::Kill && Team == 0))
+	{
+		// somewhere nobody is looking: far from every living man and out of his sight
+		float Best = -1.f;
+		FVector At = FVector::ZeroVector;
+		for (int32 I = 0; I < 60; ++I)
+		{
+			const int32 K = FMath::RandHelper(Map->Open.Num());
+			const TCHAR Ch = Map->At(K % Map->W, K / Map->W);
+			if (!Map->Open[K] || (Mode == EBSMode::Kill && Ch != TEXT('.')))
+			{
+				continue;
+			}
+			const FVector P = Map->Mid(K, 94.f);
+			float Near = 5000.f;
+			for (TActorIterator<ABSCharacter> C(GetWorld()); C; ++C)
+			{
+				if (C->bDead)
+				{
+					continue;
+				}
+				float D = FVector::Dist2D(C->GetActorLocation(), P);
+				FHitResult H;
+				if (D < 150.f)
+				{
+					D = -1.f;
+				}
+				else if ((Mode == EBSMode::Free || C->Team == 1) && !GetWorld()->LineTraceSingleByChannel(H, C->EyePos(), P + FVector(0.f, 0.f, 60.f), ECC_Visibility))
+				{
+					D *= 0.25f;
+				}
+				else if (Mode == EBSMode::Kill && C->Team == 0)
+				{
+					D = FMath::Max(D, 1500.f);
+				}
+				Near = FMath::Min(Near, D);
+			}
+			if (Near > Best)
+			{
+				Best = Near;
+				At = P;
+			}
+		}
+		Out = FTransform(FRotator(0.f, (Centre - At).Rotation().Yaw, 0.f), At);
+		return Best >= 0.f;
+	}
+	const TCHAR Want = Team == 1 ? TEXT('U') : TEXT('T');
+	TArray<int32> Free, Any;
+	for (int32 K = 0; K < Map->Open.Num(); ++K)
+	{
+		if (!Map->Open[K] || Map->At(K % Map->W, K / Map->W) != Want)
 		{
 			continue;
 		}
-		Any.Add(*It);
+		Any.Add(K);
 		bool bTaken = false;
-		for (TActorIterator<ABSCharacter> C(GetWorld()); C; ++C)
+		for (TActorIterator<ABSCharacter> C(GetWorld()); C && !bTaken; ++C)
 		{
-			if (!C->bDead && FVector::Dist2D(C->GetActorLocation(), It->GetActorLocation()) < 110.f)
-			{
-				bTaken = true;
-				break;
-			}
+			bTaken = !C->bDead && FVector::Dist2D(C->GetActorLocation(), Map->Mid(K)) < 150.f;
 		}
 		if (!bTaken)
 		{
-			Free.Add(*It);
+			Free.Add(K);
 		}
 	}
-	const TArray<const APlayerStart*>& From = Free.Num() ? Free : Any;
+	const TArray<int32>& From = Free.Num() ? Free : Any;
 	if (!From.Num())
 	{
 		return false;
 	}
-	Out = From[FMath::RandHelper(From.Num())]->GetActorTransform();
-	Out.SetScale3D(FVector::OneVector);
+	const FVector At = Map->Mid(From[FMath::RandHelper(From.Num())], 94.f);
+	Out = FTransform(FRotator(0.f, (Centre - At).Rotation().Yaw, 0.f), At);
 	return true;
 }
 
@@ -182,7 +480,8 @@ void ABSGameMode::RestartPlayer(AController* NewPlayer)
 		return;
 	}
 	ABSPlayerState* S = NewPlayer->GetPlayerState<ABSPlayerState>();
-	if (S && S->Team == 255)
+	const bool bNew = S && S->Team == 255;
+	if (bNew)
 	{
 		// the sign-in name is the PC's name and a long number
 		FString Short, Rest;
@@ -191,6 +490,11 @@ void ABSGameMode::RestartPlayer(AController* NewPlayer)
 			S->SetPlayerName(Short.Left(16));
 		}
 		GiveTeam(S);
+	}
+	// people who arrive in the middle of a round watch until the next one
+	if (!bOpen || (bNew && Mode == EBSMode::Bomb && Gs()->Phase != EBSPhase::Freeze))
+	{
+		return;
 	}
 	const uint8 Team = S ? S->Team : 0;
 	if (APawn* OldPawn = NewPlayer->GetPawn())
@@ -210,17 +514,512 @@ void ABSGameMode::RestartPlayer(AController* NewPlayer)
 	{
 		C->SetTeam(Team);
 		NewPlayer->Possess(C);
-		if (Cast<ABSBot>(NewPlayer))
+		if (Mode == EBSMode::Free)
+		{
+			C->SafeUntil = GetWorld()->GetTimeSeconds() + 1.5f;
+		}
+		if (ABSBot* B = Cast<ABSBot>(NewPlayer))
 		{
 			const int32 Pick = FMath::RandHelper(100);
-			C->Equip(Pick < 12 ? int32(BSGuns::AWP) : (Pick < 28) == (Team == 0) ? int32(BSGuns::M4) : int32(BSGuns::AK));
+			const int32 Gun = Pick < 12 ? (Pick < 5 ? int32(BSGuns::R700) : int32(BSGuns::AWP)) : Team == 0 ? (Pick < 35 ? int32(BSGuns::G3) : int32(BSGuns::AK)) : (Pick < 35 ? int32(BSGuns::G36) : int32(BSGuns::M4));
+			C->Rifle = Gun;
+			C->Knife = BSGuns::Karambit + FMath::RandHelper(6);
+			C->Equip(Gun);
+			B->Brief(FMath::RandHelper(100));
 		}
 		NewPlayer->ClientSetRotation(At.Rotator(), true);
 		NewPlayer->SetControlRotation(At.Rotator());
 	}
 }
 
-void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead)
+void ABSGameMode::RespawnAll(bool bOnlyMissing)
+{
+	TArray<AController*> All;
+	for (FConstControllerIterator It = GetWorld()->GetControllerIterator(); It; ++It)
+	{
+		if (It->IsValid() && (!bOnlyMissing || !(*It)->GetPawn()))
+		{
+			All.Add(It->Get());
+		}
+	}
+	for (AController* C : All)
+	{
+		RestartPlayer(C);
+	}
+}
+
+/** Everything a round leaves lying about. */
+void ABSGameMode::Tidy()
+{
+	TArray<AActor*> Old;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (It->IsA<ABSNade>() || It->IsA<ABSSmoke>() || It->IsA<ABSBomb>() || It->IsA<ABSDrop>() || It->IsA<ABSCharacter>())
+		{
+			Old.Add(*It);
+		}
+	}
+	for (AActor* A : Old)
+	{
+		if (ABSCharacter* C = Cast<ABSCharacter>(A))
+		{
+			if (AController* Ct = C->GetController())
+			{
+				Ct->UnPossess();
+			}
+		}
+		A->Destroy();
+	}
+	Gs()->Bomb = nullptr;
+	Defuser.Reset();
+	CallT[0] = CallT[1] = -99.f;
+}
+
+void ABSGameMode::StartRound()
+{
+	ABSGameState* S = Gs();
+	Tidy();
+	// anyone who asked for the other side goes over if that doesn't leave the sides lopsided
+	for (APlayerState* P : TArray<TObjectPtr<APlayerState>>(S->PlayerArray))
+	{
+		ABSPlayerState* B = Cast<ABSPlayerState>(P);
+		if (!B || B->IsABot() || B->WantTeam > 1 || B->WantTeam == B->Team)
+		{
+			continue;
+		}
+		const uint8 To = B->WantTeam;
+		if (Count(To, false) - Count(To, true) < PerSide)
+		{
+			for (APlayerState* Q : S->PlayerArray)
+			{
+				ABSPlayerState* O = Cast<ABSPlayerState>(Q);
+				if (O && O->IsABot() && O->Team == To)
+				{
+					O->Team = B->Team;
+					break;
+				}
+			}
+			B->Team = To;
+		}
+		B->WantTeam = 255;
+	}
+	FillBots();
+	++S->Round;
+	S->Phase = EBSPhase::Freeze;
+	S->EndsAt = S->Clock() + FreezeT;
+	Site = FMath::RandRange(0, 1);
+	Way = FMath::RandRange(0, 7);
+	RespawnAll();
+	int32 N[2] = { 0, 0 };
+	for (TActorIterator<ABSBot> It(GetWorld()); It; ++It)
+	{
+		if (const ABSPlayerState* B = It->GetPlayerState<ABSPlayerState>())
+		{
+			It->Brief(N[B->Team & 1]++);
+		}
+	}
+	if (Map->Sites.Num())
+	{
+		GiveBomb();
+	}
+	S->MultiSay(FString::Printf(TEXT("Round %d"), S->Round), FString(), 0, TEXT("ui_equip"));
+}
+
+void ABSGameMode::GiveBomb()
+{
+	TArray<ABSCharacter*> L;
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->Team == 0 && !It->bDead)
+		{
+			L.Add(*It);
+		}
+	}
+	if (L.Num())
+	{
+		L[FMath::RandHelper(L.Num())]->bHasBomb = true;
+	}
+}
+
+void ABSGameMode::DropBomb(const FVector& At)
+{
+	FHitResult H;
+	const FVector Ground = GetWorld()->LineTraceSingleByObjectType(H, At, At - FVector(0.f, 0.f, 600.f), FCollisionObjectQueryParams(ECC_WorldStatic)) ? FVector(H.ImpactPoint) : At - FVector(0.f, 0.f, 90.f);
+	if (ABSBomb* B = GetWorld()->SpawnActor<ABSBomb>(ABSBomb::StaticClass(), FTransform(FRotator(0.f, FMath::FRand() * 360.f, 0.f), Ground)))
+	{
+		Gs()->Bomb = B;
+	}
+}
+
+void ABSGameMode::EndRound(uint8 Winner, const FString& Why)
+{
+	ABSGameState* S = Gs();
+	if (S->Phase == EBSPhase::Over || S->Phase == EBSPhase::Done)
+	{
+		return;
+	}
+	uint8& Sc = Winner == 1 ? S->ScoreCT : S->ScoreT;
+	++Sc;
+	S->Phase = EBSPhase::Over;
+	S->EndsAt = S->Clock() + AfterT;
+	S->MultiSay(Winner == 1 ? TEXT("Counter-Terrorists win") : TEXT("Terrorists win"), Why, Winner == 1 ? 2 : 1, FString());
+	S->MultiEnd(Winner);
+	Results(Winner, false);
+}
+
+/** Everyone hears how it went for him, for his coins and his rank. */
+void ABSGameMode::Results(uint8 Winner, bool bMatch)
+{
+	ABSGameState* S = Gs();
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		ABSPlayerController* Pc = Cast<ABSPlayerController>(It->Get());
+		const ABSPlayerState* P = Pc ? Pc->GetPlayerState<ABSPlayerState>() : nullptr;
+		if (P)
+		{
+			static const int32 Strength[] = { 850, 1050, 1300 };
+			Pc->ClientResult(P->Team == Winner, bMatch, Strength[Level], FMath::Abs(int32(S->ScoreT) - int32(S->ScoreCT)));
+		}
+	}
+}
+
+void ABSGameMode::Explode()
+{
+	ABSBomb* B = Gs()->Bomb;
+	if (!B)
+	{
+		return;
+	}
+	const FVector C = B->GetActorLocation();
+	B->MultiBoom();
+	EndRound(0, TEXT("Target destroyed"));
+	TArray<ABSCharacter*> L;
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+	{
+		L.Add(*It);
+	}
+	for (ABSCharacter* E : L)
+	{
+		const float D = FVector::Dist(E->GetActorLocation(), C) / 100.f;
+		if (!E->bDead && D < 18.f)
+		{
+			E->DeathDir = (E->GetActorLocation() - C).GetSafeNormal();
+			E->Hurt(500.f * FMath::Square(1.f - D / 18.f), nullptr, false, BSGuns::Bomb, 0);
+		}
+	}
+}
+
+/** Planting and defusing: whoever holds the key long enough. */
+void ABSGameMode::TickUse(float Dt)
+{
+	ABSGameState* S = Gs();
+	const float Now = S->Clock();
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+	{
+		ABSCharacter* C = *It;
+		const bool bPlant = S->Phase == EBSPhase::Live && C->bHasBomb && S->SiteAt(C->GetActorLocation()) >= 0;
+		const bool bCut = S->Phase == EBSPhase::Planted && C->Team == 1 && S->Bomb && FVector::Dist2D(S->Bomb->GetActorLocation(), C->GetActorLocation()) < 150.f && FMath::Abs(S->Bomb->GetActorLocation().Z - C->GetActorLocation().Z) < 200.f;
+		if (C->bDead || !C->bWantUse || !(bPlant || bCut) || !C->GetCharacterMovement()->IsMovingOnGround())
+		{
+			C->UseSince = 0.f;
+			continue;
+		}
+		if (C->UseSince <= 0.f)
+		{
+			C->UseSince = FMath::Max(Now, 0.01f);
+			S->MultiSound(bPlant ? TEXT("bomb_bag") : TEXT("bomb_kit"), C->GetActorLocation(), 1.f);
+			Noise(C, C->GetActorLocation(), 2000.f);
+		}
+		const float T = Now - C->UseSince, Was = T - Dt;
+		if (bPlant)
+		{
+			if (FMath::FloorToInt32(T / 0.42f) != FMath::FloorToInt32(Was / 0.42f) && T > 0.8f)
+			{
+				S->MultiSound(TEXT("bomb_beep"), C->GetActorLocation(), 0.5f);
+			}
+			if (T >= PlantT)
+			{
+				C->bHasBomb = false;
+				C->UseSince = 0.f;
+				DropBomb(C->GetActorLocation() + C->GetActorForwardVector() * 45.f);
+				if (S->Bomb)
+				{
+					S->Phase = EBSPhase::Planted;
+					S->EndsAt = Now + FuseT;
+					S->Bomb->bPlanted = true;
+					S->Bomb->BlowsAt = Now + FuseT;
+					if (ABSPlayerController* Pc = Cast<ABSPlayerController>(C->GetController()))
+					{
+						Pc->ClientDeed(TEXT("pl"), 1);
+					}
+					S->MultiSay(TEXT("Bomb planted"), FString(), 3, TEXT("bomb_lid"));
+				}
+			}
+		}
+		else
+		{
+			if (FMath::FloorToInt32(T / 0.7f) != FMath::FloorToInt32(Was / 0.7f))
+			{
+				S->MultiSound(FMath::FloorToInt32(T / 0.7f) % 4 == 3 ? TEXT("bomb_snip") : TEXT("bomb_tool"), S->Bomb->GetActorLocation(), 1.f);
+				Noise(C, C->GetActorLocation(), 2000.f);
+			}
+			if (T >= DefuseT)
+			{
+				C->UseSince = 0.f;
+				S->Bomb->bPlanted = false;
+				if (ABSPlayerController* Pc = Cast<ABSPlayerController>(C->GetController()))
+				{
+					Pc->ClientDeed(TEXT("df"), 1);
+				}
+				S->MultiSay(TEXT("Bomb defused"), FString(), 2, TEXT("bomb_off"));
+				EndRound(1, TEXT("Bomb defused"));
+			}
+		}
+	}
+	// a bomb on the ground goes to the first attacker who walks over it
+	if (S->Phase == EBSPhase::Live && S->Bomb && !S->Bomb->bPlanted)
+	{
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->Team == 0 && !It->bDead && FVector::Dist(It->GetActorLocation() - FVector(0.f, 0.f, 80.f), S->Bomb->GetActorLocation()) < 110.f)
+			{
+				It->bHasBomb = true;
+				S->Bomb->Destroy();
+				S->Bomb = nullptr;
+				S->MultiSound(TEXT("bomb_bag"), It->GetActorLocation(), 0.8f);
+				break;
+			}
+		}
+	}
+}
+
+void ABSGameMode::StartWave()
+{
+	ABSGameState* S = Gs();
+	++S->Wave;
+	// a new house every wave, bigger as they go
+	const FString Next = FString::Printf(TEXT("killhouse_%d"), S->Wave <= 8 ? int32(S->Wave) : 5 + (S->Wave - 1) % 4);
+	if (const TSharedPtr<FBSMap> M = FBSMap::Get(Next))
+	{
+		Map = M;
+		MapId = Next;
+		S->MapId = Next;
+		S->OnRep_MapId();
+	}
+	const int32 People = FMath::Max(1, Count(1, false)), Want = FMath::Min(12, 2 + S->Wave + (People - 1) * 2);
+	while (Count(0, false) < Want)
+	{
+		if (!SpawnBot(0, Count(0, false)))
+		{
+			break;
+		}
+	}
+	Tidy();
+	RespawnAll();
+	S->Phase = EBSPhase::Freeze;
+	S->EndsAt = S->Clock() + 5.f;
+	S->MultiSay(FString::Printf(TEXT("Wave %d"), S->Wave), FString(), 0, TEXT("ui_equip"));
+}
+
+void ABSGameMode::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	ABSGameState* S = Gs();
+	if (!S || !bOpen)
+	{
+		return;
+	}
+	const float Now = S->Clock();
+	for (APlayerState* P : S->PlayerArray)
+	{
+		if (ABSPlayerState* B = Cast<ABSPlayerState>(P))
+		{
+			const ABSCharacter* C = Cast<ABSCharacter>(B->GetPawn());
+			B->bAlive = C && !C->bDead;
+		}
+	}
+	if (Mode == EBSMode::Free)
+	{
+		if (S->Phase == EBSPhase::Live && Now >= S->EndsAt)
+		{
+			const ABSPlayerState* Best = nullptr;
+			for (const APlayerState* P : S->PlayerArray)
+			{
+				const ABSPlayerState* B = Cast<ABSPlayerState>(P);
+				Best = B && (!Best || B->Kills > Best->Kills) ? B : Best;
+			}
+			S->Phase = EBSPhase::Done;
+			S->EndsAt = Now + 12.f;
+			S->MultiSay(Best ? Best->GetPlayerName() + TEXT(" wins") : FString(), FString(), 0, TEXT("music_win"));
+		}
+		else if (S->Phase == EBSPhase::Done && Now >= S->EndsAt)
+		{
+			ResetScores();
+			S->Phase = EBSPhase::Live;
+			S->EndsAt = Now + 300.f;
+			Tidy();
+			RespawnAll();
+		}
+		return;
+	}
+	if (Mode == EBSMode::Kill)
+	{
+		S->Left = uint8(Alive(0));
+		if (S->Phase == EBSPhase::Freeze)
+		{
+			S->Phase = Now >= S->EndsAt ? EBSPhase::Live : EBSPhase::Freeze;
+		}
+		else if (S->Phase == EBSPhase::Live && !Alive(1) && Count(1, false) > 0)
+		{
+			S->Phase = EBSPhase::Done;
+			S->EndsAt = Now + 6.f;
+			S->MultiSay(FString::Printf(TEXT("Reached wave %d"), S->Wave), FString(), 3, TEXT("music_lose"));
+		}
+		else if (S->Phase == EBSPhase::Live && !S->Left)
+		{
+			S->Phase = EBSPhase::Over;
+			S->EndsAt = Now + 4.f;
+			S->MultiSay(TEXT("Clear"), FString(), 2, TEXT("music_win"));
+			for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+			{
+				if (ABSPlayerController* Pc = Cast<ABSPlayerController>(It->Get()))
+				{
+					Pc->ClientDeed(TEXT("khw"), S->Wave);
+				}
+			}
+		}
+		else if (S->Phase == EBSPhase::Over && Now >= S->EndsAt)
+		{
+			StartWave();
+		}
+		else if (S->Phase == EBSPhase::Done && Now >= S->EndsAt)
+		{
+			S->Wave = 0;
+			TArray<ABSBot*> L;
+			for (TActorIterator<ABSBot> It(GetWorld()); It; ++It)
+			{
+				L.Add(*It);
+			}
+			Tidy();
+			for (ABSBot* B : L)
+			{
+				B->Destroy();
+			}
+			ResetScores();
+			StartWave();
+		}
+		return;
+	}
+	switch (S->Phase)
+	{
+	case EBSPhase::Freeze:
+		if (Now >= S->EndsAt)
+		{
+			S->Phase = EBSPhase::Live;
+			S->EndsAt = Now + (Map->Sites.Num() ? RoundT : DuelT);
+			LiveAt = Now;
+		}
+		break;
+	case EBSPhase::Live:
+		TickUse(Dt);
+		if (S->Phase != EBSPhase::Live)
+		{
+			break;
+		}
+		if (!Alive(0))
+		{
+			EndRound(1, TEXT("Attackers eliminated"));
+		}
+		else if (!Alive(1))
+		{
+			EndRound(0, TEXT("Defenders eliminated"));
+		}
+		else if (Now >= S->EndsAt)
+		{
+			EndRound(1, TEXT("Time ran out"));
+		}
+		break;
+	case EBSPhase::Planted:
+		TickUse(Dt);
+		if (S->Phase != EBSPhase::Planted)
+		{
+			break;
+		}
+		if (Now >= S->EndsAt)
+		{
+			Explode();
+		}
+		else if (!Alive(1))
+		{
+			EndRound(0, TEXT("Defenders eliminated"));
+		}
+		break;
+	case EBSPhase::Over:
+		if (S->Bomb && S->Bomb->bPlanted && Now >= S->Bomb->BlowsAt)
+		{
+			S->Bomb->bPlanted = false;
+			S->Bomb->MultiBoom();
+		}
+		if (Now < S->EndsAt)
+		{
+			break;
+		}
+		if (S->ScoreT >= ToWin || S->ScoreCT >= ToWin)
+		{
+			const uint8 Won = S->ScoreCT > S->ScoreT ? 1 : 0;
+			S->Phase = EBSPhase::Done;
+			S->EndsAt = Now + 14.f;
+			S->MultiSay(Won ? TEXT("Counter-Terrorists win the match") : TEXT("Terrorists win the match"), FString::Printf(TEXT("%d : %d"), FMath::Max(S->ScoreT, S->ScoreCT), FMath::Min(S->ScoreT, S->ScoreCT)), Won ? 2 : 1, FString());
+			S->MultiEnd(Won);
+			Results(Won, true);
+			break;
+		}
+		if (S->Round == Half)
+		{
+			SwapSides();
+		}
+		StartRound();
+		break;
+	case EBSPhase::Done:
+		if (Now >= S->EndsAt)
+		{
+			ResetScores();
+			S->Round = 0;
+			StartRound();
+		}
+		break;
+	}
+}
+
+void ABSGameMode::SwapSides()
+{
+	ABSGameState* S = Gs();
+	Swap(S->ScoreT, S->ScoreCT);
+	for (APlayerState* P : S->PlayerArray)
+	{
+		if (ABSPlayerState* B = Cast<ABSPlayerState>(P))
+		{
+			B->Team ^= 1;
+			B->WantTeam = 255;
+		}
+	}
+	S->MultiSay(TEXT("Half time"), FString(), 0, FString());
+}
+
+void ABSGameMode::ResetScores()
+{
+	ABSGameState* S = Gs();
+	S->ScoreT = S->ScoreCT = 0;
+	for (APlayerState* P : S->PlayerArray)
+	{
+		if (ABSPlayerState* B = Cast<ABSPlayerState>(P))
+		{
+			B->Kills = B->Deaths = 0;
+		}
+	}
+}
+
+void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead, int32 Gun, uint8 Flags)
 {
 	AController* Vc = Victim->GetController();
 	ABSPlayerState* Vs = Victim->GetPlayerState<ABSPlayerState>();
@@ -232,86 +1031,104 @@ void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead)
 	if (Ks && Ks != Vs)
 	{
 		++Ks->Kills;
+		if (ABSPlayerController* Pc = Cast<ABSPlayerController>(By->GetController()))
+		{
+			Pc->ClientKill(bHead, uint8(Gun), Flags, float(FVector::Dist(By->GetActorLocation(), Victim->GetActorLocation())) / 100.f, !Vs || Vs->IsABot());
+		}
 	}
-	if (ABSGameState* Gs = GetGameState<ABSGameState>())
+	FBSFeed F;
+	F.Killer = Ks && Ks != Vs ? Ks->GetPlayerName() : FString();
+	F.Victim = Vs ? Vs->GetPlayerName() : FString();
+	F.KillerTeam = Ks ? Ks->Team : 0;
+	F.VictimTeam = Vs ? Vs->Team : 0;
+	F.bHead = bHead;
+	F.Gun = uint8(Gun);
+	F.Flags = Flags;
+	F.By = By;
+	F.Man = Victim;
+	Gs()->MultiFeed(F);
+	if (Victim->bHasBomb)
 	{
-		FBSFeed F;
-		F.Killer = Ks ? Ks->GetPlayerName() : FString();
-		F.Victim = Vs ? Vs->GetPlayerName() : FString();
-		F.KillerTeam = Ks ? Ks->Team : 0;
-		F.VictimTeam = Vs ? Vs->Team : 0;
-		F.bHead = bHead;
-		F.Gun = By ? By->Held : 0;
-		Gs->MultiFeed(F);
+		Victim->bHasBomb = false;
+		if (Gs()->Phase == EBSPhase::Live)
+		{
+			DropBomb(Victim->GetActorLocation());
+		}
 	}
-	if (Vc)
+	if (By)
+	{
+		Call(Victim->Team, By->GetActorLocation());
+	}
+	if (Vc && Mode == EBSMode::Free)
 	{
 		FTimerHandle Th;
 		TWeakObjectPtr<AController> Who = Vc;
-		GetWorldTimerManager().SetTimer(Th, FTimerDelegate::CreateWeakLambda(this, [this, Who]() { if (Who.IsValid()) { RestartPlayer(Who.Get()); } }), 3.f, false);
+		GetWorldTimerManager().SetTimer(Th, FTimerDelegate::CreateWeakLambda(this, [this, Who]() { if (Who.IsValid()) { const ABSCharacter* C = Cast<ABSCharacter>(Who->GetPawn()); if (!C || C->bDead) { RestartPlayer(Who.Get()); } } }), 2.5f, false);
 	}
 }
 
-void ABSGameMode::BuildGrid()
+void ABSGameMode::Noise(ABSCharacter* By, const FVector& At, float Radius)
 {
-	// the plain boxes that stop feet say which squares are taken
-	Open.Init(true, W * H);
-	const float Room = 36.f;
-	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	for (TActorIterator<ABSBot> It(GetWorld()); It; ++It)
 	{
-		if (!It->ActorHasTag(TEXT("Block")))
+		const ABSCharacter* C = Cast<ABSCharacter>(It->GetPawn());
+		if (C && !C->bDead && C != By && By->IsEnemy(C) && FVector::Dist(C->GetActorLocation(), At) < Radius * (Radius > 2500.f ? 1.f : Level == 0 ? 0.3f : Level == 1 ? 1.f : 1.4f))
 		{
-			continue;
-		}
-		const FBox B = It->GetStaticMeshComponent()->Bounds.GetBox();
-		if (B.Max.Z < 25.f)
-		{
-			continue; // the ground, and things low enough to step over
-		}
-		for (int32 K = 0; K < W * H; ++K)
-		{
-			const float X = (K % W) * 200.f + 100.f, Y = (K / W) * 200.f + 100.f;
-			if (X + Room > B.Min.X && X - Room < B.Max.X && Y + Room > B.Min.Y && Y - Room < B.Max.Y)
-			{
-				Open[K] = false;
-			}
+			It->Hear(At);
 		}
 	}
-	int32 N = 0;
-	for (const bool bFree : Open)
+}
+
+void ABSGameMode::Call(uint8 Team, const FVector& At)
+{
+	if (Team < 2 && Level > 0)
 	{
-		N += bFree;
+		CallAt[Team] = At;
+		CallT[Team] = GetWorld()->GetTimeSeconds();
 	}
-	UE_LOG(LogTemp, Display, TEXT("Block Strike: %d of %d squares are open at %.1f s"), N, W * H, GetWorld()->GetTimeSeconds());
-	for (int32 Y = 0; Y < H; ++Y)
+}
+
+void ABSGameMode::TakeBot(ABSPlayerController* Who, ABSCharacter* Bot)
+{
+	const ABSPlayerState* S = Who->GetPlayerState<ABSPlayerState>();
+	const ABSCharacter* Mine = Cast<ABSCharacter>(Who->GetPawn());
+	ABSBot* B = Bot ? Cast<ABSBot>(Bot->GetController()) : nullptr;
+	if (!S || !B || Bot->bDead || Bot->Team != S->Team || (Mine && !Mine->bDead) || Mode != EBSMode::Bomb || Gs()->Phase == EBSPhase::Over)
 	{
-		FString Row;
-		for (int32 X = 0; X < W; ++X)
-		{
-			Row.AppendChar(Open[Y * W + X] ? TEXT('.') : TEXT('#'));
-		}
-		UE_LOG(LogTemp, Display, TEXT("Block Strike: grid %s"), *Row);
+		return;
 	}
+	const FRotator Look = B->GetControlRotation();
+	Who->UnPossess();
+	B->UnPossess();
+	Bot->bWantUse = false;
+	Bot->BotSpread = 0.f;
+	Who->Possess(Bot);
+	Who->ClientSetRotation(Look, true);
+	Who->SetControlRotation(Look);
 }
 
 FVector ABSGameMode::RandomSpot() const
 {
-	for (int32 I = 0; I < 200; ++I)
+	for (int32 I = 0; Map.IsValid() && I < 200; ++I)
 	{
-		const int32 K = FMath::RandHelper(W * H);
-		if (Open.IsValidIndex(K) && Open[K])
+		const int32 K = FMath::RandHelper(Map->Open.Num());
+		if (Map->Open[K])
 		{
-			return FVector((K % W) * 200.f + 100.f, (K / W) * 200.f + 100.f, 90.f);
+			return Map->Mid(K);
 		}
 	}
-	return FVector(W * 100.f, H * 100.f, 90.f);
+	return FVector(4000.f, 4000.f, 90.f);
 }
 
 bool ABSGameMode::FindPath(const FVector& From, const FVector& To, TArray<FVector>& Out) const
 {
 	Out.Reset();
-	auto Cell = [](const FVector& V) { return FMath::Clamp(FMath::FloorToInt32(V.Y / 200.f), 0, H - 1) * W + FMath::Clamp(FMath::FloorToInt32(V.X / 200.f), 0, W - 1); };
-	const int32 S = Cell(From), G = Cell(To);
+	if (!Map.IsValid())
+	{
+		return false;
+	}
+	const TArray<bool>& Open = Map->Open;
+	const int32 W = Map->W, H = Map->H, S = Map->Cell(From), G = Map->Cell(NearestOpen(To));
 	if (!Open.IsValidIndex(S) || !Open[G])
 	{
 		return false;
@@ -347,150 +1164,9 @@ bool ABSGameMode::FindPath(const FVector& From, const FVector& To, TArray<FVecto
 	for (int32 C = S; C != G;)
 	{
 		C = Prev[C];
-		Out.Add(FVector((C % W) * 200.f + 100.f, (C / W) * 200.f + 100.f, 90.f));
+		Out.Add(Map->Mid(C));
 	}
 	return Out.Num() > 0;
-}
-
-// ---------------------------------------------------------------- bots
-
-ABSBot::ABSBot()
-{
-	PrimaryActorTick.bCanEverTick = true;
-}
-
-void ABSBot::PostInitializeComponents()
-{
-	Super::PostInitializeComponents();
-	if (GetNetMode() != NM_Client)
-	{
-		InitPlayerState();
-	}
-}
-
-ABSCharacter* ABSBot::Look() const
-{
-	const ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
-	ABSCharacter* Best = nullptr;
-	float Near = 6500.f;
-	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
-	{
-		if (*It == Me || It->bDead || It->Team == Me->Team)
-		{
-			continue;
-		}
-		const FVector To = It->EyePos() - Me->EyePos();
-		const float Dist = To.Size();
-		if (Dist >= Near || (Dist > 500.f && (To.GetSafeNormal() | GetControlRotation().Vector()) < 0.3f))
-		{
-			continue;
-		}
-		FHitResult Hit;
-		FCollisionQueryParams Q(SCENE_QUERY_STAT(BSSight), true, Me);
-		if (!GetWorld()->LineTraceSingleByChannel(Hit, Me->EyePos(), It->EyePos() - FVector(0.f, 0.f, 12.f), ECC_Visibility, Q))
-		{
-			Near = Dist;
-			Best = *It;
-		}
-	}
-	return Best;
-}
-
-void ABSBot::Tick(float Dt)
-{
-	Super::Tick(Dt);
-	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
-	ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>();
-	if (!Me || Me->bDead || !Gm)
-	{
-		Path.Reset();
-		return;
-	}
-	ThinkT -= Dt;
-	if (ThinkT <= 0.f)
-	{
-		ThinkT = FMath::FRandRange(0.12f, 0.2f);
-		ABSCharacter* Now = Look();
-		if (Now && Now != Foe.Get())
-		{
-			SeenT = 0.f;
-			Err = FMath::FRandRange(3.f, 7.f);
-		}
-		if (Now)
-		{
-			Foe = Now;
-			LostT = 0.f;
-			LastSeen = Now->GetActorLocation();
-		}
-		else if (Foe.IsValid())
-		{
-			LostT += 0.16f;
-			if (LostT > 0.35f)
-			{
-				Foe.Reset();
-				Gm->FindPath(Me->GetActorLocation(), LastSeen, Path);
-			}
-		}
-	}
-
-	FRotator Want = GetControlRotation();
-	FVector Go = FVector::ZeroVector;
-	bool bShoot = false;
-	if (Foe.IsValid() && !Foe->bDead)
-	{
-		SeenT += Dt;
-		Err = FMath::FInterpTo(Err, 0.7f, Dt, 1.6f);
-		const float Tm = GetWorld()->GetTimeSeconds();
-		Want = (Foe->GetActorLocation() + FVector(0.f, 0.f, 38.f) - Me->EyePos()).Rotation() + FRotator(FMath::Sin(Tm * 2.3f) * Err * 0.4f, FMath::Sin(Tm * 1.7f + 1.f) * Err, 0.f);
-		StrafeT -= Dt;
-		if (StrafeT <= 0.f)
-		{
-			StrafeT = FMath::FRandRange(0.35f, 0.9f);
-			Strafe = float(FMath::RandRange(-1, 1));
-		}
-		Go = Me->GetActorRightVector() * Strafe;
-		BurstT -= Dt;
-		if (BurstT < -0.45f)
-		{
-			BurstT = FMath::FRandRange(0.25f, 0.6f);
-		}
-		bShoot = SeenT > 0.32f && BurstT > 0.f && (GetControlRotation().Vector() | Want.Vector()) > 0.985f;
-	}
-	else
-	{
-		if (!Path.Num())
-		{
-			Gm->FindPath(Me->GetActorLocation(), Gm->RandomSpot(), Path);
-		}
-		if (Path.Num())
-		{
-			const FVector To = Path[0] - Me->GetActorLocation();
-			if (To.Size2D() < 70.f)
-			{
-				Path.RemoveAt(0);
-			}
-			Go = To.GetSafeNormal2D();
-			const FVector Ahead = Path.IsValidIndex(3) ? Path[3] : Path.Num() ? Path.Last() : Me->GetActorLocation() + Go * 100.f;
-			Want = FRotator(0.f, (Ahead - Me->GetActorLocation()).Rotation().Yaw, 0.f);
-			StuckT = Me->GetVelocity().Size2D() < 60.f ? StuckT + Dt : 0.f;
-			if (StuckT > 1.f)
-			{
-				StuckT = 0.f;
-				Path.Reset();
-				Me->PressJump();
-			}
-		}
-	}
-	SetControlRotation(FMath::RInterpTo(GetControlRotation(), Want, Dt, Foe.IsValid() ? 9.f : 5.f));
-	Me->FaceRotation(GetControlRotation(), Dt);
-	Me->BotSpread = 0.9f;
-	Me->AddMovementInput(Go, 1.f);
-	Me->WantFire(bShoot);
-	if (!Foe.IsValid() && Me->GetMag() < Me->Def().Mag / 3)
-	{
-		Me->StartReload();
-	}
-	Me->Reserves[Me->Held] = 90;
 }
 
 // ---------------------------------------------------------------- the person playing
@@ -501,11 +1177,27 @@ void ABSPlayerController::BeginPlay()
 	if (IsLocalController())
 	{
 		LoadMouse();
+		SendWorn();
 		UBSAssets* As = UBSAssets::Get(this);
 		bShots = FParse::Param(FCommandLine::Get(), TEXT("BSShots"));
 		if (bShots && As)
 		{
 			As->bInMatch = true;
+			if (As->Tour < 0)
+			{
+				As->Tour = 0;
+				FString Line, One, Rest;
+				if (FParse::Value(FCommandLine::Get(), TEXT("BSMaps="), Line, false))
+				{
+					One = Line.Split(TEXT(","), &One, &Rest) ? One : Line;
+					if (One != As->MapId)
+					{
+						As->MapId = One;
+						UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + One);
+						return;
+					}
+				}
+			}
 		}
 		ToggleMenu(!(As && As->bInMatch));
 		UBSOnline* On = UBSOnline::Get(this);
@@ -525,6 +1217,17 @@ void ABSPlayerController::LoadMouse()
 	}
 	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Mouse"), Sens, GGameUserSettingsIni);
 	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("MouseScope"), ScopeSens, GGameUserSettingsIni);
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, GGameUserSettingsIni);
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Knife"), Knife, GGameUserSettingsIni);
+	if (UBSAssets* As = UBSAssets::Get(this))
+	{
+		float V = As->Loudness;
+		GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Volume"), V, GGameUserSettingsIni);
+		GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Ambience"), As->Ambience, GGameUserSettingsIni);
+		As->SetVolume(FMath::Clamp(V, 0.f, 1.f));
+	}
+	Rifle = FMath::Clamp(Rifle, 0, int32(BSGuns::R700));
+	Knife = FMath::Clamp(Knife, int32(BSGuns::Karambit), int32(BSGuns::Bowie));
 	Sens = FMath::Clamp(Sens, 0.05f, 5.f);
 	ScopeSens = FMath::Clamp(ScopeSens, 0.1f, 2.f);
 	UE_LOG(LogTemp, Display, TEXT("Block Strike: mouse %.2f, scope %.2f, engine scale %.3f"), Sens, ScopeSens, PlayerInput ? PlayerInput->GetMouseSensitivityX() : -1.f);
@@ -534,6 +1237,13 @@ void ABSPlayerController::SaveMouse() const
 {
 	GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Mouse"), Sens, GGameUserSettingsIni);
 	GConfig->SetFloat(TEXT("BlockStrike"), TEXT("MouseScope"), ScopeSens, GGameUserSettingsIni);
+	if (const UBSAssets* As = UBSAssets::Get(this))
+	{
+		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Volume"), As->Loudness, GGameUserSettingsIni);
+		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Ambience"), As->Ambience, GGameUserSettingsIni);
+	}
+	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, GGameUserSettingsIni);
+	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Knife"), Knife, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
@@ -575,36 +1285,279 @@ void ABSPlayerController::ToggleMenu(bool bOpen)
 	}
 }
 
+/** What the pick list offers, in the order of the number keys. */
+static const int32 PickList[] = { BSGuns::AK, BSGuns::G3, BSGuns::M4, BSGuns::G36, BSGuns::AWP, BSGuns::R700 };
+
+void ABSPlayerController::Choose(int32 Item)
+{
+	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
+	if (BSGuns::List[Item].Slot == 1)
+	{
+		Rifle = Item;
+		if (Me)
+		{
+			Me->Rifle = Item;
+			Me->EquipSlot(1);
+		}
+	}
+	else
+	{
+		Knife = Item;
+		if (Me)
+		{
+			Me->Knife = Item;
+			Me->EquipSlot(3);
+		}
+	}
+	SaveMouse();
+}
+
+void ABSPlayerController::ServerTakeBot_Implementation(ABSCharacter* Bot)
+{
+	if (ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>())
+	{
+		Gm->TakeBot(this, Bot);
+	}
+}
+
+void ABSPlayerController::ServerSide_Implementation(uint8 Team)
+{
+	if (ABSPlayerState* S = GetPlayerState<ABSPlayerState>())
+	{
+		S->WantTeam = Team & 1;
+	}
+}
+
+void ABSPlayerController::SendWorn()
+{
+	if (const UBSProfile* P = UBSProfile::Get(this))
+	{
+		TArray<FString> L;
+		for (const auto& E : P->Equipped)
+		{
+			L.Add(E.Key + TEXT("=") + E.Value);
+		}
+		ServerWear(L, P->Name);
+	}
+}
+
+void ABSPlayerController::ServerWear_Implementation(const TArray<FString>& List, const FString& Name)
+{
+	if (ABSPlayerState* S = GetPlayerState<ABSPlayerState>())
+	{
+		S->Worn.Reset();
+		for (int32 I = 0; I < FMath::Min(List.Num(), 16); ++I)
+		{
+			S->Worn.Add(List[I].Left(60));
+		}
+		const FString N = Name.TrimStartAndEnd().Left(16);
+		if (!N.IsEmpty())
+		{
+			S->SetPlayerName(N);
+		}
+		S->OnRep_Worn();
+	}
+}
+
+void ABSPlayerController::ClientResult_Implementation(bool bWon, bool bMatch, int32 Theirs, float Margin)
+{
+	UBSProfile* P = UBSProfile::Get(this);
+	if (!P || bShots)
+	{
+		return;
+	}
+	if (bMatch)
+	{
+		P->EndMatch(bWon, Theirs, Margin);
+	}
+	else if (bWon)
+	{
+		P->AddCoins(5, TEXT("Round won"));
+	}
+	RoundKills = 0;
+}
+
+void ABSPlayerController::ClientDeed_Implementation(const FString& What, int32 N)
+{
+	UBSProfile* P = UBSProfile::Get(this);
+	if (!P || bShots)
+	{
+		return;
+	}
+	if (What == TEXT("khw"))
+	{
+		// the longest run counts, not the sum
+		const int32* Was = P->Counts.Find(What);
+		P->Count(What, FMath::Max(0, N - (Was ? *Was : 0)));
+		P->AddCoins(10 + N * 5, FString::Printf(TEXT("Wave %d"), N));
+		RoundKills = 0;
+		return;
+	}
+	P->Count(What);
+}
+
+void ABSPlayerController::ClientKill_Implementation(bool bHead, uint8 Gun, uint8 Flags, float Metres, bool bBot)
+{
+	KillT = 1.f;
+	UBSProfile* P = UBSProfile::Get(this);
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	if (P && Gs && !bShots)
+	{
+		const bool bKnife = Gun < BSGuns::Num && BSGuns::List[Gun].Slot == 3, bSmall = Gs->Mode != EBSMode::Bomb;
+		++P->Kills;
+		P->AddCoins(bKnife ? (bSmall ? 5 : 25) : bHead ? (bSmall ? 4 : 15) : bSmall ? 3 : 10, bKnife ? TEXT("Knife kill") : bHead ? TEXT("Headshot") : TEXT("Kill"));
+		if (bHead)
+		{
+			P->Count(bBot ? TEXT("hsb") : TEXT("hsp"));
+		}
+		if (bKnife || Gun == BSGuns::HE)
+		{
+			P->Count(bKnife ? TEXT("kn") : TEXT("he"));
+		}
+		else
+		{
+			if (Flags & 8)
+			{
+				P->Count(TEXT("wb"));
+			}
+			if (Metres >= 35.f)
+			{
+				P->Count(TEXT("far"));
+			}
+		}
+		if (Gs->Mode != EBSMode::Free && ++RoundKills == 3)
+		{
+			P->Count(TEXT("tri"));
+		}
+	}
+	if (UBSAssets* As = UBSAssets::Get(this))
+	{
+		As->Play(this, TEXT("body_kill"), FVector::ZeroVector, 0.42f, true);
+	}
+}
+
+ABSCharacter* ABSPlayerController::Watching() const
+{
+	ABSCharacter* C = Cast<ABSCharacter>(GetViewTarget());
+	return C && C != GetPawn() ? C : nullptr;
+}
+
+/** Dead: after a moment on the ground, see through the eyes of a living team mate. */
+void ABSPlayerController::Spectate(float Dt)
+{
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const ABSPlayerState* S = GetPlayerState<ABSPlayerState>();
+	DeadFor += Dt;
+	const ABSKillCam* Cam = ABSKillCam::Get(this);
+	if (Cam && Cam->IsOn())
+	{
+		return;
+	}
+	if (!Gs || !S || Gs->Mode == EBSMode::Free || (GetPawn() && DeadFor < 2.f))
+	{
+		return;
+	}
+	TArray<ABSCharacter*> L;
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+	{
+		if (!It->bDead && It->Team == S->Team && *It != GetPawn())
+		{
+			L.Add(*It);
+		}
+	}
+	L.Sort([](const ABSCharacter& A, const ABSCharacter& B) { return A.GetUniqueID() < B.GetUniqueID(); });
+	int32 I = L.IndexOfByKey(Watched.Get());
+	if (!L.Num())
+	{
+		return;
+	}
+	if (!bMenu && WasInputKeyJustPressed(EKeys::LeftMouseButton) && I != INDEX_NONE)
+	{
+		I = (I + 1) % L.Num();
+	}
+	Watched = L[FMath::Max(I, 0)];
+	if (GetViewTarget() != Watched.Get())
+	{
+		SetViewTarget(Watched.Get());
+	}
+	const APlayerState* Ps = Watched->GetPlayerState();
+	if (!bMenu && WasInputKeyJustPressed(EKeys::E) && Ps && Ps->IsABot() && Gs->Mode == EBSMode::Bomb)
+	{
+		bUsing = true;
+		ServerTakeBot(Watched.Get());
+	}
+}
+
 void ABSPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
+	KillT = FMath::Max(0.f, KillT - Dt);
 	if (bShots)
 	{
 		TickShots(Dt);
 		return;
 	}
 	const UBSAssets* As = UBSAssets::Get(this);
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
 	if (As && As->bInMatch && (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(EKeys::F10)))
 	{
-		ToggleMenu(!bMenu);
+		if (bPick)
+		{
+			bPick = false;
+		}
+		else
+		{
+			ToggleMenu(!bMenu);
+		}
 	}
 	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
 	bScores = !bMenu && IsInputKeyDown(EKeys::Tab);
-	if (!Me)
+	if (!bMenu && WasInputKeyJustPressed(EKeys::M))
 	{
+		if (const ABSPlayerState* S = GetPlayerState<ABSPlayerState>())
+		{
+			ServerSide(S->Team ^ 1);
+		}
+	}
+	if (!Me || Me->bDead)
+	{
+		if (Me)
+		{
+			Me->WantFire(false);
+		}
+		if (As && As->bInMatch)
+		{
+			Spectate(Dt);
+		}
 		return;
 	}
 	if (Known.Get() != Me)
 	{
-		// a new life: same rifle and knife as before
 		Known = Me;
-		Me->Rifle = Rifle;
-		Me->Knife = Knife;
-		Me->Equip(Rifle);
+		DeadFor = 0.f;
+		if (bUsing)
+		{
+			// a bot's body: keep what it was holding
+			Me->Rifle = Me->Def().Slot == 1 ? int32(Me->Held) : Rifle;
+			SetViewTarget(Me);
+		}
+		else
+		{
+			// a new life: same rifle and knife as before
+			Me->Rifle = Rifle;
+			Me->Knife = Knife;
+			Me->Equip(Rifle);
+		}
+		bUsing = false;
 	}
-	if (bMenu || Me->bDead)
+	if (bMenu || !Gs)
 	{
 		Me->WantFire(false);
+		if (bUsing)
+		{
+			bUsing = false;
+			Me->ServerUse(false);
+		}
 		return;
 	}
 	float Dx = 0.f, Dy = 0.f;
@@ -617,14 +1570,18 @@ void ABSPlayerController::PlayerTick(float Dt)
 	R.Roll = 0.f;
 	SetControlRotation(R);
 
+	const bool bFrozen = Gs->Phase == EBSPhase::Freeze, bBusy = Me->UseSince > 0.f;
 	const float F = (IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::S) ? 1.f : 0.f);
 	const float S = (IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
 	const FRotator Flat(0.f, R.Yaw, 0.f);
 	const FVector Go = (Flat.Vector() * F + FRotationMatrix(Flat).GetUnitAxis(EAxis::Y) * S).GetSafeNormal();
-	Me->AddMovementInput(Go, (IsInputKeyDown(EKeys::LeftShift) ? 0.52f : 1.f) * (Me->Scope ? 0.55f : 1.f));
-	if (WasInputKeyJustPressed(EKeys::SpaceBar))
+	if (!bFrozen && !bBusy)
 	{
-		Me->PressJump();
+		Me->AddMovementInput(Go, (IsInputKeyDown(EKeys::LeftShift) ? 0.52f : 1.f) * (Me->Scope ? 0.55f : 1.f));
+		if (WasInputKeyJustPressed(EKeys::SpaceBar))
+		{
+			Me->PressJump();
+		}
 	}
 	if (IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::C))
 	{
@@ -634,21 +1591,45 @@ void ABSPlayerController::PlayerTick(float Dt)
 	{
 		Me->UnCrouch();
 	}
-	Me->WantFire(IsInputKeyDown(EKeys::LeftMouseButton));
+	Me->WantFire(!bFrozen && !bBusy && IsInputKeyDown(EKeys::LeftMouseButton));
 	if (WasInputKeyJustPressed(EKeys::R))
 	{
 		Me->StartReload();
 	}
-	if (WasInputKeyJustPressed(EKeys::RightMouseButton))
+	if (WasInputKeyJustPressed(EKeys::F))
+	{
+		Me->Inspect();
+	}
+	if (WasInputKeyJustPressed(EKeys::RightMouseButton) && !bBusy && !(bFrozen && Me->Def().Slot > 2))
 	{
 		Me->Aim();
+	}
+	// E: a rifle on the ground first, otherwise the bomb for as long as it is held
+	if (WasInputKeyJustPressed(EKeys::E))
+	{
+		ABSDrop* D = Me->DropNear();
+		const bool bBombHere = Gs->Phase == EBSPhase::Planted && Me->IsCT() && Gs->Bomb && FVector::Dist2D(Gs->Bomb->GetActorLocation(), Me->GetActorLocation()) < 150.f;
+		if (D && !bBombHere && !(Me->bHasBomb && Gs->SiteAt(Me->GetActorLocation()) >= 0))
+		{
+			Me->Take(D);
+		}
+		else
+		{
+			bUsing = true;
+			Me->ServerUse(true);
+		}
+	}
+	if (bUsing && !IsInputKeyDown(EKeys::E))
+	{
+		bUsing = false;
+		Me->ServerUse(false);
 	}
 	if (WasInputKeyJustPressed(EKeys::B))
 	{
 		bPick = !bPick;
 	}
-	const FKey Keys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five };
-	for (int32 I = 0; I < 5; ++I)
+	const FKey Keys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen, EKeys::Equals };
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Keys); ++I)
 	{
 		if (!WasInputKeyJustPressed(Keys[I]))
 		{
@@ -657,20 +1638,15 @@ void ABSPlayerController::PlayerTick(float Dt)
 		if (bPick)
 		{
 			bPick = false;
-			if (I < 3)
-			{
-				Rifle = Me->Rifle = I;
-				Me->EquipSlot(1);
-			}
-			else
-			{
-				Knife = Me->Knife = I == 3 ? int32(BSGuns::Karambit) : int32(BSGuns::M9);
-				Me->EquipSlot(3);
-			}
+			Choose(I < 6 ? PickList[I] : int32(BSGuns::Karambit) + I - 6);
 		}
-		else if (I < 3)
+		else if (I < 4)
 		{
 			Me->EquipSlot(I + 1);
+		}
+		else if (I < 7)
+		{
+			Me->Equip(I == 4 ? int32(BSGuns::Flash) : I == 5 ? int32(BSGuns::HE) : int32(BSGuns::Smoke));
 		}
 	}
 	if (WasInputKeyJustPressed(EKeys::Q))
@@ -687,233 +1663,183 @@ void ABSPlayerController::PlayerTick(float Dt)
 	}
 }
 
+/** Pictures of single things, taken on the first map of a tour. */
+static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("ak"), TEXT("karambit"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("menu"), TEXT("menu_0"), TEXT("menu_1"), TEXT("menu_2"), TEXT("menu_3"), TEXT("menu_4") };
+
 void ABSPlayerController::TickShots(float Dt)
 {
-	struct FView { float X, Y, Yaw, Pitch; };
-	// places in the map, in metres
-	static const FView Views[] = { { 41.f, 24.f, 90.f, 0.f }, { 41.f, 46.f, -90.f, 2.f }, { 10.f, 15.f, 20.f, 0.f }, { 60.f, 7.f, 150.f, 0.f }, { 74.f, 29.f, 120.f, 0.f }, { 23.f, 54.f, -20.f, 0.f }, { 40.f, 30.f, 0.f, -35.f } };
-	const int32 Num = UE_ARRAY_COUNT(Views);
+	UBSAssets* As = UBSAssets::Get(this);
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const TSharedPtr<FBSMap> M = Gs ? Gs->Map() : nullptr;
+	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
+	if (!Me || !M.IsValid())
+	{
+		return;
+	}
+	if (!Views.Num())
+	{
+		// both spawns, and each bomb site from a square with a clear view of it
+		auto See = [this, &M, Me](const FVector& At, const FVector& To) { FHitResult H; FCollisionQueryParams Q(SCENE_QUERY_STAT(BSView), true, Me); return !GetWorld()->LineTraceSingleByChannel(H, At + FVector(0.f, 0.f, 70.f), To + FVector(0.f, 0.f, 40.f), ECC_Visibility, Q); };
+		auto Longest = [&](const FVector& At) { float Best = 0.f, Yaw = 0.f; for (int32 I = 0; I < 24; ++I) { FHitResult H; FCollisionQueryParams Q(SCENE_QUERY_STAT(BSView), true, Me); const FVector D = FRotator(0.f, I * 15.f, 0.f).Vector(); const float L = GetWorld()->LineTraceSingleByChannel(H, At + FVector(0.f, 0.f, 70.f), At + D * 9000.f, ECC_Visibility, Q) ? H.Distance : 4000.f; if (L > Best) { Best = L; Yaw = I * 15.f; } } return Yaw; };
+		for (const TCHAR Ch : { TEXT('T'), TEXT('U') })
+		{
+			for (int32 K = 0; K < M->Open.Num(); ++K)
+			{
+				if (M->Open[K] && M->At(K % M->W, K / M->W) == Ch) { const FVector At = M->Mid(K, 95.f); Views.Add(FTransform(FRotator(0.f, Longest(At), 0.f), At)); break; }
+			}
+		}
+		for (const FBSMap::FSite& St : M->Sites)
+		{
+			const FVector C(St.At.X, St.At.Y, 95.f);
+			float Best = 0.f;
+			FTransform V(C);
+			for (int32 K = 0; K < M->Open.Num(); ++K)
+			{
+				const FVector At = M->Mid(K, 95.f);
+				const float L = FVector::Dist2D(At, C);
+				if (M->Open[K] && L < 2200.f && L > Best && See(At, C)) { Best = L; V = FTransform((C - At).Rotation(), At); }
+			}
+			Views.Add(V);
+		}
+		Views.Add(FTransform(FRotator(12.f, Views.Num() ? Views[0].Rotator().Yaw + 90.f : 0.f, 0.f), Views.Num() ? Views[0].GetLocation() : Me->GetActorLocation()));
+		if (Dt < 0.f) { return; }
+	}
 	ShotT += Dt;
 	++Frames;
-	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
-	if (!Me)
-	{
-		return;
-	}
-	const float First = 25.f, Each = 5.f; // shaders and textures need a moment
-	const int32 K = FMath::FloorToInt32((ShotT - First) / Each);
-	if (ShotT < First)
-	{
-		Me->SetActorLocation(FVector(Views[0].X * 100.f, Views[0].Y * 100.f, 95.f));
-		Me->Health = 100.f;
-		return;
-	}
-	if (K >= Num + 2)
-	{
-		ConsoleCommand(TEXT("quit"));
-		return;
-	}
+	const bool bFirst = As->Tour == 0;
+	const float First = bFirst ? 22.f : 9.f, Each = 2.4f;
 	Me->Health = 100.f;
-	const float In = ShotT - First - K * Each;
-	if (K < Num)
+	const int32 K = ShotT < First ? 0 : FMath::FloorToInt32((ShotT - First) / Each), Num = Views.Num() + (bFirst ? int32(UE_ARRAY_COUNT(TourExtra)) : 0);
+	const float In = ShotT < First ? 0.f : ShotT - First - K * Each;
+	if (K >= Num)
 	{
-		Me->SetActorLocation(FVector(Views[K].X * 100.f, Views[K].Y * 100.f, 95.f));
-		SetControlRotation(FRotator(Views[K].Pitch, Views[K].Yaw, 0.f));
-	}
-	else if (K == Num + 1)
-	{
-		// the menu
-		Me->WantFire(false);
-		if (!bMenu)
+		TArray<FString> List;
+		FString Line;
+		if (FParse::Value(FCommandLine::Get(), TEXT("BSMaps="), Line, false)) { Line.ParseIntoArray(List, TEXT(",")); }
+		++As->Tour;
+		if (List.IsValidIndex(As->Tour))
 		{
-			ToggleMenu(true);
+			As->MapId = List[As->Tour];
+			ShotT = -1000.f;
+			UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
 		}
+		else
+		{
+			ConsoleCommand(TEXT("quit"));
+			ShotT = -1000.f;
+		}
+		return;
+	}
+	if (Views.IsValidIndex(K))
+	{
+		Me->SetActorLocation(Views[K].GetLocation());
+		SetControlRotation(Views[K].Rotator());
 	}
 	else
 	{
-		// next to a team mate, firing
-		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+		const FString Do = TourExtra[K - Views.Num()];
+		const bool bNew = Doing != K;
+		Doing = K;
+		Me->WantFire(false);
+		if (Do != TEXT("soldier"))
 		{
-			if (*It != Me && !It->bDead)
+			Me->SetActorLocation(Views[0].GetLocation());
+			SetControlRotation(Views[0].Rotator());
+		}
+		const FVector Ahead = Views[0].GetLocation() + Views[0].Rotator().Vector() * 900.f;
+		ABSFx* Fx = ABSFx::Get(this);
+		if (Do == TEXT("soldier"))
+		{
+			// next to a team mate
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 			{
-				const FVector Side = It->GetActorForwardVector() * 210.f + It->GetActorRightVector() * 40.f;
-				Me->SetActorLocation(It->GetActorLocation() + Side);
-				SetControlRotation((-Side).Rotation());
-				break;
+				if (*It != Me && !It->bDead)
+				{
+					const FVector Side = It->GetActorForwardVector() * 210.f + It->GetActorRightVector() * 40.f;
+					Me->SetActorLocation(It->GetActorLocation() + Side);
+					SetControlRotation((-Side).Rotation());
+					break;
+				}
 			}
 		}
-		Me->WantFire(In > Each - 1.2f);
+		else if (Do.StartsWith(TEXT("menu")))
+		{
+			if (bNew)
+			{
+				As->bInMatch = Do == TEXT("menu");
+				As->MenuTab = Do.Len() > 5 ? FCString::Atoi(*Do.Mid(5)) : 0;
+				ToggleMenu(true);
+				As->bInMatch = true;
+			}
+		}
+		else if (Do.StartsWith(TEXT("s_")))
+		{
+			const FBSSkin* Sk = UBSProfile::Find(Do.Mid(2));
+			ABSPlayerState* Ps = GetPlayerState<ABSPlayerState>();
+			if (bNew && Sk && Ps)
+			{
+				Ps->Worn = { Sk->Weapon + TEXT("=") + Sk->Id };
+				Me->Equip(Sk->Weapon == TEXT("karambit") ? int32(BSGuns::Karambit) : int32(BSGuns::AK));
+				Me->Repaint();
+			}
+		}
+		else if (Do == TEXT("reload") && bNew)
+		{
+			Me->Equip(BSGuns::AK);
+			Me->Mags[BSGuns::AK] = 3;
+		}
+		else if (Do == TEXT("reload") && In > 1.f)
+		{
+			Me->StartReload();
+		}
+		else if (Do == TEXT("inspect") && (bNew || In > 1.1f))
+		{
+			bNew ? Me->Equip(BSGuns::Karambit) : Me->Inspect();
+		}
+		else if (Do == TEXT("fire") || Do == TEXT("wall"))
+		{
+			Me->Mags[BSGuns::AK] = 30;
+			Me->Equip(BSGuns::AK);
+			if (Do == TEXT("wall"))
+			{
+				SetControlRotation(FRotator(-24.f, Views[0].Rotator().Yaw, 0.f));
+			}
+			Me->WantFire(In > Each - 1.f);
+		}
+		else if (Do == TEXT("smoke") && bNew)
+		{
+			GetWorld()->SpawnActor<ABSSmoke>(ABSSmoke::StaticClass(), FTransform(Ahead));
+		}
+		else if (Do == TEXT("he_blast") && In > Each - 0.62f && !bBoom)
+		{
+			bBoom = true;
+			Fx->HeBlast(Ahead - FVector(0.f, 0.f, 80.f));
+		}
+		else if (Do == TEXT("bomb_blast") && In > Each - 0.8f && bBoom)
+		{
+			bBoom = false;
+			Fx->BigBlast(Ahead);
+		}
+		else
+		{
+			for (int32 G = 0; G < BSGuns::Num; ++G)
+			{
+				if (bNew && Do == BSGuns::List[G].Key)
+				{
+					Me->Equip(G);
+				}
+			}
+		}
 	}
-	if (ShotN <= K && In > Each - 0.7f)
+	if (ShotN <= K && In > Each - 0.5f)
 	{
-		UE_LOG(LogTemp, Display, TEXT("Block Strike: picture %d, %.1f frames a second"), K, Frames / FMath::Max(In - 1.f, 0.01f));
-		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("shot_%d.png"), K), K == Num + 1, false);
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: picture %s %d, %.1f frames a second"), *M->Id, K, Frames / FMath::Max(In - 0.8f, 0.01f));
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / (Views.IsValidIndex(K) ? FString::Printf(TEXT("%s_%d.png"), *M->Id, K) : FString::Printf(TEXT("x_%s.png"), TourExtra[K - Views.Num()])), K >= Views.Num(), false);
 		ShotN = K + 1;
 	}
-	if (In < 1.f)
+	if (In < 0.8f)
 	{
-		Frames = 0; // count from one second in
+		Frames = 0;
 	}
 }
 
-// ---------------------------------------------------------------- on screen
-
-void ABSHUD::Say(const FString& S, float X, float Y, const FLinearColor& C, float Px, int32 Align)
-{
-	UFont* Fn = GEngine ? GEngine->GetLargeFont() : nullptr;
-	if (!Fn || S.IsEmpty())
-	{
-		return;
-	}
-	float Tw = 0.f, Th = 0.f;
-	GetTextSize(S, Tw, Th, Fn, 1.f);
-	const float K = Px / FMath::Max(Th, 1.f);
-	const float Lx = X - Tw * K * (Align == 1 ? 0.5f : Align == 2 ? 1.f : 0.f);
-	DrawText(S, FLinearColor(0.f, 0.f, 0.f, C.A * 0.7f), Lx + 1.5f, Y + 1.5f, Fn, K);
-	DrawText(S, C, Lx, Y, Fn, K);
-}
-
-void ABSHUD::DrawHUD()
-{
-	Super::DrawHUD();
-	const ABSPlayerController* Pc = Cast<ABSPlayerController>(GetOwningPlayerController());
-	const ABSCharacter* Me = Pc ? Cast<ABSCharacter>(Pc->GetPawn()) : nullptr;
-	if (!Canvas || !Me || Pc->bMenu)
-	{
-		return;
-	}
-	const float Wd = Canvas->ClipX, Ht = Canvas->ClipY, U = Ht / 1080.f, Cx = Wd * 0.5f, Cy = Ht * 0.5f;
-	const FLinearColor Ink(0.93f, 0.91f, 0.85f, 0.95f), Tan(0.85f, 0.7f, 0.42f, 0.95f), Red(0.9f, 0.22f, 0.15f, 0.95f), Blue(0.45f, 0.66f, 0.95f, 0.95f);
-
-	if (Me->HurtFlash > 0.f)
-	{
-		DrawRect(FLinearColor(0.5f, 0.f, 0.f, Me->HurtFlash * 0.22f), 0.f, 0.f, Wd, Ht);
-	}
-	if (!Me->bDead)
-	{
-		const float Gap = (4.f + FMath::Tan(FMath::DegreesToRadians(Me->Spread)) / 0.7f * 540.f) * U, Ln = 9.f * U, Tk = FMath::Max(2.f, 2.f * U);
-		const FLinearColor Cr(0.55f, 1.f, 0.55f, 0.9f);
-		if (Me->Scope)
-		{
-			// black around a round view, with fine lines across it
-			const float Rad = Ht * 0.46f, Step = FMath::Max(2.f, 3.f * U);
-			for (float Y = 0.f; Y < Ht; Y += Step)
-			{
-				const float Dy = Y + Step * 0.5f - Cy, Half = FMath::Abs(Dy) < Rad ? FMath::Sqrt(Rad * Rad - Dy * Dy) : 0.f;
-				DrawRect(FLinearColor::Black, 0.f, Y, Cx - Half, Step);
-				DrawRect(FLinearColor::Black, Cx + Half, Y, Wd - Cx - Half, Step);
-			}
-			const float Fine = FMath::Max(1.f, 1.5f * U), Blur = FMath::Clamp(Me->Spread, 0.f, 8.f) * 2.f * U;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), Cx - Rad, Cy - Fine * 0.5f - Blur * 0.5f, Rad * 2.f, Fine + Blur);
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), Cx - Fine * 0.5f - Blur * 0.5f, Cy - Rad, Fine + Blur, Rad * 2.f);
-		}
-		else if (!Me->Def().bSniper)
-		{
-			DrawRect(Cr, Cx - Gap - Ln, Cy - Tk * 0.5f, Ln, Tk);
-			DrawRect(Cr, Cx + Gap, Cy - Tk * 0.5f, Ln, Tk);
-			DrawRect(Cr, Cx - Tk * 0.5f, Cy - Gap - Ln, Tk, Ln);
-			DrawRect(Cr, Cx - Tk * 0.5f, Cy + Gap, Tk, Ln);
-		}
-		if (Me->HitMark > 0.f)
-		{
-			const FLinearColor Hc = Me->bHitHead ? Red : FLinearColor(1.f, 1.f, 1.f, 0.9f);
-			for (int32 I = 0; I < 4; ++I)
-			{
-				const float Sx = I & 1 ? 1.f : -1.f, Sy = I & 2 ? 1.f : -1.f;
-				DrawLine(Cx + Sx * 7.f * U, Cy + Sy * 7.f * U, Cx + Sx * 15.f * U, Cy + Sy * 15.f * U, Hc, 2.f * U);
-			}
-		}
-		Say(FString::FromInt(FMath::CeilToInt(Me->Health)), 48.f * U, Ht - 88.f * U, Me->Health <= 25.f ? Red : Ink, 46.f * U);
-		Say(Me->IsKnife() ? FString() : FString::FromInt(Me->GetMag()), Wd - 112.f * U, Ht - 88.f * U, Me->GetMag() <= Me->Def().Mag / 5 ? Red : Ink, 46.f * U, 2);
-		Say(Me->IsKnife() ? FString() : FString::FromInt(Me->GetReserve()), Wd - 98.f * U, Ht - 70.f * U, Tan, 26.f * U);
-	}
-	if (Pc->bPick && !Me->bDead)
-	{
-		static const TCHAR* Rows[] = { TEXT("1   AK-47"), TEXT("2   M4A1-S"), TEXT("3   AWP"), TEXT("4   Karambit"), TEXT("5   M9 Bayonet") };
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), 48.f * U, Cy - 110.f * U, 260.f * U, 220.f * U);
-		for (int32 I = 0; I < 5; ++I)
-		{
-			const bool bMine = I < 3 ? Pc->Rifle == I : Pc->Knife == I + 1;
-			Say(Rows[I], 68.f * U, Cy + (-94.f + I * 40.f) * U, bMine ? Tan : Ink, 24.f * U);
-		}
-	}
-	if (const UBSOnline* On = UBSOnline::Get(Me))
-	{
-		if (!On->Code.IsEmpty() && Pc->bScores)
-		{
-			Say(FString(TEXT("Code  ")) + On->Code, Cx, 190.f * U, Tan, 34.f * U, 1);
-		}
-	}
-	if (ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>())
-	{
-		float Y = 28.f * U;
-		for (int32 I = 0; I < Gs->Feed.Num(); ++I)
-		{
-			FBSFeed& F = Gs->Feed[I];
-			F.Age += GetWorld()->GetDeltaSeconds();
-			if (F.Age > 6.f)
-			{
-				continue;
-			}
-			const float A = FMath::Clamp(6.f - F.Age, 0.f, 1.f), Px = 20.f * U;
-			FLinearColor Ka = F.KillerTeam == 1 ? Blue : Tan, Va = F.VictimTeam == 1 ? Blue : Tan, Ma = Ink;
-			Ka.A = Va.A = Ma.A = A;
-			const FString Mid = FString(TEXT("  ")) + BSGuns::List[FMath::Min<int32>(F.Gun, BSGuns::Num - 1)].Name + (F.bHead ? TEXT("  headshot  ") : TEXT("  "));
-			float Aw = 0.f, Bw = 0.f, Cw = 0.f, Th = 1.f;
-			UFont* Fn = GEngine->GetLargeFont();
-			GetTextSize(F.Killer, Aw, Th, Fn, 1.f);
-			GetTextSize(Mid, Bw, Th, Fn, 1.f);
-			GetTextSize(F.Victim, Cw, Th, Fn, 1.f);
-			const float K = Px / FMath::Max(Th, 1.f), X0 = Wd - 36.f * U - (Aw + Bw + Cw) * K;
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f * A), X0 - 12.f * U, Y - 4.f * U, (Aw + Bw + Cw) * K + 24.f * U, Px + 8.f * U);
-			Say(F.Killer, X0, Y, Ka, Px);
-			Say(Mid, X0 + Aw * K, Y, Ma, Px);
-			Say(F.Victim, X0 + (Aw + Bw) * K, Y, Va, Px);
-			Y += 34.f * U;
-		}
-	}
-	if (Pc->bScores || Me->bDead)
-	{
-		Scores();
-	}
-}
-
-void ABSHUD::Scores()
-{
-	const AGameStateBase* Gs = GetWorld()->GetGameState();
-	if (!Gs)
-	{
-		return;
-	}
-	const float U = Canvas->ClipY / 1080.f, Wb = 760.f * U, X = (Canvas->ClipX - Wb) * 0.5f;
-	float Y = 250.f * U;
-	for (uint8 Team = 0; Team < 2; ++Team)
-	{
-		TArray<const ABSPlayerState*> L;
-		for (const APlayerState* P : Gs->PlayerArray)
-		{
-			const ABSPlayerState* S = Cast<ABSPlayerState>(P);
-			if (S && S->Team == Team)
-			{
-				L.Add(S);
-			}
-		}
-		L.Sort([](const ABSPlayerState& A, const ABSPlayerState& B) { return A.Kills > B.Kills; });
-		DrawRect(FLinearColor(0.01f, 0.012f, 0.015f, 0.72f), X, Y, Wb, (L.Num() * 32.f + 48.f) * U);
-		DrawRect(Team ? FLinearColor(0.25f, 0.42f, 0.7f, 0.9f) : FLinearColor(0.65f, 0.48f, 0.2f, 0.9f), X, Y, 4.f * U, (L.Num() * 32.f + 48.f) * U);
-		const FLinearColor Hd(0.7f, 0.68f, 0.62f, 0.9f);
-		Say(Team ? TEXT("CT") : TEXT("T"), X + 22.f * U, Y + 10.f * U, Hd, 22.f * U);
-		Say(TEXT("Kills"), X + Wb - 150.f * U, Y + 12.f * U, Hd, 18.f * U, 2);
-		Say(TEXT("Deaths"), X + Wb - 30.f * U, Y + 12.f * U, Hd, 18.f * U, 2);
-		Y += 44.f * U;
-		for (const ABSPlayerState* S : L)
-		{
-			const FLinearColor C = S == GetOwningPlayerController()->PlayerState ? FLinearColor(1.f, 0.86f, 0.5f) : FLinearColor(0.93f, 0.91f, 0.85f);
-			Say(S->GetPlayerName(), X + 22.f * U, Y, C, 22.f * U);
-			Say(FString::FromInt(S->Kills), X + Wb - 150.f * U, Y, C, 22.f * U, 2);
-			Say(FString::FromInt(S->Deaths), X + Wb - 30.f * U, Y, C, 22.f * U, 2);
-			Y += 32.f * U;
-		}
-		Y += 26.f * U;
-	}
-}

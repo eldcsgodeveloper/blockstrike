@@ -1,0 +1,286 @@
+#include "BSKillCam.h"
+#include "BSAnim.h"
+#include "BSAssets.h"
+#include "BSCharacter.h"
+#include "BSFx.h"
+#include "BSGame.h"
+#include "BSGuns.h"
+#include "BSProfile.h"
+#include "BSRig.h"
+#include "Animation/AnimSequence.h"
+#include "Camera/CameraComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+
+ABSPuppet::ABSPuppet()
+{
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+	Body = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Body"));
+	Body->SetupAttachment(Root);
+	Body->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Body->SetOwnerNoSee(true);
+	Gun = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Gun"));
+	Gun->SetupAttachment(Body);
+	Gun->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Gun->SetOwnerNoSee(true);
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(Root);
+	Camera->SetFieldOfView(102.5f);
+	Camera->bEnableFirstPersonFieldOfView = true;
+	Camera->FirstPersonFieldOfView = 91.5f;
+	Camera->bEnableFirstPersonScale = true;
+	Camera->FirstPersonScale = 0.4f;
+	Rig = CreateDefaultSubobject<UBSRig>(TEXT("Rig"));
+	Rig->SetupAttachment(Camera);
+	Rig->SetRelativeRotation(FRotator(0.f, 90.f, 0.f));
+}
+
+void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
+{
+	UBSAssets* As = UBSAssets::Get(this);
+	if (!As)
+	{
+		return;
+	}
+	if (!Body->GetSkeletalMeshAsset())
+	{
+		Body->SetSkeletalMesh(As->Soldier(M.Team == 1));
+		Body->SetAnimInstanceClass(UBSAnim::StaticClass());
+		Gun->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("RightHand"));
+	}
+	const FBSGun& G = BSGuns::List[FMath::Min<int32>(M.Held, BSGuns::Num - 1)];
+	SetActorLocationAndRotation(M.P, FRotator(0.f, M.Look.Yaw, 0.f));
+	if (Held != M.Held)
+	{
+		Held = M.Held;
+		Gun->SetStaticMesh(As->Mesh(FString(TEXT("TP_")) + G.Key));
+		As->Paint(Gun, M.Finish, G.Key);
+		if (bEyes)
+		{
+			Rig->Hold(Held, M.Team == 1);
+			Rig->Paint(M.Finish);
+		}
+	}
+	Eye = FMath::FInterpTo(Eye, M.bCrouch ? 118.f : 172.f, Dt, 12.f);
+	Camera->SetRelativeLocation(FVector(0.f, 0.f, Eye));
+	Camera->SetWorldRotation(M.Look);
+	Camera->SetFieldOfView(M.Scope == 1 ? 54.f : M.Scope == 2 ? 21.2f : 102.5f);
+	Rig->Show(bEyes && !M.Scope);
+	if (bEyes)
+	{
+		Rig->Step(Dt);
+	}
+	if (Shots >= 0 && Shots != M.Shots && G.Slot < 3)
+	{
+		const FVector O = Camera->GetComponentLocation(), Fw = M.Look.Vector(), Rt = FRotationMatrix(M.Look).GetUnitAxis(EAxis::Y);
+		if (ABSFx* Fx = ABSFx::Get(this))
+		{
+			FHitResult H;
+			const FVector End = GetWorld()->LineTraceSingleByChannel(H, O, O + Fw * 9000.f, ECC_Visibility) ? FVector(H.ImpactPoint) : O + Fw * 9000.f;
+			Fx->Muzzle(O + Fw * 125.f + Rt * 16.f - FVector(0.f, 0.f, 12.f), Fw, M.Held, bEyes);
+			Fx->Tracer(O + Fw * 80.f + Rt * 18.f - FVector(0.f, 0.f, 15.f), End);
+		}
+		As->Play(this, FString(bEyes ? TEXT("own_") : TEXT("near_")) + G.Snd, O, 0.8f, bEyes, 9000.f);
+		if (bEyes)
+		{
+			Rig->Play(TEXT("fire"));
+		}
+	}
+	Shots = M.Shots;
+	UBSAnim* An = Cast<UBSAnim>(Body->GetAnimInstance());
+	if (!An)
+	{
+		return;
+	}
+	if (M.bDead)
+	{
+		if (!bDown)
+		{
+			bDown = true;
+			An->Play(As->Clip(M.Team == 1, TEXT("dieB")), 1.f, false, 0.1f);
+		}
+		return;
+	}
+	float Rate = 1.f;
+	const FName Clip = ABSCharacter::Pose(V, FRotator(0.f, M.Look.Yaw, 0.f), M.bGround, M.bCrouch, M.bReload, G.Slot, Rate);
+	An->Play(As->Clip(M.Team == 1, Clip), Rate, true);
+}
+
+// ---------------------------------------------------------------- the tape
+
+ABSKillCam::ABSKillCam()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+}
+
+ABSKillCam* ABSKillCam::Get(const UObject* Context)
+{
+	UWorld* W = Context ? Context->GetWorld() : nullptr;
+	if (!W || W->bIsTearingDown || W->GetNetMode() == NM_DedicatedServer)
+	{
+		return nullptr;
+	}
+	for (TActorIterator<ABSKillCam> It(W); It; ++It)
+	{
+		return *It;
+	}
+	return W->SpawnActor<ABSKillCam>();
+}
+
+void ABSKillCam::Kill(ABSCharacter* By, ABSCharacter* Victim)
+{
+	if (!By || !Victim || By == Victim || bOn)
+	{
+		return;
+	}
+	Star = By;
+	LastKill = GetWorld()->GetTimeSeconds();
+	const APlayerState* S = By->GetPlayerState();
+	Killer = S ? S->GetPlayerName() : FString();
+	KillerTeam = By->Team;
+}
+
+void ABSKillCam::Play()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (bOn || !Star.IsValid() || Now - LastKill > 1.5f || Tape.Num() < 20)
+	{
+		return;
+	}
+	bWait = true;
+	WaitT = 0.9f;
+}
+
+void ABSKillCam::Stop()
+{
+	bOn = false;
+	for (const auto& P : Men)
+	{
+		if (P.Value.IsValid())
+		{
+			P.Value->Destroy();
+		}
+		if (P.Key.IsValid())
+		{
+			P.Key->SetActorHiddenInGame(false);
+		}
+	}
+	Men.Reset();
+	APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+	if (Pc && (!Pc->GetViewTarget() || Pc->GetViewTarget()->IsA<ABSPuppet>() || Pc->GetViewTarget() == Pc))
+	{
+		AActor* To = Pc->GetPawn() ? static_cast<AActor*>(Pc->GetPawn()) : Before.Get();
+		if (To)
+		{
+			Pc->SetViewTarget(To);
+		}
+	}
+	Tape.Reset();
+}
+
+void ABSKillCam::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	const float Now = GetWorld()->GetTimeSeconds();
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+	if (!Gs || !Pc)
+	{
+		return;
+	}
+	if (!bOn)
+	{
+		if (Now >= NextSnap)
+		{
+			NextSnap = Now + 0.05f;
+			FSnap& S = Tape.AddDefaulted_GetRef();
+			S.T = Now;
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+			{
+				FBSMan& M = S.Men.AddDefaulted_GetRef();
+				M.Who = *It;
+				M.P = It->GetActorLocation() - FVector(0.f, 0.f, It->GetSimpleCollisionHalfHeight());
+				M.Look = It->LookRot();
+				M.Held = It->Held;
+				M.Team = It->Team;
+				M.Shots = It->ShotCount;
+				M.Scope = uint8(It->Scope);
+				M.bCrouch = It->IsCrouched();
+				M.bDead = It->bDead;
+				M.bGround = It->GetCharacterMovement()->IsMovingOnGround();
+				M.bReload = It->bReloading;
+				const ABSPlayerState* Ps = It->GetPlayerState<ABSPlayerState>();
+				M.Finish = Ps ? Ps->Finish(UBSProfile::WeaponKey(It->Held)) : FString();
+			}
+			while (Tape.Num() && Now - Tape[0].T > 7.f)
+			{
+				Tape.RemoveAt(0);
+			}
+		}
+		if (bWait)
+		{
+			WaitT -= Dt;
+			if (WaitT <= 0.f)
+			{
+				bWait = false;
+				bOn = true;
+				At = FMath::Max(LastKill - 2.6f, Tape.Num() ? Tape[0].T : 0.f);
+				Until = LastKill + 0.7f;
+				Before = Pc->GetViewTarget();
+			}
+		}
+		return;
+	}
+	At += Dt;
+	if (At >= Until || !Star.IsValid() || Gs->Phase == EBSPhase::Freeze || Tape.Num() < 2)
+	{
+		Stop();
+		return;
+	}
+	int32 I = 0;
+	while (I + 2 < Tape.Num() && Tape[I + 1].T <= At)
+	{
+		++I;
+	}
+	const FSnap& A = Tape[I];
+	const FSnap& B = Tape[I + 1];
+	const float K = FMath::Clamp((At - A.T) / FMath::Max(B.T - A.T, 0.001f), 0.f, 1.f);
+	for (const FBSMan& M : A.Men)
+	{
+		if (!M.Who.IsValid())
+		{
+			continue;
+		}
+		const FBSMan* N = B.Men.FindByPredicate([&M](const FBSMan& Q) { return Q.Who == M.Who; });
+		TWeakObjectPtr<ABSPuppet>& P = Men.FindOrAdd(M.Who);
+		if (!P.IsValid())
+		{
+			P = GetWorld()->SpawnActor<ABSPuppet>();
+			M.Who->SetActorHiddenInGame(true);
+		}
+		FBSMan Now_ = M;
+		FVector V = FVector::ZeroVector;
+		if (N)
+		{
+			V = (N->P - M.P) / FMath::Max(B.T - A.T, 0.001f);
+			Now_.P = FMath::Lerp(M.P, N->P, K);
+			Now_.Look = FQuat::Slerp(M.Look.Quaternion(), N->Look.Quaternion(), K).Rotator();
+			Now_.Shots = K > 0.5f ? N->Shots : M.Shots;
+		}
+		const bool bEyes = M.Who == Star;
+		P->Set(Now_, V, Dt, bEyes);
+		if (bEyes && Pc->GetViewTarget() != P.Get())
+		{
+			Pc->SetViewTarget(P.Get());
+		}
+	}
+}

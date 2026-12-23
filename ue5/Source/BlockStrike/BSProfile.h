@@ -1,0 +1,68 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "BSProfile.generated.h"
+
+/** One finish, from Content/Data/skins.json. */
+struct FBSSkin
+{
+	FString Id, Weapon, Name, Rarity, Case;
+	bool bAnim = false, bGen = false;
+	float Coat = 0.4f, Relief = 1.f, Wear = 0.2f;
+	bool bGlow = false;
+	/** A finish that moves: its shader and the numbers it wants. */
+	FString Fx;
+	TArray<float> C, V, Q, B, Off;
+};
+
+struct FBSCase { FString Id, Name; FLinearColor Colour; };
+struct FBSChallenge { FString Key, Skin; int32 Goal = 1; FString Name, How; };
+struct FBSOwned { FString Uid, Skin; };
+
+/** What this player owns and has done. Kept in Saved/Profile.json on his own PC. */
+UCLASS()
+class UBSProfile : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static UBSProfile* Get(const UObject* Context);
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	static const TMap<FString, FBSSkin>& Skins();
+	static const TArray<FString>& Order(); // the finishes in the order they were listed
+	static const TArray<FBSCase>& Cases();
+	static const TArray<FBSChallenge>& Challenges();
+	/** A pattern number after a # belongs to the item, not the design. */
+	static const FBSSkin* Find(const FString& Id);
+	static FLinearColor RarityColour(const FString& R);
+	static FString RarityName(const FString& R);
+	static int32 RarityRank(const FString& R); // 0 blue .. 4 gold, 5 challenge
+	static int32 SellPrice(const FString& Id);
+	static FString WeaponKey(int32 Item);
+	/** "Gold II", its colour, and how far through it. */
+	static FString RankName(int32 Mmr, bool bPlaced, FLinearColor* Colour = nullptr, float* Part = nullptr);
+
+	void Save() const;
+	void AddCoins(int32 N, const FString& Why);
+	/** Pays for a case and draws from it. Returns an empty id when there aren't enough coins. */
+	FString Open(const FString& Case);
+	int32 Sell(const FString& Uid);
+	void Equip(const FString& Skin);
+	void Unequip(const FString& Weapon);
+	FString Worn(const FString& Weapon) const { const FString* S = Equipped.Find(Weapon); return S ? *S : FString(); }
+	int32 CountOf(const FString& Skin) const;
+	void Count(const FString& Challenge, int32 N = 1);
+	int32 Done(const FBSChallenge& C) const;
+	void EndMatch(bool bWon, int32 Theirs, float Margin);
+	bool Placed() const { return Played >= 5; }
+
+	int32 Coins = 300, Mmr = 1000, Peak = 1000, Played = 0, Wins = 0, LastChange = 0, Kills = 0, Deaths = 0;
+	FString Name;
+	TArray<FBSOwned> Items;
+	TMap<FString, FString> Equipped;
+	TMap<FString, int32> Counts;
+	/** Shown on screen for a moment. */
+	TArray<TPair<FString, float>> Notes;
+};

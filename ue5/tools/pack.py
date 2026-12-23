@@ -13,9 +13,10 @@ def glb(path,meshes,mats):
         acc.append(d); return len(acc)-1
     for name,prims in meshes:
         P=[]
-        for m,p,n,u,u1,c,i in prims:
+        for m,p,n,u,u1,c,i,*x in prims:
             at=dict(POSITION=add(p.astype('<f4'),'VEC3',5126,34962,True),NORMAL=add(n.astype('<f4'),'VEC3',5126,34962),TEXCOORD_0=add(u.astype('<f4'),'VEC2',5126,34962))
             if u1 is not None: at['TEXCOORD_1']=add(u1.astype('<f4'),'VEC2',5126,34962)
+            if x: at['TEXCOORD_2']=add(x[0].astype('<f4'),'VEC2',5126,34962)
             if c is not None: at['COLOR_0']=add(np.hstack([np.clip(c,0,1),np.ones((len(c),1))]).astype('<f4'),'VEC4',5126,34962)
             P.append(dict(attributes=at,indices=add(i.astype('<u4').reshape(-1),'SCALAR',5125,34963),material=m))
         ms.append(dict(name=name,primitives=P)); nodes.append(dict(name=name,mesh=len(ms)-1))

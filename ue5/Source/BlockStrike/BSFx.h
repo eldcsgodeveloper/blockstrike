@@ -1,0 +1,46 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "BSFx.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UPointLightComponent;
+
+/** Everything that flies, burns or smokes: one batch of cards the graphics card moves by itself, as in the browser game. */
+UCLASS()
+class ABSFx : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ABSFx();
+	static ABSFx* Get(const UObject* Context);
+	virtual void Tick(float Dt) override;
+
+	/** How a card looks and moves; lengths in metres, z up. */
+	struct FOpt { FLinearColor Col = FLinearColor(0.8f, 0.78f, 0.74f); float Alpha = 1.f, Gravity = 0.f, Drag = 2.f, Heat = 0.f, Stretch = 0.f, Floor = -99.f, Late = 0.f, Rot = -1.f, Spin = 0.f; bool bAdd = false, bThin = false; };
+	void Puff(const TCHAR* Tile, const FVector& P, const FVector& V, float Life, float S0, float S1, const FOpt& O);
+
+	void Hit(const FVector& At, const FVector& Normal, uint8 Kind, float Big = 1.f); // 0 stone, 1 wood, 2 metal
+	void Blood(const FVector& At, const FVector& Dir, bool bHead);
+	void Muzzle(const FVector& At, const FVector& Dir, int32 Gun, bool bOwn);
+	void Tracer(const FVector& From, const FVector& To);
+	void HeBlast(const FVector& At);
+	void FlashPop(const FVector& At);
+	void BigBlast(const FVector& At);
+	/** Something came apart: 0 cardboard, 1 pottery, 2 lamp, 3 wood, 4 glass. Size 1 is about half a metre. */
+	void Shatter(const FVector& At, uint8 Kind, float Size);
+	void Case(const FVector& At, const FVector& V, int32 Gun);
+	void Mark(const TCHAR* Material, const FVector& At, const FVector& Normal, float Size, float Life = 60.f);
+
+private:
+	void Light(const FVector& At, float Lumens, float Radius, float Life);
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Cards;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Cases;
+	UPROPERTY() TObjectPtr<UPointLightComponent> Lamp;
+	struct FCase { FVector P, V; FRotator R, S; float T = 9.f; bool bRest = true; };
+	TArray<FCase> Shells;
+	int32 Next = 0, NextCase = 0;
+	float LampT = 0.f, LampLife = 1.f, LampK = 0.f;
+};

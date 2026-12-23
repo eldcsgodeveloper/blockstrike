@@ -1,0 +1,390 @@
+#include "BSProfile.h"
+#include "BSGuns.h"
+#include "Dom/JsonObject.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+namespace
+{
+	const TCHAR* Rar[] = { TEXT("blue"), TEXT("purple"), TEXT("pink"), TEXT("red"), TEXT("gold"), TEXT("ch") };
+	const TCHAR* RarName[] = { TEXT("Mil-Spec"), TEXT("Restricted"), TEXT("Classified"), TEXT("Covert"), TEXT("Rare Special"), TEXT("Challenge") };
+	const TCHAR* RarHex[] = { TEXT("4b69ff"), TEXT("8847ff"), TEXT("d32ce6"), TEXT("eb4b4b"), TEXT("e4ae39"), TEXT("f2ead2") };
+	const float RarOdds[] = { 70.f, 20.f, 7.f, 2.4f, 0.6f, 0.f };
+	const int32 RarSell[] = { 15, 40, 100, 250, 800, 0 };
+	constexpr int32 CasePrice = 100;
+
+	struct FBook { TMap<FString, FBSSkin> Skins; TArray<FString> Order; TArray<FBSCase> Cases; TArray<FBSChallenge> Challenges; };
+	const FBook& Book()
+	{
+		static FBook B;
+		static bool bRead = false;
+		if (bRead)
+		{
+			return B;
+		}
+		bRead = true;
+		FString Text;
+		TSharedPtr<FJsonObject> J;
+		if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("Data/skins.json"))) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
+		{
+			return B;
+		}
+		for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("skins")))
+		{
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			FBSSkin S;
+			S.Id = O->GetStringField(TEXT("id"));
+			S.Weapon = O->GetStringField(TEXT("w"));
+			S.Name = O->GetStringField(TEXT("name"));
+			S.Rarity = O->GetStringField(TEXT("r"));
+			O->TryGetStringField(TEXT("cs"), S.Case);
+			O->TryGetBoolField(TEXT("anim"), S.bAnim);
+			O->TryGetBoolField(TEXT("gen"), S.bGen);
+			O->TryGetBoolField(TEXT("glow"), S.bGlow);
+			double D;
+			S.Coat = O->TryGetNumberField(TEXT("coat"), D) ? float(D) : S.Coat;
+			S.Relief = O->TryGetNumberField(TEXT("rel"), D) ? float(D) : S.Relief;
+			S.Wear = O->TryGetNumberField(TEXT("wear"), D) ? float(D) : S.Wear;
+			if (O->TryGetStringField(TEXT("fx"), S.Fx))
+			{
+				auto List = [&O](const TCHAR* K, TArray<float>& L) { for (const TSharedPtr<FJsonValue>& X : O->GetArrayField(K)) { L.Add(float(X->AsNumber())); } };
+				List(TEXT("c"), S.C);
+				List(TEXT("v"), S.V);
+				List(TEXT("q"), S.Q);
+				List(TEXT("b"), S.B);
+				List(TEXT("off"), S.Off);
+			}
+			B.Order.Add(S.Id);
+			B.Skins.Add(S.Id, S);
+		}
+		for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("cases")))
+		{
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			B.Cases.Add({ O->GetStringField(TEXT("id")), O->GetStringField(TEXT("name")), FLinearColor(FColor::FromHex(O->GetStringField(TEXT("col")))) });
+		}
+		for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("chal")))
+		{
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			FBSChallenge C;
+			C.Key = O->GetStringField(TEXT("k"));
+			C.Skin = O->GetStringField(TEXT("skin"));
+			C.Goal = O->GetIntegerField(TEXT("goal"));
+			C.Name = O->GetStringField(TEXT("name"));
+			C.How = O->GetStringField(TEXT("how"));
+			B.Challenges.Add(C);
+		}
+		return B;
+	}
+	FString File() { return FPaths::ProjectSavedDir() / TEXT("Profile.json"); }
+}
+
+UBSProfile* UBSProfile::Get(const UObject* Context)
+{
+	const UWorld* W = Context ? Context->GetWorld() : nullptr;
+	return W && W->GetGameInstance() ? W->GetGameInstance()->GetSubsystem<UBSProfile>() : nullptr;
+}
+
+const TMap<FString, FBSSkin>& UBSProfile::Skins() { return Book().Skins; }
+const TArray<FString>& UBSProfile::Order() { return Book().Order; }
+const TArray<FBSCase>& UBSProfile::Cases() { return Book().Cases; }
+const TArray<FBSChallenge>& UBSProfile::Challenges() { return Book().Challenges; }
+
+const FBSSkin* UBSProfile::Find(const FString& Id)
+{
+	FString Base, Number;
+	return Book().Skins.Find(Id.Split(TEXT("#"), &Base, &Number) ? Base : Id);
+}
+
+int32 UBSProfile::RarityRank(const FString& R)
+{
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Rar); ++I)
+	{
+		if (R == Rar[I])
+		{
+			return I;
+		}
+	}
+	return 0;
+}
+
+FLinearColor UBSProfile::RarityColour(const FString& R) { return FLinearColor(FColor::FromHex(RarHex[RarityRank(R)])); }
+FString UBSProfile::RarityName(const FString& R) { return RarName[RarityRank(R)]; }
+
+int32 UBSProfile::SellPrice(const FString& Id)
+{
+	const FBSSkin* S = Find(Id);
+	return S ? RarSell[RarityRank(S->Rarity)] : 0;
+}
+
+/** Second models share their finishes with the gun they stand for. */
+FString UBSProfile::WeaponKey(int32 I)
+{
+	return I == BSGuns::G3 ? TEXT("ak") : I == BSGuns::G36 ? TEXT("m4") : I == BSGuns::R700 ? TEXT("awp") : I >= 0 && I < BSGuns::Num ? BSGuns::List[I].Key : TEXT("");
+}
+
+FString UBSProfile::RankName(int32 M, bool bPlaced, FLinearColor* Colour, float* Part)
+{
+	static const struct { int32 At; const TCHAR* Name; const TCHAR* Hex; } R[] = { { 0, TEXT("Iron"), TEXT("8a8f99") }, { 800, TEXT("Bronze"), TEXT("c58a4a") }, { 950, TEXT("Silver"), TEXT("c9d3de") }, { 1100, TEXT("Gold"), TEXT("ffd23f") }, { 1250, TEXT("Platinum"), TEXT("5ee0c9") }, { 1400, TEXT("Diamond"), TEXT("7db3ff") }, { 1600, TEXT("Master"), TEXT("c58cff") }, { 1800, TEXT("Elite"), TEXT("ff6b5b") } };
+	int32 I = 0;
+	for (int32 K = 0; K < UE_ARRAY_COUNT(R); ++K)
+	{
+		I = M >= R[K].At ? K : I;
+	}
+	if (Colour)
+	{
+		*Colour = FLinearColor(FColor::FromHex(bPlaced ? R[I].Hex : R[0].Hex));
+	}
+	if (!bPlaced)
+	{
+		if (Part) { *Part = 0.f; }
+		return TEXT("Unranked");
+	}
+	if (I == UE_ARRAY_COUNT(R) - 1)
+	{
+		if (Part) { *Part = FMath::Clamp((M - R[I].At) / 400.f, 0.f, 1.f); }
+		return R[I].Name;
+	}
+	const float From = I == 0 ? 500.f : R[I].At, Span = (R[I + 1].At - From) / 3.f;
+	const int32 D = FMath::Clamp(FMath::FloorToInt32((M - From) / Span), 0, 2);
+	if (Part) { *Part = FMath::Clamp((M - From - Span * D) / Span, 0.f, 1.f); }
+	static const TCHAR* Div[] = { TEXT(" III"), TEXT(" II"), TEXT(" I") };
+	return FString(R[I].Name) + Div[D];
+}
+
+void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	FString Text;
+	TSharedPtr<FJsonObject> J;
+	if (!FFileHelper::LoadFileToString(Text, *File()) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
+	{
+		return;
+	}
+	auto Num = [&J](const TCHAR* K, int32& V) { double D; if (J->TryGetNumberField(K, D)) { V = int32(D); } };
+	Num(TEXT("coins"), Coins);
+	Num(TEXT("mmr"), Mmr);
+	Num(TEXT("peak"), Peak);
+	Num(TEXT("played"), Played);
+	Num(TEXT("wins"), Wins);
+	Num(TEXT("last"), LastChange);
+	Num(TEXT("kills"), Kills);
+	Num(TEXT("deaths"), Deaths);
+	J->TryGetStringField(TEXT("name"), Name);
+	const TArray<TSharedPtr<FJsonValue>>* A;
+	if (J->TryGetArrayField(TEXT("items"), A))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *A)
+		{
+			Items.Add({ V->AsObject()->GetStringField(TEXT("u")), V->AsObject()->GetStringField(TEXT("s")) });
+		}
+	}
+	const TSharedPtr<FJsonObject>* O;
+	if (J->TryGetObjectField(TEXT("equip"), O))
+	{
+		for (const auto& P : (*O)->Values)
+		{
+			Equipped.Add(FString(P.Key), P.Value->AsString());
+		}
+	}
+	if (J->TryGetObjectField(TEXT("counts"), O))
+	{
+		for (const auto& P : (*O)->Values)
+		{
+			Counts.Add(FString(P.Key), int32(P.Value->AsNumber()));
+		}
+	}
+}
+
+void UBSProfile::Save() const
+{
+	TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
+	J->SetNumberField(TEXT("coins"), Coins);
+	J->SetNumberField(TEXT("mmr"), Mmr);
+	J->SetNumberField(TEXT("peak"), Peak);
+	J->SetNumberField(TEXT("played"), Played);
+	J->SetNumberField(TEXT("wins"), Wins);
+	J->SetNumberField(TEXT("last"), LastChange);
+	J->SetNumberField(TEXT("kills"), Kills);
+	J->SetNumberField(TEXT("deaths"), Deaths);
+	J->SetStringField(TEXT("name"), Name);
+	TArray<TSharedPtr<FJsonValue>> A;
+	for (const FBSOwned& I : Items)
+	{
+		TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+		O->SetStringField(TEXT("u"), I.Uid);
+		O->SetStringField(TEXT("s"), I.Skin);
+		A.Add(MakeShared<FJsonValueObject>(O));
+	}
+	J->SetArrayField(TEXT("items"), A);
+	TSharedRef<FJsonObject> E = MakeShared<FJsonObject>(), C = MakeShared<FJsonObject>();
+	for (const auto& P : Equipped)
+	{
+		E->SetStringField(P.Key, P.Value);
+	}
+	for (const auto& P : Counts)
+	{
+		C->SetNumberField(P.Key, P.Value);
+	}
+	J->SetObjectField(TEXT("equip"), E);
+	J->SetObjectField(TEXT("counts"), C);
+	FString Text;
+	FJsonSerializer::Serialize(J, TJsonWriterFactory<>::Create(&Text));
+	// written beside the old one first, so a crash can never leave half a file
+	const FString New = File() + TEXT(".new");
+	if (FFileHelper::SaveStringToFile(Text, *New, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		IFileManager::Get().Move(*File(), *New, true, true);
+	}
+}
+
+void UBSProfile::AddCoins(int32 N, const FString& Why)
+{
+	Coins += N;
+	Notes.Add({ FString::Printf(TEXT("+%d  %s"), N, *Why), 2.5f });
+	Save();
+}
+
+int32 UBSProfile::CountOf(const FString& Skin) const
+{
+	int32 N = 0;
+	for (const FBSOwned& I : Items)
+	{
+		N += I.Skin == Skin || I.Skin.StartsWith(Skin + TEXT("#")) ? 1 : 0;
+	}
+	return N;
+}
+
+FString UBSProfile::Open(const FString& Case)
+{
+	if (Coins < CasePrice)
+	{
+		return FString();
+	}
+	float X = FMath::FRand() * 100.f;
+	int32 R = 0;
+	for (int32 I = 4; I >= 0; --I)
+	{
+		X -= RarOdds[I];
+		if (X < 0.f)
+		{
+			R = I;
+			break;
+		}
+	}
+	TArray<FString> L;
+	for (int32 T = R; T >= 0 && !L.Num(); --T)
+	{
+		for (const FString& Id : Order())
+		{
+			const FBSSkin& S = Skins()[Id];
+			if (S.Case == Case && RarityRank(S.Rarity) == T)
+			{
+				L.Add(Id);
+			}
+		}
+	}
+	if (!L.Num())
+	{
+		return FString();
+	}
+	FString Won = L[FMath::RandHelper(L.Num())];
+	if (Skins()[Won].bGen)
+	{
+		Won += FString::Printf(TEXT("#%d"), FMath::RandRange(1, 999));
+	}
+	Coins -= CasePrice;
+	Items.Add({ FGuid::NewGuid().ToString().Left(12), Won });
+	Save();
+	return Won;
+}
+
+int32 UBSProfile::Sell(const FString& Uid)
+{
+	const int32 I = Items.IndexOfByPredicate([&Uid](const FBSOwned& O) { return O.Uid == Uid; });
+	const int32 Price = I == INDEX_NONE ? 0 : SellPrice(Items[I].Skin);
+	if (Price <= 0)
+	{
+		return 0;
+	}
+	const FString Skin = Items[I].Skin;
+	Items.RemoveAt(I);
+	const FBSSkin* S = Find(Skin);
+	if (S && Worn(S->Weapon) == Skin && !Items.ContainsByPredicate([&Skin](const FBSOwned& O) { return O.Skin == Skin; }))
+	{
+		Equipped.Remove(S->Weapon);
+	}
+	Coins += Price;
+	Save();
+	return Price;
+}
+
+void UBSProfile::Equip(const FString& Skin)
+{
+	if (const FBSSkin* S = Find(Skin))
+	{
+		Equipped.Add(S->Weapon, Skin);
+		Save();
+	}
+}
+
+void UBSProfile::Unequip(const FString& Weapon)
+{
+	Equipped.Remove(Weapon);
+	Save();
+}
+
+int32 UBSProfile::Done(const FBSChallenge& C) const
+{
+	if (C.Key == TEXT("all"))
+	{
+		int32 N = 0;
+		for (const FBSChallenge& Q : Challenges())
+		{
+			N += Q.Key != TEXT("all") && Done(Q) >= Q.Goal ? 1 : 0;
+		}
+		return N;
+	}
+	const int32* V = Counts.Find(C.Key);
+	return V ? *V : 0;
+}
+
+void UBSProfile::Count(const FString& Key, int32 N)
+{
+	Counts.FindOrAdd(Key) += N;
+	for (const FBSChallenge& C : Challenges())
+	{
+		const FString Uid = TEXT("ch_") + C.Key;
+		if (Done(C) >= C.Goal && !Items.ContainsByPredicate([&Uid](const FBSOwned& O) { return O.Uid == Uid; }))
+		{
+			Items.Add({ Uid, C.Skin });
+			const FBSSkin* S = Find(C.Skin);
+			Notes.Add({ TEXT("Challenge complete  ") + (S ? S->Name : C.Name), 6.f });
+		}
+	}
+	Save();
+}
+
+/** Elo on the averages, as in the browser game: placement matches move twice as far, a clear score a little more. */
+void UBSProfile::EndMatch(bool bWon, int32 Theirs, float Margin)
+{
+	const float Ex = 1.f / (1.f + FMath::Pow(10.f, (Theirs - Mmr) / 400.f));
+	int32 D = FMath::RoundToInt32((Placed() ? 32.f : 64.f) * (1.f + Margin / 16.f) * ((bWon ? 1.f : 0.f) - Ex));
+	D = bWon ? FMath::Max(D, 3) : FMath::Min(D, -2);
+	Mmr = FMath::Clamp(Mmr + D, 0, 5000);
+	Peak = FMath::Max(Peak, Mmr);
+	LastChange = D;
+	++Played;
+	Wins += bWon ? 1 : 0;
+	Notes.Add({ FString::Printf(TEXT("%s%d MMR"), D > 0 ? TEXT("+") : TEXT(""), D), 8.f });
+	if (bWon)
+	{
+		Count(TEXT("rw"));
+	}
+	AddCoins(bWon ? 40 : 10, bWon ? TEXT("Match won") : TEXT("Match played"));
+}

@@ -1,0 +1,35 @@
+"""One line per map: sky, sun, fog, lamps, exposure. Writes Content/Data/looks.json."""
+import json,math,os
+SK=json.load(open('sky/sky.json')); FLIP,OFF=1,0
+def D(i): 
+    p=f'export/maps/{i}.data.json'; return json.load(open(p)) if os.path.exists(p) else None
+SH=dict(harbor='harbor_night',alpine='alpine_snow',tramline='tramline_rain')
+def hx(s): return [round((int(s[i:i+2],16)/255)**2.2,4) for i in (1,3,5)]
+L=dict(
+ dunes=dict(sky='sunflowers',skyK=1.1,sun=11,sunEl=44,sunCol=hx('#ffe6c2'),fog=.012,fogCol=hx('#c9b48c'),air=.6,evMin=1.6,evMax=4.4,temp=6350),
+ souk=dict(sky='kloofendal_43d_clear',skyK=1.0,sun=13,sunEl=46,sunCol=hx('#ffe9c8'),fog=.01,fogCol=hx('#cdb990'),air=.5,evMin=1.7,evMax=4.6,temp=6350),
+ storm=dict(sky='kloofendal_28d_misty',skyK=1.0,skyTint=[1.0,.62,.32],sun=4.5,sunEl=34,sunSize=3,sunCol=hx('#ffc684'),fog=.11,fogFall=.03,fogCol=hx('#d99a55'),air=1.6,evMin=1.2,evMax=3.8,sat=.9,lamp=700),
+ harbor=dict(sky='overcast_soil',skyK=1.9,sun=1.6,sunEl=48,sunSize=6,sunCol=hx('#eef2f8'),fog=.02,fogCol=hx('#9aa6b0'),air=.8,evMin=1.0,evMax=3.6,sat=.88,wet=.25,temp=6700),
+ harbor_night=dict(sky='kloppenheim_02',skyK=.32,sun=1.7,sunEl=34,sunCol=[.35,.53,1.0],fog=.022,fogCol=hx('#1b2536'),air=1.3,evMin=-.6,evMax=2.6,bias=.1,lamp=700,lampCol=hx('#ffd8aa'),lampReach=1300,wet=.35),
+ alpine=dict(sky='snow_field',skyK=1.7,sun=5,sunEl=30,sunSize=1.5,sunCol=hx('#ffeed6'),fog=.012,fogCol=hx('#c3cdd8'),air=.5,evMin=2.2,evMax=4.6,sat=.9,lamp=500),
+ alpine_snow=dict(sky='mud_road',skyK=1.5,sun=.8,sunEl=50,sunSize=8,sunCol=hx('#e8f0fa'),fog=.06,fogFall=.03,fogCol=hx('#c2ccd8'),air=1.0,evMin=1.7,evMax=4.0,sat=.82,fall='snow',lamp=600,temp=6900),
+ villa=dict(sky='kloofendal_48d_partly_cloudy',skyK=1.0,sun=12,sunEl=46,sunCol=hx('#ffe8c8'),fog=.01,fogCol=hx('#b9c4cf'),air=.5,evMin=1.6,evMax=4.5),
+ foundry=dict(sky='wasteland_clouds',skyK=1.0,sun=8,sunEl=24,sunCol=hx('#ffc98e'),fog=.022,fogCol=hx('#a8a08a'),air=1.3,evMin=1.0,evMax=4.0,lamp=700,lampCol=hx('#ffcf96')),
+ tramline=dict(sky='kloofendal_overcast',skyK=1.7,sun=2.5,sunEl=36,sunSize=4,sunCol=hx('#f2ecdf'),fog=.028,fogCol=hx('#8f979c'),air=1.1,evMin=1.0,evMax=3.6,sat=.82),
+ tramline_rain=dict(sky='mud_road',skyK=.85,sun=.35,sunEl=55,sunSize=8,sunCol=hx('#dfe7f0'),fog=.05,fogFall=.05,fogCol=hx('#6f7a83'),air=1.2,evMin=.4,evMax=2.8,sat=.78,wet=1.0,fall='rain',temp=6900,lamp=600),
+ hanok=dict(sky='belfast_sunset',skyK=.6,sun=2.2,sunEl=11,sunSize=1.5,sunCol=hx('#ff9a66'),fog=.024,fogCol=hx('#5a4e66'),air=1.3,evMin=-.2,evMax=2.8,lamp=420,lampCol=hx('#ffb26a'),lampReach=1000,glow=1.4),
+ castle=dict(sky='table_mountain_2',skyK=1.0,sun=9,sunEl=26,sunCol=hx('#ffd9a4'),fog=.02,fogCol=hx('#a9b3bb'),air=1.0,evMin=1.2,evMax=4.2,lamp=500,lampCol=hx('#ffa552'),lampReach=900),
+ office=dict(fog=.004,fogCol=[0,0,0],air=.6,evMin=.4,evMax=3.0,lamp=620,lampCol=hx('#fff4e6'),lampReach=900,lampDrop=12,lampSize=40,temp=6400),
+ tube=dict(fog=.012,fogCol=[0,0,0],air=1.0,evMin=.2,evMax=2.8,lamp=560,lampCol=hx('#ffeccb'),lampReach=950,lampDrop=15,lampSize=40),
+ killhouse=dict(fog=.008,fogCol=[0,0,0],air=.8,evMin=.4,evMax=3.0,lamp=1100,lampCol=hx('#fff0d8'),lampReach=1500,lampDrop=20,lampSize=30),
+)
+L['harbor_night']['lamp']=430; L['office']['lamp']=470; L['tube']['lamp']=480
+for k,q,b in (('dunes',2.6,.45),('souk',2.6,.45),('storm',1.8,.3),('villa',2.4,.4),('castle',2.2,.4),('foundry',2.2,.4),('alpine',1.6,.2),('harbor',1.4,.3),('tramline',1.4,.3),('hanok',1.6,.3),('alpine_snow',1.2,.2),('tramline_rain',1.4,.2)): L[k]['skyLight']=q; L[k].setdefault('bias',b)
+for k in ('dunes','souk','villa','castle','foundry'): L[k]['sun']=round(L[k]['sun']*.62,2); L[k]['skyLight']=3.2; L[k]['evMin']-=.6
+L['hanok'].update(evMin=-1.0,bias=.7,lamp=600,skyLight=2.2)
+L['duel']=dict(L['dunes'])
+for k,v in L.items():
+    d=D(SH.get(k,k))
+    if v.get('sky') and d:
+        s=d['sun']; yaw=math.degrees(math.atan2(s[2],s[0])); v['sunYaw']=round(yaw,2); u=SK[v['sky']]['u']; v['skyYaw']=round(FLIP*(u-.5)*360+OFF-yaw,2)
+json.dump(L,open('BlockStrikeUE/Content/Data/looks.json','w'),indent=1)

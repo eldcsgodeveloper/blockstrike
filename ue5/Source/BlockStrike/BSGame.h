@@ -9,8 +9,18 @@
 #include "GameFramework/PlayerState.h"
 #include "BSGame.generated.h"
 
+class ABSBomb;
 class ABSCharacter;
+class ABSPlayerController;
+class ABSWorld;
 class SBSMenu;
+struct FBSMap;
+
+UENUM()
+enum class EBSMode : uint8 { Bomb, Team, Free, Kill };
+
+UENUM()
+enum class EBSPhase : uint8 { Freeze, Live, Planted, Over, Done };
 
 USTRUCT()
 struct FBSFeed
@@ -22,7 +32,11 @@ struct FBSFeed
 	UPROPERTY() uint8 VictimTeam = 0;
 	UPROPERTY() bool bHead = false;
 	UPROPERTY() uint8 Gun = 0;
+	/** 1 through smoke, 2 without the scope, 4 in the air, 8 through a wall */
+	UPROPERTY() uint8 Flags = 0;
 	float Age = 0.f;
+	UPROPERTY() TObjectPtr<ABSCharacter> By;
+	UPROPERTY() TObjectPtr<ABSCharacter> Man;
 };
 
 UCLASS()
@@ -35,6 +49,13 @@ public:
 	UPROPERTY(Replicated) uint8 Team = 255;
 	UPROPERTY(Replicated) int32 Kills = 0;
 	UPROPERTY(Replicated) int32 Deaths = 0;
+	UPROPERTY(Replicated) bool bAlive = false;
+	/** The side asked for from the next round on; 255 is none. */
+	uint8 WantTeam = 255;
+	/** The finishes he wears, as "weapon=finish". */
+	UPROPERTY(ReplicatedUsing = OnRep_Worn) TArray<FString> Worn;
+	UFUNCTION() void OnRep_Worn();
+	FString Finish(const FString& Weapon) const;
 };
 
 UCLASS()
@@ -44,10 +65,39 @@ class ABSGameState : public AGameStateBase
 
 public:
 	UFUNCTION(NetMulticast, Reliable) void MultiFeed(const FBSFeed& Line);
+	/** A line in the middle of the screen. Tone: 0 plain, 1 T, 2 CT, 3 warning. Sound may be empty. */
+	UFUNCTION(NetMulticast, Reliable) void MultiSay(const FString& Text, const FString& Small, uint8 Tone, const FString& Sound);
+	UFUNCTION(NetMulticast, Unreliable) void MultiSound(const FString& Sound, FVector_NetQuantize At, float Volume);
+	/** The round's end: which side won, for the music. */
+	UFUNCTION(NetMulticast, Reliable) void MultiEnd(uint8 Winner);
 	TArray<FBSFeed> Feed;
+	FString Msg, MsgSmall;
+	uint8 MsgTone = 0;
+	float MsgAt = -99.f;
+
+	/** Which map this match is on. Every machine builds it for itself. */
+	UPROPERTY(ReplicatedUsing = OnRep_MapId) FString MapId;
+	UFUNCTION() void OnRep_MapId();
+	UPROPERTY(Replicated) EBSMode Mode = EBSMode::Team;
+	UPROPERTY(Replicated) EBSPhase Phase = EBSPhase::Live;
+	/** When this phase ends, on the host's clock. */
+	UPROPERTY(Replicated) float EndsAt = 0.f;
+	UPROPERTY(Replicated) uint8 ScoreT = 0;
+	UPROPERTY(Replicated) uint8 ScoreCT = 0;
+	UPROPERTY(Replicated) uint8 Round = 0;
+	/** Kill House: the wave, and how many are left. */
+	UPROPERTY(Replicated) uint8 Wave = 0;
+	UPROPERTY(Replicated) uint8 Left = 0;
+	UPROPERTY(Replicated) TObjectPtr<ABSBomb> Bomb;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+	UPROPERTY(Transient) TObjectPtr<ABSWorld> Built;
+	TSharedPtr<FBSMap> Map() const;
+	float Clock() const { return float(GetServerWorldTimeSeconds()); }
+	/** The bomb site this spot belongs to: 0 A, 1 B, -1 none. */
+	int32 SiteAt(const FVector& P, float Radius = 650.f) const;
 };
 
-/** Team deathmatch: bots fill both sides up to five, and give up their place to people who join. */
+/** Runs every mode. Bots fill the sides and give up their place to people who join. */
 UCLASS()
 class ABSGameMode : public AGameModeBase
 {
@@ -55,23 +105,58 @@ class ABSGameMode : public AGameModeBase
 
 public:
 	ABSGameMode();
+	virtual void InitGame(const FString& Name, const FString& Options, FString& Error) override;
+	virtual void InitGameState() override;
 	virtual void BeginPlay() override;
+	virtual void Tick(float Dt) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
-	void Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead);
+	void Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead, int32 Gun, uint8 Flags);
+	/** Bots within reach hear it. */
+	void Noise(ABSCharacter* By, const FVector& At, float Radius);
+	/** A bot tells its side what it sees. */
+	void Call(uint8 Team, const FVector& At);
+	void TakeBot(ABSPlayerController* Who, ABSCharacter* Bot);
 
 	/** A route over the 2 m squares a soldier can stand on. */
 	bool FindPath(const FVector& From, const FVector& To, TArray<FVector>& Out) const;
 	FVector RandomSpot() const;
+	FVector NearestOpen(const FVector& P) const;
+	TSharedPtr<FBSMap> Map;
+	EBSMode Mode = EBSMode::Team;
+	int32 Level = 1; // how good the bots are: 0 easy, 1 normal, 2 hard
+	/** This round's plan: the site the attackers go for, and which way. */
+	int32 Site = 0, Way = 0;
+	float LiveAt = 0.f;
+	/** What each side was last told: where, and when. */
+	FVector CallAt[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	float CallT[2] = { -99.f, -99.f };
+	/** Only one bot goes for the wires. */
+	TWeakObjectPtr<ABSCharacter> Defuser;
 
 private:
-	static constexpr int32 W = 44, H = 32, PerSide = 5;
-	TArray<bool> Open;
-	void BuildGrid();
+	int32 PerSide = 5;
+	FString MapId;
 	void FillBots();
 	void GiveTeam(ABSPlayerState* S);
 	int32 Count(uint8 Team, bool bBots) const;
+	int32 Alive(uint8 Team) const;
 	bool FindSpawn(uint8 Team, FTransform& Out) const;
+	void StartRound();
+	void EndRound(uint8 Winner, const FString& Why);
+	void Tidy();
+	void Results(uint8 Winner, bool bMatch);
+	void GiveBomb();
+	void DropBomb(const FVector& At);
+	void Explode();
+	void TickUse(float Dt);
+	void StartWave();
+	void SwapSides();
+	void ResetScores();
+	void RespawnAll(bool bOnlyMissing = false);
+	ABSGameState* Gs() const;
+	class ABSBot* SpawnBot(uint8 Team, int32 N);
+	bool bOpen = false;
 };
 
 UCLASS()
@@ -83,13 +168,24 @@ public:
 	ABSBot();
 	virtual void PostInitializeComponents() override;
 	virtual void Tick(float Dt) override;
+	void Blind(float Seconds) { BlindT = FMath::Max(BlindT, Seconds); }
+	void Hear(const FVector& At);
+	void Shot(ABSCharacter* From);
+	/** A new round: forget everything and take a job. */
+	void Brief(int32 Number);
 
 private:
 	ABSCharacter* Look() const;
-	TArray<FVector> Path;
+	void Plan(ABSCharacter* Me, class ABSGameMode* Gm);
+	bool GoTo(ABSCharacter* Me, const ABSGameMode* Gm, const FVector& To);
+	bool TryNade(ABSCharacter* Me, const FVector& To, int32 Kind);
+	TArray<FVector> Path, Route;
 	TWeakObjectPtr<ABSCharacter> Foe;
-	FVector LastSeen = FVector::ZeroVector;
-	float ThinkT = 0.f, SeenT = 0.f, LostT = 9.f, BurstT = 0.f, StrafeT = 0.f, Strafe = 0.f, StuckT = 0.f, Err = 0.f;
+	FVector LastSeen = FVector::ZeroVector, Goal = FVector::ZeroVector, Watch = FVector::ZeroVector, Heard = FVector::ZeroVector, NadeAt = FVector::ZeroVector;
+	float ThinkT = 0.f, SeenT = 0.f, LostT = 9.f, BurstT = 0.f, RestT = 0.f, StrafeT = 0.f, Strafe = 0.f, StuckT = 0.f, HeardT = -99.f, BlindT = 0.f, HoldT = 0.f, NadeT = 0.f, WaitT = 0.f, PeekT = 0.f, UseT = 0.f, NextPlan = 0.f, ChaseT = 0.f;
+	FVector2D Err = FVector2D::ZeroVector;
+	int32 Job = 0, MySite = 0, Num = 0, NadeKind = -1;
+	bool bHeadShot = false, bThrown = false, bHolding = false, bCrouchy = false;
 };
 
 UCLASS()
@@ -109,16 +205,36 @@ public:
 	void SaveMouse() const;
 	/** The list for choosing a rifle and a knife is open. */
 	bool bPick = false;
-	int32 Rifle = 0, Knife = 4;
+	int32 Rifle = 0, Knife = 7;
+	void Choose(int32 Item);
+	UFUNCTION(Server, Reliable) void ServerTakeBot(ABSCharacter* Bot);
+	UFUNCTION(Server, Reliable) void ServerSide(uint8 Team);
+	/** Whose eyes we look through while dead. */
+	ABSCharacter* Watching() const;
+	UFUNCTION(Client, Reliable) void ClientKill(bool bHead, uint8 Gun, uint8 Flags, float Metres, bool bBot);
+	/** Won or lost a round, and with bMatch the match: Theirs is the other side's strength. */
+	UFUNCTION(Client, Reliable) void ClientResult(bool bWon, bool bMatch, int32 Theirs, float Margin);
+	/** Planted (pl), defused (df), or cleared a Kill House wave (khw, with its number). */
+	UFUNCTION(Client, Reliable) void ClientDeed(const FString& What, int32 N);
+	UFUNCTION(Server, Reliable) void ServerWear(const TArray<FString>& List, const FString& Name);
+	/** Tells the host which finishes are equipped. */
+	void SendWorn();
+	int32 RoundKills = 0;
+	float KillT = 0.f;
 
 private:
 	/** Test pictures: started with -BSShots, saves them in Saved/Shots and closes. */
 	void TickShots(float Dt);
 	bool bShots = false;
+	TArray<FTransform> Views;
 	float ShotT = 0.f;
-	int32 ShotN = 0, Frames = 0;
+	int32 ShotN = 0, Frames = 0, Doing = -1;
+	bool bBoom = false;
+	void Spectate(float Dt);
 	TSharedPtr<SBSMenu> Menu;
-	TWeakObjectPtr<ABSCharacter> Known;
+	TWeakObjectPtr<ABSCharacter> Known, Watched;
+	float DeadFor = 0.f;
+	bool bUsing = false;
 };
 
 UCLASS()
@@ -130,6 +246,13 @@ public:
 	virtual void DrawHUD() override;
 
 private:
-	void Say(const FString& S, float X, float Y, const FLinearColor& C, float Px, int32 Align = 0);
+	/** Px is the height of the letters on a 1080-line screen. Align: 0 left, 1 middle, 2 right. Returns the width. */
+	float Say(const FString& S, float X, float Y, const FLinearColor& C, float Px, int32 Align = 0, bool bBold = true);
+	float Wide(const FString& S, float Px, bool bBold = true) const;
+	void Plate(float X, float Y, float W, float H, float A = 0.55f);
 	void Scores();
+	void Top(const class ABSGameState* Gs);
+	void Feed(class ABSGameState* Gs);
+	void Pick(const class ABSPlayerController* Pc);
+	float U = 1.f;
 };

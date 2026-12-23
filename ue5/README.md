@@ -2,10 +2,16 @@
 
 A separate game from the browser one. The owner's copy lives in `D:\Games\BlockStrikeUE`; this folder is its source, without the models and textures.
 
-- `Source/BlockStrike`: all C++. `BSMovement` (Source-style movement), `BSCharacter` (soldier, weapons, hits), `BSGuns.h` (weapon numbers), `BSGame` (match, bots, input, on-screen display), `BSMenu`, `BSOnline` (Epic peer-to-peer with a six-letter code, no account needed), `BSAnim` (fades between animations, no blueprint).
-- `tools/export.mjs`, `tools/export_guns.mjs`: photograph the browser game's maps, guns, hands and soldiers into `export/`. `tools/pack.py` and `tools/sounds.py` turn that into `Import/`.
-- `Setup/build_map.py`: runs inside Unreal, imports `Import/` and builds the level. Writes `Saved/import_report.json`.
-- `Setup/2 Build Game.bat` compiles, builds the map once (`map` as an argument builds it again) and takes test pictures into `Saved/Shots`. `4 Make File For Friend.bat` packages it.
+- `Source/BlockStrike`: all C++, no blueprints.
+  - `BSMovement` Source-style movement, `BSCharacter` the soldier (shots, wallbangs, throws, pick-ups), `BSRig` first-person hands and weapon played from `Content/Data/VM`, `BSAnim` soldier animation.
+  - `BSGuns.h` weapon numbers, `BSNade` grenades, smoke, the bomb and dropped guns, `BSFx` particles, marks, cases and glass.
+  - `BSGame` the match (Bomb, Team, Free for all, Kill House), spawns, bot takeover and the test tour; `BSBot` the bots; `BSKillCam`.
+  - `BSWorld` builds a map at runtime from `Content/Data/Maps/<id>.json` and `looks.json`; doors, breakables, weather.
+  - `BSHud`, `BSMenu`, `BSProfile` (`Saved/Profile.json`), `BSMarket` (the host's `Saved/Market.json`), `BSOnline` (Epic peer-to-peer, six-letter code).
+- `tools/export*.mjs` photograph and measure the browser game into `export/`; `tools/pack*.py`, `sounds.py`, `looks.py`, `merge_ai.py` and `fx2hlsl.py` (finish shaders, GLSL to HLSL) turn that into `Import/` and `Content/Data`.
+- `Setup/build_map.py` runs inside Unreal and imports `Import/` in stages. Writes `Saved/import_report.json`.
+- `tools/code.sh "<stages>" "<maps>"` packs code for the owner's PC. `Setup/2 Build Game.bat` unpacks `Setup/Parts/*.zip`, compiles, runs the stages and takes pictures into `Saved/Shots`. A map with `+` in the list is a 100-second bot match at three times speed, logged as `Block Strike: ...` in `Saved/shots_log.txt`.
+- `Setup/4 Make File For Friend.bat` packages it. Not until the game is complete.
 - `Content/Online/EpicKeys.ini` holds the owner's Epic keys on his PC. Never commit the filled-in file.
 
 Notes from the first builds:
@@ -13,3 +19,7 @@ Notes from the first builds:
 - Items of an Unreal list are copies in Python: change them, then set the whole list again.
 - The boxes that stop feet are hollow to overlap tests. `BuildGrid` reads their bounds instead (873 open squares on Harbor, the same as the browser game).
 - Don't take a picture of the desktop while `-BSShots` runs: it hides the game's window and nothing is saved.
+- A custom material node must not have two inputs whose names differ only by case (`t` and `T`): the second counts as missing and the whole material fails.
+- Particles stay in one instanced batch, but each instance must sit at its puff, or Unreal culls it.
+- The player's own body needs `WorldSpaceRepresentation`, or it shadows the first-person hands black.
+- Shadowed names and double-to-float in braces are compile errors.

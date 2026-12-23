@@ -5,6 +5,6 @@ public class BlockStrike : ModuleRules
 	public BlockStrike(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "Slate", "SlateCore", "NetCore", "HTTP", "Sockets", "EOSShared", "EOSSDK", "SocketSubsystemEOS", "PhysicsCore" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "Slate", "SlateCore", "NetCore", "HTTP", "Sockets", "EOSShared", "EOSSDK", "SocketSubsystemEOS", "PhysicsCore", "Json" });
 	}
 }
