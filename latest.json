@@ -1,15 +1,15 @@
 {
- "version": "1.27.0",
+ "version": "1.28.0",
  "launcher": 2,
- "notes": "Desert Eagle rebuilt from the real one. Hitboxes now follow the body, arms and legs. No more spawn kills: ten maps reshaped, and CTs have a second way into B on Alpine.",
+ "notes": "Every gun has its own pull-out animation. Two new gun models: the G3A3 for the AK-47 and the G36C for the M4. Pick them in the Loadout; your finishes fit both.",
  "files": {
   "game": {
-   "path": "releases/1.27.0/index.html",
-   "sha256": "fae2d2318ddea782c76f8dd5458db30597ca8d7bac1a48675b98ea86971190e8"
+   "path": "releases/1.28.0/index.html",
+   "sha256": "d1eeaae9f2ad4353d3f500c9ed8a4351884254af371aa83dae597178dd077f91"
   },
   "core": {
-   "path": "releases/1.27.0/core.js",
-   "sha256": "e1a5946120470c1736ae3c72b86cd3c7cd8a8cceb96612aeafaa92c0bc3b42cf"
+   "path": "releases/1.28.0/core.js",
+   "sha256": "fc9f302a2f43d69a523577be4353bb022be205b628367271b77d3d33ea91e273"
   }
  },
  "zip": ""

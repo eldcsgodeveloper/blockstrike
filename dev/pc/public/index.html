@@ -243,7 +243,7 @@ button:focus-visible,.side:focus-visible,#sens:focus-visible{outline:3px solid #
       <p class="sub" id="invSub">Click a skin to equip it. Click it again to go back to the default.</p>
       <div class="lbl">Knife you carry in matches</div>
       <div class="slots5 knifePick" id="knifePick"></div>
-      <div class="lbl">Sniper rifle: same gun, different look. Your AWP finish goes on either</div>
+      <div class="lbl">Gun models. Same handling, and your finishes fit both</div>
       <div class="slots5 knifePick" id="awpPick"></div>
       <div class="lbl">Equipped finishes</div>
       <div class="slots5" id="invSlots"></div>
@@ -3947,7 +3947,7 @@ function attachVMArms(g, type, team) {
   // the arms are drawn at real size next to the gun (the motion-capture rig is about twice the size of our guns' units)
   const ak = sp.S * (window.__ARMK || 0.84), sock = new THREE.Matrix4().compose(G, q, V(ak, ak, ak));
   g.add(arms);
-  const half = pistol ? 0 : { ak: 0.018, m4: 0.026, awp: 0.026, r700: 0.027 }[mk] || 0.02; // half the handguard's width: the knuckles sit just past its far edge
+  const half = pistol ? 0 : { g3: 0.023, g36: 0.027, ak: 0.018, m4: 0.026, awp: 0.026, r700: 0.027 }[mk] || 0.02; // half the handguard's width: the knuckles sit just past its far edge
   const grip = loc(gr).multiplyScalar(sp.S), sup = pistol ? grip.clone() : loc(SUPPORT[mk] || [520, -38]).multiplyScalar(sp.S);
   g.userData.arms = { arms, mixer, wr, sock, rel: new THREE.Matrix4(), R, L, grip, sup, S: sp.S, hold: HOLD[pistol ? 'pistol' : mk] || HOLD.rifle, rest: bind, half, blade: pistol ? -0.25 : -0.62, shTo: pistol ? [0.15, -0.24, 0.16] : null };
   for (const o of g.userData.procHands || []) o.visible = false;
@@ -3997,7 +3997,7 @@ const HOLD = {
   },
 };
 // the M4's handguard is short, so the hand comes at it from further below: the sleeve then leaves the screen in one straight line
-HOLD.m4 = { R: HOLD.rifle.R, L: { ...HOLD.rifle.L, F: [0.79, 0.4, -0.48], TH: [0.07, 0.42, -0.9], palm: [-0.003, -0.004, 0] } };
+HOLD.g36 = HOLD.m4 = { R: HOLD.rifle.R, L: { ...HOLD.rifle.L, F: [0.79, 0.4, -0.48], TH: [0.07, 0.42, -0.9], palm: [-0.003, -0.004, 0] } };
 const _V3 = () => new THREE.Vector3(), HV = { m1: new THREE.Matrix4(), m2: new THREE.Matrix4(), q: new THREE.Quaternion(), wq: new THREE.Quaternion(), pq: new THREE.Quaternion() };
 function handBones(arms, side) {
   const n = s => arms.getObjectByName(side + s), fing = {};
@@ -4276,8 +4276,8 @@ const RP = { a: new THREE.Vector3(), b: new THREE.Vector3(), q: new THREE.Quater
 // both hands really on the gun, for the other soldiers: the left arm is reached onto the handguard (or round the pistol grip),
 // and the fingers of both hands are closed. The closed fingers are worked out once per man and gun; after that a frame costs one arm reach.
 const TPV = { F: new THREE.Vector3(), T: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() };
-const TPSUP = { ak: [566, -33], m4: [505, -44], awp: [545, -44], r700: [560, -48] }; // a little nearer than in first person, so the elbow keeps its bend
-const TPHALF = { ak: 0.018, m4: 0.026, awp: 0.026, r700: 0.027 };
+const TPSUP = { g3: [580, -30], g36: [560, -30], ak: [566, -33], m4: [505, -44], awp: [545, -44], r700: [560, -48] }; // a little nearer than in first person, so the elbow keeps its bend
+const TPHALF = { g3: 0.023, g36: 0.027, ak: 0.018, m4: 0.026, awp: 0.026, r700: 0.027 };
 function holdHands(m, e, dt, want, busy) {
   const g = m.gun; let H = m.hands;
   if (!H) {
@@ -4375,8 +4375,8 @@ function ik2(A, T, l1, l2, pole, out) {
 const DOWN = new THREE.Vector3(0, -1, 0);
 function aimSeg(g, from, to) { g.position.copy(from); IKd.copy(to).sub(from).normalize(); g.quaternion.setFromUnitVectors(DOWN, IKd); }
 // where the weapon is gripped, in mm along the gun from the butt and up from the bore; SUPPORT is the left hand
-const GRIP = { r700: [296, -78], ak: [303, -92], m4: [285, -88], awp: [300, -100], deagle: [66, 4] };
-const SUPPORT = { r700: [640, -46], ak: [612, -31], m4: [616, -37], awp: [640, -40] };
+const GRIP = { g3: [309, -121], g36: [268, -102], r700: [296, -78], ak: [303, -92], m4: [285, -88], awp: [300, -100], deagle: [66, 4] };
+const SUPPORT = { g3: [640, -30], g36: [606, -32], r700: [640, -46], ak: [612, -31], m4: [616, -37], awp: [640, -40] };
 function setHold(e) {
   if (e.model && e.model.real) return setHoldReal(e);
   const key = e.held === 'knife' ? e.knife : e.held === 'nade' ? nadeKey(e.nadeType || 'smoke') : e.weapon ? e.weapon.type : 'ak';
@@ -4492,7 +4492,7 @@ function pattern(def, s) {
 const newWeapon = (type, skin) => ({ type, skin: skin && SKIN[skin] && SKIN[skin].w === type ? skin : '', mag: GUNS[type].mag, reserve: GUNS[type].reserve, nextFire: 0, shot: 0, lastShot: -9, reloading: 0 });
 // which finish each weapon of an entity has: the player's equipped skins, a friend's (sent when they join), or a random mix for bots
 function cleanSkins(o) { const r = {}; if (o && typeof o === 'object') for (const [w, id] of Object.entries(o)) if (typeof id === 'string' && SKIN[id] && SKIN[id].w === w) r[w] = id; return r; }
-function mySkins() { const r = cleanSkins(SAVE.equip); if (SAVE.awpm === 'r700') r.awp = (r.awp || 'awp') + '~r7'; return r; }
+function mySkins() { const r = cleanSkins(SAVE.equip); for (const w in ALT) if (SAVE[ALT[w].sv] === ALT[w].k) r[w] = (r[w] || w) + ALT[w].s; return r; }
 function botSkins() { const r = {}; for (const w of ['ak', 'm4', 'awp', 'deagle', 'glove', ...KNIFE_ORDER]) { if (Math.random() < (KNIVES[w] ? 0.35 : 0.55)) { const l = SKINS.filter(s => s.w === w && s.r !== 'ch'); if (l.length) r[w] = grown(pick(l)).id; } } return r; }
 
 // ======================================================================
@@ -4552,7 +4552,7 @@ function snd(key, pos, v = 1, o = {}) {
   const L = SND.b[key]; if (!AC || !L) return null; let i = Math.floor(Math.random() * L.length); if (L.length > 1 && i === SND.last[key]) i = (i + 1) % L.length; SND.last[key] = i;
   let out = o.bus || master, g = v * volKey(key); if (pos) { const S = o.at || spatial(pos, o.range || 7); out = S.out; g *= S.g; } if (g < 0.003) return null;
   const s = AC.createBufferSource(), q = AC.createGain(); s.buffer = L[i]; s.playbackRate.value = (o.rate || 1) * (1 + (Math.random() * 2 - 1) * (o.vary ?? 0.03)); q.gain.value = g; s.connect(q); q.connect(out);
-  if (!pos && o.verb) { const w = AC.createGain(); w.gain.value = o.verb; q.connect(w); w.connect(verbIn); } s.start(AC.currentTime + (o.delay || 0)); return s;
+  if (!pos && o.verb) { const w = AC.createGain(); w.gain.value = o.verb; q.connect(w); w.connect(verbIn); } if (o.dur) { const T0 = AC.currentTime + (o.delay || 0); q.gain.setValueAtTime(g, T0 + o.dur * 0.75); q.gain.linearRampToValueAtTime(0.0001, T0 + o.dur); s.start(T0, o.from || 0, o.dur); } else s.start(AC.currentTime + (o.delay || 0)); return s;
 }
 function duck(amount, sec) { const g = duckBus.gain, t = AC.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(Math.min(g.value, amount), t); g.setTargetAtTime(1, t + sec * 0.4, sec * 0.5); }
 // the air of each place: wind, sea, machinery
@@ -4602,7 +4602,7 @@ const REALSFX = {
   swish() { snd('blade.swish', null, 0.4, { vary: 0.07 }); }, whirl() { snd('blade.swish', null, 0.13, { vary: 0.1, rate: 1.15 }); }, stab() { snd('blade.stab', null, 0.4); }, clink() { snd('blade.clink', null, 0.6, { verb: 0.2 }); }, bflip() { snd('blade.flick', null, 0.3, { vary: 0.08 }); },
   draw() { if (player && player.held === 'knife' && game.state !== 'menu') snd('blade.draw', null, 0.3); else snd('ui.click', null, 0.4); snd('foot.gear', null, 0.3); },
   ready() { snd('ui.equip', null, 0.55); }, click() { snd('hand.dry', null, 0.55); }, zoom() { snd('hand.zoom', null, 0.3); },
-  reload(type = 'ak', mk = type) { SFX.relStop(); SFX.relS = snd('hand.rel_' + mk, null, 0.85, { vary: 0, verb: 0.08 }); },
+  reload(type = 'ak', mk = type) { SFX.relStop(); SFX.relS = snd('hand.rel_' + (SND.b['hand.rel_' + mk] ? mk : modelType(mk)), null, 0.85, { vary: 0, verb: 0.08 }); },
   tick() { snd('ui.click', null, 0.32, { vary: 0.06 }); }, coin() { snd('ui.equip', null, 0.4); }, reveal(r) { const h = r === 'gold' || r === 'red' || r === 'pink'; snd('ui.reveal_' + (h ? 'high' : 'low'), null, h ? 0.42 : 0.3, { verb: 0.3 }); },
   rankUp() { snd('music.rank', null, 0.7, { vary: 0, delay: 0.3 }); }, jingle(win) { snd('music.' + (win ? 'win' : 'lose'), null, 0.55, { vary: 0 }); },
 };
@@ -5096,12 +5096,14 @@ const SELL = { ch: 0, blue: 15, purple: 40, pink: 100, red: 250, gold: 800 };
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 // SKIN[id] finds a finish. Generated finishes carry their pattern number in the id ("ak_gem#417"), so one string is all that saves,
 // profiles and online play need to pass around; the same number looks the same for everyone.
+// Three guns can be drawn as another gun: same handling, damage and finishes, another model. A finish id ending in s says so.
+const ALT = { ak: { k: 'g3', s: '~g3', n: 'G3A3', sv: 'akm', t: 'Assault rifle' }, m4: { k: 'g36', s: '~36', n: 'G36C', sv: 'm4m', t: 'Silenced rifle' }, awp: { k: 'r700', s: '~r7', n: 'R700', sv: 'awpm', t: 'Sniper rifle' } };
 const GEN_MAX = 999, TIERS = [{ name: '', x: 1 }, { name: 'Rare pattern', x: 2 }, { name: 'Flawless', x: 5 }], SKINB = Object.assign(Object.create(null), Object.fromEntries(SKINS.map(s => [s.id, s]))), SKIND = new Map();
 const SKIN = new Proxy(SKINB, { get(t, k) {
   if (typeof k !== 'string' || k in t) return t[k];
-  if (k.endsWith('~r7')) { // the AWP drawn as an R700, plain or in any AWP finish
-    if (SKIND.has(k)) return SKIND.get(k); const b0 = k.slice(0, -3), b = b0 === 'awp' ? { w: 'awp', plain: true } : SKIN[b0]; if (!b || b.w !== 'awp') return undefined;
-    const r = { ...b, id: k, model: 'r700', of: b.plain ? null : b, name: b.plain ? 'R700' : 'R700 · ' + b.name }; SKIND.set(k, r); return r;
+  if (k.at(-3) === '~') { // a gun drawn as its other model (ALT), plain or in any of its finishes
+    if (SKIND.has(k)) return SKIND.get(k); const b0 = k.slice(0, -3), b = ALT[b0] ? { w: b0, plain: true } : SKIN[b0], q = b && ALT[b.w]; if (!q || q.s !== k.slice(-3)) return undefined;
+    const r = { ...b, id: k, model: q.k, of: b.plain ? null : b, name: b.plain ? q.n : q.n + ' · ' + b.name }; SKIND.set(k, r); return r;
   }
   const m = /^([a-z0-9_]+)#([1-9]\d{0,2})$/.exec(k), b = m && t[m[1]]; if (!b || !b.gen) return undefined;
   if (!SKIND.has(k)) SKIND.set(k, growSkin(b, +m[2])); return SKIND.get(k);
@@ -5427,7 +5429,7 @@ const FX_PAT = {
 function fxMat(sk) {
   const w = sk.w, kn = !!KNIVES[w], kar = w === 'karambit', A = kar ? [1, 0, 0.3] : kn ? [0.3, 1, 0] : [0, 0, -1], B = kar ? [0, 1, 0.6] : kn ? [0.6, 0, 1] : [0.6, 1, 0];
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 1, metalness: 1, clearcoat: sk.fx === 'lava' ? 0.1 : sk.fx === 'gem' || sk.fx === 'chrome' ? 0.35 : sk.fx === 'ice' ? 1 : 0.8, clearcoatRoughness: sk.fx === 'ice' ? 0.03 : 0.12, envMapIntensity: 1 });
-  const v = sk.v || [0.5, 0.5, 0.5, 0.5], off = sk.off || [3.7, 9.1], bx = ptBox(w), c = i => new THREE.Color(sk.c[i] || sk.c[sk.c.length - 1]);
+  const v = sk.v || [0.5, 0.5, 0.5, 0.5], off = sk.off || [3.7, 9.1], bx = ptBox(w, true), c = i => new THREE.Color(sk.c[i] || sk.c[sk.c.length - 1]);
   const U = { uT: FXT, uK: FXK, uC0: { value: c(0) }, uC1: { value: c(1) }, uC2: { value: c(2) }, uC3: { value: c(3) }, uV: { value: new THREE.Vector4(...v) }, uOff: { value: new THREE.Vector2(...off) },
     uFA: { value: new THREE.Vector3(...A) }, uFB: { value: new THREE.Vector3(...B) }, uFS: { value: kn ? 5.5 : w === 'deagle' ? 5 : 3 }, uB: { value: new THREE.Vector4(bx[0] + off[0], bx[1] + off[1], bx[2] + off[0], bx[3] + off[1]) } };
   const ICE = sk.fx === 'ice' ? '\nvarying vec4 vIce; varying vec3 vTA, vTB;' : ''; // which way you are looking into it, and the pattern's two directions as seen
@@ -5538,12 +5540,12 @@ const PTGEN = ['contour', 'turing', 'terrazzo', 'agate', 'glass', 'marble', 'gem
 const PTX = { gl: null, cv: null, prog: {}, box: {}, tex: new Map() };
 const fxAxes = w => w === 'karambit' ? [[1, 0, 0.3], [0, 1, 0.6]] : KNIVES[w] ? [[0.3, 1, 0], [0.6, 0, 1]] : [[0, 0, -1], [0.6, 1, 0]], fxZoom = w => KNIVES[w] ? 5.5 : w === 'deagle' ? 5 : 3;
 // how much of the pattern plane a weapon covers, measured from its own models (an AWP finish also has to fit the R700)
-function ptBox(w) {
-  if (PTX.box[w]) return PTX.box[w]; const ks = KNIVES[w] ? ['k_' + w] : w === 'awp' ? ['awp', 'r700'] : [w], [A, B] = fxAxes(w), z = fxZoom(w); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, ok = false;
+function ptBox(w, own) { // own: only the gun the finish was composed for, so its picture stays where it was drawn
+  const bk = own ? w + '!' : w; if (PTX.box[bk]) return PTX.box[bk]; const ks = KNIVES[w] ? ['k_' + w] : ALT[w] && !(own && w !== 'awp') ? [w, ALT[w].k] : [w], [A, B] = fxAxes(w), z = fxZoom(w); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, ok = false;
   for (const k of ks) { const G = GUNM[k]; if (!G) continue; ok = true; const sp = GUNSPEC[k], c = G.knife ? 1 : sp.S / 1000, oy = G.knife ? 0 : -(sp.v0 || 0) * c, oz = G.knife ? 0 : sp.u0 * c;
     for (const p of G.near) { if (!/skin/.test(p.fl)) continue; const P = (p.geoS || p.geo).attributes.position; for (let i = 0; i < P.count; i += 3) { const X = P.getX(i) * c, Y = P.getY(i) * c + oy, Z = P.getZ(i) * c + oz, a = (X * A[0] + Y * A[1] + Z * A[2]) * z, b = (X * B[0] + Y * B[1] + Z * B[2]) * z; if (a < x0) x0 = a; if (a > x1) x1 = a; if (b < y0) y0 = b; if (b > y1) y1 = b; } } }
   if (!ok) return KNIVES[w] ? [-1.2, -0.9, 1.2, 0.9] : [-2.5, -1, 3, 0.6];
-  return (PTX.box[w] = [x0 - 0.03, y0 - 0.03, x1 + 0.03, y1 + 0.03]);
+  return (PTX.box[bk] = [x0 - 0.03, y0 - 0.03, x1 + 0.03, y1 + 0.03]);
 }
 function ptProgram(name, body) {
   const g = PTX.gl; if (PTX.prog[name]) return PTX.prog[name]; const mk = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) console.warn('finish shader ERROR: ' + name, g.getShaderInfoLog(o)); return o; };
@@ -5625,18 +5627,20 @@ const GUNSPEC = {
   m4: { S: 1.25, u0: 380, muzzle: 1000 },
   awp: { S: 1.25, u0: 420, muzzle: 1240 },
   r700: { S: 1.25, u0: 420, muzzle: 1181 },
+  g3: { S: 1.25, u0: 410, muzzle: 1023 },
+  g36: { S: 1.16, u0: 318, muzzle: 871 },
   deagle: { S: 1.0, u0: 100, v0: 95, muzzle: 272 },
 };
 const modelKey = (type, sk) => (sk && sk.model) || type;
 // The guns are modelled in Blender (dev/guns): one detailed mesh for your own hands, a light one for other players, and a baked
 // picture per gun whose red is contact shadow, green worn edges and blue grime. Until they arrive, or if they can't, the drawn guns below stand in.
-const GUN_REF = 'd25acc397c766063be3b6720df7c7d7e4d123730', GUNM = {};
+const GUN_REF = '3eb223fb264d4058e8f76c27b43b53e8d97f7fa7', GUNM = {};
 const EDGE = { steel: [0x8d9095, 0.75], blued: [0x7d8188, 0.7], worn: [0xa2a5a8, 0.7], anod: [0x85857f, 0.55], scopeb: [0x6c6c6a, 0.4], dsteel: [0x90949a, 0.7], stainless: [0xe2e1dc, 0.45], bright: [0xd8d6cf, 0.4], poly: [0x5a5955, 0.35], rubber: [0x3c3c3e, 0.3], kevlar: [0x5b5e5c, 0.4], green: [0x7d8a62, 0.4], satin: [0xf0f2f3, 0.35], edge: [0xffffff, 0], g10: [0x6a6b6c, 0.4], leather: [0xa87a4c, 0.5], leatherb: [0x8f6238, 0.5], horn: [0xb98a58, 0.25], brass: [0xf0d79a, 0.5], akwood: [0xc98a4c, 0.45], bake: [0x8a5238, 0.4], glass: [0, 0], hole: [0, 0] };
 async function loadGuns(L) {
   const bases = lookBases('guns').map(b => b.replace(LOOK_REF, GUN_REF));
   const any = async f => { for (const b of bases) { try { return await f(b); } catch (e) { /* next place */ } } throw new Error('gun files'); };
   const parts = g => { const r = []; g.scene.traverse(o => { if (o.isMesh) { const [mat, fl] = o.name.split('__'); o.geometry.computeBoundingSphere(); r.push({ mat, fl: fl || '', geo: o.geometry }); } }); return r; };
-  await Promise.all(['ak', 'm4', 'awp', 'deagle', 'r700'].map(async k => {
+  await Promise.all(['ak', 'm4', 'awp', 'deagle', 'r700', 'g3', 'g36'].map(async k => {
     const [a, b, mask] = await Promise.all([any(p => L.loadAsync(p + k + '.glb')), any(p => L.loadAsync(p + k + '_far.glb')), any(p => texLoader.loadAsync(p + k + '.webp'))]);
     mask.flipY = false; mask.anisotropy = MAXANI; mask.needsUpdate = true; GUNM[k] = { near: parts(a), far: parts(b), mask, mats: {} };
   }));
@@ -5995,7 +5999,7 @@ function buildVM(type, team, sk) {
 // Kept in this page's private per-player storage (follows the player across devices), mirrored to localStorage.
 const SAVE_KEY = 'blockstrike.save.v1', PLACEMENTS = 5;
 const LOG_MAX = 40, LOGMODE = { ranked: 'Ranked', comp: 'Casual', dm: 'Deathmatch', kh: 'Kill House' }, khOrder = (a, b) => b.w - a.w || b.k - a.k || a.t - b.t;
-const freshSave = () => ({ mk: [], log: [], kh: { runs: [], kills: 0, n: 0 }, nm: '', khBest: 0, coins: 300, inv: [], equip: {}, awpm: '', ts: 0, ch: {}, chNew: 0, knife: null, mmr: 1000, w: 0, l: 0, d: 0, last: 0, pl: 0, streak: 0, peak: 0, hist: [] });
+const freshSave = () => ({ mk: [], log: [], kh: { runs: [], kills: 0, n: 0 }, nm: '', khBest: 0, coins: 300, inv: [], equip: {}, awpm: '', akm: '', m4m: '', ts: 0, ch: {}, chNew: 0, knife: null, mmr: 1000, w: 0, l: 0, d: 0, last: 0, pl: 0, streak: 0, peak: 0, hist: [] });
 function cleanSave(d) {
   const s = freshSave();
   if (d && typeof d === 'object') {
@@ -6003,7 +6007,7 @@ function cleanSave(d) {
     if (Array.isArray(d.inv)) s.inv = d.inv.filter(it => it && SKIN[it.s]).map(it => ({ u: String(it.u), s: it.s === 'flip_marble' ? 'flip_marblef' : it.s, /* two finishes once shared that name */ t: +it.t || 0 }));
     if (d.equip && typeof d.equip === 'object') for (const w of Object.keys(WNAME)) if (SKIN[d.equip[w]] && SKIN[d.equip[w]].w === w) s.equip[w] = d.equip[w];
     s.ts = +d.ts || 0;
-    s.knife = KNIVES[d.knife] ? d.knife : null; s.awpm = d.awpm === 'r700' ? 'r700' : '';
+    s.knife = KNIVES[d.knife] ? d.knife : null; for (const w in ALT) s[ALT[w].sv] = d[ALT[w].sv] === ALT[w].k ? ALT[w].k : '';
     if (Number.isFinite(d.mmr)) s.mmr = clamp(Math.round(d.mmr), 0, 5000);
     for (const k of ['w', 'l', 'd']) if (Number.isFinite(d[k])) s[k] = Math.max(0, d[k] | 0);
     if (Number.isFinite(d.last)) s.last = d.last | 0;
@@ -7126,7 +7130,7 @@ function tryPickUp() {
   if (isClient()) toHost({ t: 'pick', id: d.id }); else pickUp(player, d);
   return true;
 }
-const gunName = w => modelKey(w.type, SKIN[w.skin]) === 'r700' ? 'R700' : GUNS[w.type].name;
+const gunName = w => modelKey(w.type, SKIN[w.skin]) !== w.type ? ALT[w.type].n : GUNS[w.type].name;
 const dropLabel = d => SKIN[d.w.skin] && SKIN[d.w.skin].model ? SKIN[d.w.skin].name.replace(' · ', ' | ') : `${GUNS[d.w.type].name}${d.w.skin && SKIN[d.w.skin] ? ' | ' + SKIN[d.w.skin].name : ''}`;
 // ======================================================================
 // GAME STATE
@@ -8196,7 +8200,7 @@ function setSlot(sl) {
   if (sl === 'nade') { const t = pickNade(p); if (!t) return; p.nadeType = t; p.held = 'nade'; p.nadeT = 0; mouseDown = false; p.knifeNext = now + 0.4; }
   else if (sl === 'knife') { p.held = 'knife'; p.knifeNext = now + 0.55; }
   else { p.held = 'gun'; p.weapon = sl === 'pistol' ? p.pistol : p.primary; p.lastGun = sl; p.weapon.nextFire = Math.max(p.weapon.nextFire, now + (sl === 'pistol' ? 0.3 : 0.4)); }
-  refreshVM(); SFX.draw();
+  refreshVM(); SFX.draw(); if (p.held === 'gun' && vmGun && vmGun.userData.mk) drawSound(vmGun.userData);
 }
 const SLOTS = ['primary', 'pistol', 'knife', 'nade'];
 function knifeAttack(p, type) {
@@ -8354,6 +8358,8 @@ const SPOT = {
   m4: { mag: [402, -142, 0, 'mag', 'mag'], act: [350, -12, -20, 'slap'] },
   deagle: { mag: [58, -52, 0, 'mag', 'mag'], act: [70, 112, 0, 'over', 'slide'] },
   awp: { mag: [454, -74, 0, 'mag', 'mag'], knob: [333, -28, 54, 'knob', 'bolt'] },
+  g3: { mag: [474, -142, 0, 'mag', 'mag'], act: [748, 30, -34, 'hook', 'slide'] },
+  g36: { mag: [428, -168, 0, 'mag', 'mag'], act: [500, 34, -8, 'hook', 'slide'] },
   r700: { knob: [334, -36, 55, 'knob', 'bolt'], load: [436, 14, 16, 'load', 'round'] },
 };
 // working a bolt: lift, pull, push, lock, the hand coming off the grip and back; t0 shifts the lot
@@ -8371,7 +8377,27 @@ const RLD = {
     roll: [[0.1, 0], [0.6, 0.5], [2.4, 0.5], [3.3, 0]], bump: [[0.62, 0.5], [1.12, 0.4], [1.48, 0.4], [1.84, 0.4], [2.2, 0.4], [2.86, 0.5]] },
 };
 // how far the gun turns to show its left side (or, for the R700, its open top) during a reload: [dx, dy, dz, rx, ry, rz]
-const RTILT = { ak: [-0.03, 0.075, -0.05, 0.2, -0.06, -0.42], m4: [-0.03, 0.09, -0.06, 0.2, -0.06, -0.42], deagle: [-0.05, 0.135, -0.1, 0.3, 0.1, -0.34], awp: [-0.1, 0.13, -0.08, 0.18, -0.02, -0.34], r700: [-0.2, 0.05, -0.16, 0.12, 0.16, 0.3] };
+Object.assign(RLD, {
+  g3: { ...RLD.ak, mag: { ...RLD.ak.mag, u: [[0.36, 0], [0.5, 14], [0.78, 20], [1.16, 20], [1.36, 12], [1.5, 0]], r: [[0.32, 0], [0.46, 0.2], [0.8, 0.45], [1.36, 0.16], [1.5, 0]] }, slide: [[1.78, 0], [1.92, 118], [1.955, 118], [2.0, 0]] },
+  g36: { ...RLD.m4, slide: [[2.1, 0], [2.25, 70], [2.28, 70], [2.32, 0]], hold: 0, L: [[0.02, 'sup'], [0.36, 'mag'], [1.8, 'mag'], [2.08, 'act'], [2.27, 'act'], [2.4, 'act', [-26, 10, 10]], [2.88, 'sup']] },
+});
+const RTILT = { g3: [-0.03, 0.075, -0.07, 0.2, -0.04, -0.42], g36: [-0.03, 0.07, -0.06, 0.18, -0.04, -0.38], ak: [-0.03, 0.075, -0.05, 0.2, -0.06, -0.42], m4: [-0.03, 0.09, -0.06, 0.2, -0.06, -0.42], deagle: [-0.05, 0.135, -0.1, 0.3, 0.1, -0.34], awp: [-0.1, 0.13, -0.08, 0.18, -0.02, -0.34], r700: [-0.2, 0.05, -0.16, 0.12, 0.16, 0.3] };
+// PULLING A GUN OUT (1.28.0): how the gun travels into view was keyed in Blender (dev/guns/draw.py) and is stored here as 40 poses a second (mm and
+// thousandths of a radian). DRW says what the hands, slide and bolt do meanwhile, and which part of the reload take is heard: [from, length, delay, loudness].
+// Shooting, aiming or reloading runs the rest of it four times faster, so it never holds you up.
+const DRAWN = {"ak":{"T":1.12,"b":[-100,-360,100,-950,550,550,-77,-228,52,-551,361,255,-61,-134,18,-270,228,46,-50,-71,-5,-80,138,-95,-43,-31,-19,40,81,-184,-38,-8,-28,111,48,-236,-36,5,-32,148,30,-264,-35,10,-34,164,23,-276,-35,12,-35,169,20,-279,-35,12,-35,170,20,-280,-35,19,-37,170,8,-301,-36,32,-40,165,-17,-342,-38,41,-43,157,-33,-368,-40,46,-44,148,-43,-384,-43,49,-45,139,-48,-392,-44,50,-45,133,-50,-396,-45,50,-45,130,-50,-400,-44,49,-41,137,-48,-406,-40,47,-30,153,-43,-414,-36,45,-17,173,-38,-421,-32,43,-6,191,-33,-427,-30,42,0,200,-30,-430,-31,42,-3,194,-31,-427,-40,46,-34,137,-46,-392,-48,50,-61,86,-59,-339,-45,48,-56,89,-55,-312,-41,45,-49,94,-47,-293,-35,41,-39,98,-39,-277,-30,36,-30,100,-30,-260,-25,31,-22,98,-22,-239,-20,26,-15,91,-16,-213,-16,21,-10,82,-10,-185,-12,17,-5,69,-5,-154,-8,12,-2,56,-1,-123,-5,8,1,41,2,-93,-3,4,3,26,4,-64,-1,1,4,13,6,-37,1,-2,5,0,7,-15,2,-4,6,-9,8,3,3,-6,6,-16,8,14,3,-6,6,-18,8,18,3,-5,5,-16,7,16,2,-4,4,-11,5,11,1,-2,2,-6,3,6,0,0,0,-1,1,1,0,0,0,0,0,0]},"g3":{"T":1.12,"b":[-60,-380,120,-800,600,350,-50,-250,70,-494,414,174,-43,-155,34,-272,278,46,-38,-88,8,-116,184,-44,-34,-44,-8,-12,120,-104,-32,-16,-19,53,81,-141,-31,-1,-25,91,58,-163,-30,8,-28,109,46,-174,-30,11,-30,117,42,-178,-30,12,-30,120,40,-180,-30,12,-30,120,40,-180,-30,20,-35,128,25,-209,-32,31,-42,137,5,-249,-35,38,-46,144,-7,-281,-39,42,-48,147,-15,-304,-42,44,-50,149,-19,-320,-44,45,-50,150,-20,-328,-45,45,-50,150,-20,-330,-45,43,-50,145,-20,-325,-45,34,-48,121,-20,-301,-45,12,-45,60,-20,-240,-42,28,-55,108,-20,-261,-40,34,-59,126,-20,-268,-40,36,-60,130,-20,-270,-40,36,-60,130,-20,-270,-37,35,-59,128,-20,-266,-34,34,-57,123,-19,-256,-31,32,-53,115,-17,-241,-27,29,-49,104,-16,-221,-24,25,-43,92,-13,-198,-20,21,-37,78,-11,-171,-16,17,-30,64,-9,-144,-13,13,-24,49,-6,-116,-9,9,-17,35,-3,-88,-6,5,-11,21,-1,-62,-3,1,-6,8,1,-37,-1,-2,-1,-3,3,-17,1,-5,3,-11,5,0,2,-6,6,-17,6,11,3,-7,7,-20,6,16,3,-7,7,-19,6,15,2,-5,5,-15,5,12,2,-4,4,-10,3,8,1,-2,2,-5,1,4,0,0,0,-1,0,1,0,0,0,0,0,0]},"g36":{"T":1.08,"b":[160,-340,100,700,-550,-600,100,-217,55,497,-375,-442,57,-129,23,352,-249,-328,27,-68,1,252,-162,-250,8,-28,-13,186,-106,-200,-4,-4,-22,147,-72,-169,-11,9,-27,125,-53,-152,-14,15,-29,115,-44,-144,-15,17,-30,111,-41,-141,-15,18,-30,110,-40,-140,-15,18,-30,110,-40,-140,-26,22,-40,102,-15,-146,-33,25,-46,96,2,-163,-37,27,-51,93,11,-187,-39,28,-54,91,16,-214,-40,28,-55,90,19,-239,-40,28,-55,90,20,-260,-39,27,-49,96,22,-274,-37,26,-35,110,24,-283,-34,24,-18,127,27,-288,-31,23,-3,142,29,-290,-30,22,5,150,30,-290,-31,22,1,146,29,-287,-37,26,-35,101,19,-252,-42,30,-67,61,7,-200,-40,28,-62,66,3,-178,-38,26,-54,72,1,-166,-34,23,-45,78,0,-158,-30,20,-35,80,0,-150,-26,16,-26,77,0,-137,-21,13,-19,70,1,-119,-17,9,-12,59,1,-99,-12,6,-7,46,2,-76,-8,3,-2,31,2,-54,-5,0,1,16,3,-32,-1,-3,4,3,4,-13,1,-4,6,-8,4,2,2,-6,7,-15,5,12,3,-6,7,-18,5,16,3,-5,6,-16,5,14,2,-4,5,-12,3,11,1,-2,3,-7,2,6,0,-1,1,-2,1,2,0,0,0,0,0,0,0,0,0,0,0,0]},"m4":{"T":1.0,"b":[170,-340,120,850,-600,-550,108,-220,70,601,-417,-420,64,-133,34,419,-284,-326,32,-72,8,292,-191,-260,12,-32,-8,208,-129,-216,-2,-6,-19,155,-90,-188,-9,8,-25,124,-68,-172,-13,16,-28,109,-56,-164,-14,19,-30,102,-52,-161,-15,20,-30,100,-50,-160,-15,20,-30,100,-50,-160,-19,28,-34,100,-51,-164,-25,35,-40,104,-54,-187,-28,36,-43,112,-59,-225,-29,37,-44,128,-64,-270,-30,41,-45,153,-68,-317,-30,52,-45,190,-70,-360,-30,56,-45,200,-68,-367,-28,73,-44,234,-60,-385,-29,56,-41,180,-60,-337,-30,48,-40,157,-60,-317,-30,46,-40,151,-60,-311,-30,46,-40,150,-60,-310,-30,41,-38,133,-60,-291,-29,32,-35,107,-57,-257,-26,25,-30,83,-53,-222,-24,18,-26,62,-47,-187,-20,13,-21,44,-41,-153,-17,8,-16,28,-33,-119,-13,4,-11,15,-25,-88,-9,0,-6,3,-18,-59,-5,-2,-2,-6,-11,-34,-2,-4,2,-13,-4,-12,0,-6,5,-18,1,4,2,-7,7,-21,4,15,3,-7,8,-22,6,20,3,-6,7,-20,6,19,2,-5,5,-15,4,14,1,-3,3,-8,2,8,0,-1,1,-2,1,2,0,0,0,0,0,0]},"deagle":{"T":0.95,"b":[100,-360,170,-1250,450,-550,50,-203,112,-575,289,-364,18,-100,74,-136,183,-242,-2,-38,51,131,120,-169,-13,-4,39,278,84,-128,-18,12,33,348,68,-109,-20,19,31,374,62,-102,-20,20,30,380,60,-100,-20,20,30,380,60,-100,-29,39,21,367,65,-111,-35,51,15,337,77,-137,-38,57,12,300,92,-172,-40,60,10,268,107,-208,-40,60,10,251,119,-236,-40,59,13,256,124,-253,-38,57,24,275,128,-263,-37,54,38,300,129,-268,-36,51,50,321,130,-270,-35,50,55,330,130,-270,-36,51,44,309,126,-263,-45,58,-30,160,100,-210,-44,57,-29,135,83,-177,-40,53,-26,121,72,-152,-35,48,-23,113,63,-135,-30,41,-19,110,58,-121,-23,34,-16,105,53,-108,-18,27,-15,95,48,-94,-13,20,-14,80,42,-77,-9,14,-14,60,36,-58,-5,8,-14,38,30,-39,-2,3,-13,16,23,-21,0,-1,-13,-3,17,-5,1,-4,-13,-19,12,7,2,-6,-13,-28,7,14,2,-6,-11,-29,4,15,2,-5,-8,-23,2,11,1,-3,-5,-13,1,6,0,-1,-1,-4,0,2,0,0,0,0,0,0]},"awp":{"T":1.32,"b":[220,-400,140,-600,-750,700,160,-293,97,-422,-555,510,112,-207,63,-280,-399,358,74,-140,37,-169,-276,239,45,-88,16,-83,-182,147,24,-50,1,-19,-112,78,8,-22,-10,28,-60,28,-3,-2,-18,60,-24,-7,-11,11,-23,82,0,-30,-15,20,-27,96,15,-45,-18,24,-29,104,23,-53,-19,27,-29,108,28,-58,-20,28,-30,109,29,-59,-20,28,-30,110,30,-60,-20,28,-30,110,30,-60,-29,28,-35,108,41,-58,-41,26,-41,98,56,-47,-51,22,-45,83,65,-28,-60,19,-48,66,70,-5,-66,15,-49,49,73,19,-72,13,-50,38,74,43,-76,12,-50,35,75,64,-79,13,-47,38,77,79,-82,14,-40,44,80,89,-83,16,-33,50,82,95,-84,17,-26,56,84,99,-85,18,-22,60,85,100,-85,18,-23,59,85,99,-85,17,-31,52,83,94,-84,16,-43,42,81,87,-83,14,-55,32,78,78,-82,13,-64,23,74,68,-80,12,-68,20,70,60,-77,11,-67,21,66,54,-74,11,-63,24,62,50,-70,11,-57,27,58,46,-65,11,-51,29,54,43,-59,10,-44,30,49,39,-52,8,-36,28,44,34,-44,6,-29,24,39,28,-36,4,-22,18,34,22,-28,1,-15,11,29,15,-20,-1,-9,4,25,9,-13,-4,-4,-3,20,2,-7,-6,1,-10,16,-3,-2,-8,5,-16,12,-8,1,-9,7,-20,8,-11,3,-10,8,-22,5,-12,3,-9,8,-21,3,-11,2,-8,6,-17,2,-9,2,-5,4,-11,1,-6,1,-2,2,-5,0,-3,0,-1,0,-1,0,-1,0,0,0,0,0,0]},"r700":{"T":1.26,"b":[200,-380,120,700,-550,450,117,-266,70,533,-369,372,52,-178,31,404,-229,312,3,-111,2,306,-123,266,-33,-62,-20,234,-45,233,-59,-27,-35,183,10,209,-76,-3,-46,148,48,192,-87,13,-52,125,73,182,-94,22,-56,112,87,176,-98,27,-59,105,95,172,-99,29,-60,101,99,171,-100,30,-60,100,100,170,-100,30,-60,100,100,170,-101,30,-60,97,101,170,-108,30,-60,86,108,172,-112,30,-59,80,112,176,-116,30,-58,76,116,181,-118,29,-57,75,118,186,-119,29,-56,73,119,192,-120,28,-56,71,120,196,-120,26,-55,66,120,199,-120,25,-55,60,120,200,-120,25,-55,59,120,199,-120,24,-58,56,119,197,-119,23,-63,48,116,190,-118,20,-74,32,111,176,-116,16,-91,6,102,155,-115,15,-94,2,98,153,-114,16,-90,10,97,162,-114,17,-84,21,96,174,-113,18,-78,30,94,184,-111,18,-71,35,91,190,-107,18,-65,35,85,186,-100,17,-60,35,78,169,-91,16,-56,34,69,146,-81,14,-51,33,59,118,-70,12,-45,30,50,90,-58,9,-38,26,42,66,-47,6,-31,20,34,45,-35,3,-23,12,27,28,-25,0,-15,5,21,15,-15,-2,-7,-3,16,4,-7,-5,-1,-10,12,-4,-2,-7,4,-15,9,-9,2,-8,7,-19,6,-11,3,-8,8,-20,4,-12,3,-7,7,-18,2,-11,2,-5,5,-13,1,-8,1,-3,3,-8,0,-5,0,-1,1,-3,0,-2,0,0,0,0,0,0,0,0,0,0,0,0]}};
+const DRW = {
+  ak: { slide: [[0.42, 0], [0.53, 86], [0.55, 86], [0.59, 0]], L: [[0.12, 'sup'], [0.38, 'act'], [0.56, 'act'], [0.64, 'act', [-16, -8, 10]], [0.98, 'sup']], snd: [[1.78, 0.42, 0.4, 0.75]] },
+  m4: { L: [[0.1, 'sup'], [0.32, 'mag', [0, -46, 0]], [0.4, 'mag', [0, -52, 0]], [0.445, 'mag'], [0.52, 'mag', [0, -6, 0]], [0.9, 'sup']], snd: [[1.64, 0.3, 0.39, 0.85]] },
+  g3: { slide: [[0.485, 118], [0.53, 0]], L: [[-1, 'act', [-10, 40, 60]], [0.2, 'act', [-6, 46, 30]], [0.42, 'act', [0, 34, 0]], [0.5, 'act', [0, -26, 0]], [0.6, 'act', [-10, -40, 20]], [0.96, 'sup']], snd: [[1.94, 0.3, 0.47, 0.95]] },
+  g36: { slide: [[0.41, 0], [0.53, 70], [0.55, 70], [0.59, 0]], L: [[0.12, 'sup'], [0.38, 'act'], [0.55, 'act'], [0.64, 'act', [-26, 10, 10]], [0.94, 'sup']], snd: [[2.22, 0.3, 0.47, 0.8]] },
+  deagle: { slide: [[0.36, 0], [0.46, 38], [0.475, 38], [0.51, 0]], L: [[0.08, 'sup'], [0.33, 'act'], [0.475, 'act'], [0.55, 'act', [-14, 16, 0]], [0.84, 'sup']], snd: [[1.5, 0.4, 0.34, 0.8]] },
+  awp: { lift: [[0.5, 0], [0.57, 1], [0.76, 1], [0.83, 0]], pull: [[0.58, 0], [0.66, 0.42], [0.68, 0.42], [0.75, 0]], R: [[0.22, 'grip'], [0.48, 'knob'], [0.84, 'knob'], [1.12, 'grip']], snd: [[0.44, 0.7, 0.49, 0.6]] },
+  r700: { lift: [[0.68, 1], [0.77, 0]], pull: [[0.52, 1], [0.655, 0]], R: [[-1, 'knob'], [0.8, 'knob'], [1.1, 'grip']], snd: [[0.84, 0.45, 0.5, 0.7]] },
+};
+function drawPose(mk, t, out) { const b = DRAWN[mk].b, n = b.length / 6 - 1, q = clamp(t * 40, 0, n), i = Math.min(n - 1, q | 0), f = q - i; for (let k = 0; k < 6; k++) out[k] += (b[i * 6 + k] + (b[i * 6 + 6 + k] - b[i * 6 + k]) * f) / 1000; }
+function drawSound(ud) { const D = DRW[ud.mk]; if (!D || !ud.real || !SND.b['hand.rel_ak']) return; const take = SND.b['hand.rel_' + ud.mk] ? ud.mk : modelType(ud.mk); for (const [from, dur, delay, v] of D.snd) SFX.relS = snd(GUNS[modelType(ud.mk)].sniper ? 'hand.bolt_' + take : 'hand.rel_' + take, null, v, { from, dur, delay, vary: 0.01, verb: 0.06 }); }
+const modelType = mk => Object.keys(ALT).find(w => ALT[w].k === mk) || mk;
 const ANG = { p: new THREE.Vector3(), out: [0, 0, 0, 0, 0, 0] };
 const mixCfg = (a, b, s, ha, hb, d) => { const l = (p, q) => p.map((v, i) => v + (q[i] - v) * s), C = {}; for (const k in a.C) C[k] = l(a.C[k], b.C[k]); const pa = a.palm, pb = b.palm; return Object.assign(d, { F: l(a.F, b.F), T: l(a.T, b.T), TH: l(a.TH, b.TH), palm: l([pa[0] + ha, pa[1], pa[2]], [pb[0] + hb, pb[1], pb[2]]), C, own: true }); };
 // where a hand is at time t along its list of spots
@@ -8399,7 +8425,7 @@ function animGun(ud, w, def, dt) {
   const cyc = q => { const k = kf(q, [[0.3, 0], [0.56, 1], [1.0, 1], [1.35, 0]]); out[0] -= 0.12 * k; out[1] += 0.035 * k; out[2] += -0.12 * k + 0.018 * kf(q, BOLT0.pull); out[3] += 0.05 * k; out[4] += 0.1 * k; out[5] += 0.12 * k; }; // the gun tips over while its bolt is worked
   if (B) {
     if (B.mag) { // the magazine turns about its front lip
-      const m = B.mag, r = kf(t, m.r), pv = mk === 'ak' ? [483, -30] : [400, -40], y = (pv[1] - (sp.v0 || 0)) * c, z = -(pv[0] - sp.u0) * c, cs = Math.cos(r), sn = Math.sin(r);
+      const m = B.mag, r = kf(t, m.r), pv = mk === 'ak' ? [483, -30] : mk === 'g3' ? [508, -34] : mk === 'g36' ? [452, -54] : [400, -40], y = (pv[1] - (sp.v0 || 0)) * c, z = -(pv[0] - sp.u0) * c, cs = Math.cos(r), sn = Math.sin(r);
       mag.rotation.x = r; mag.position.set(kf(t, m.x) * c, kf(t, m.v) * c + y - (y * cs - z * sn), -kf(t, m.u) * c + z - (y * sn + z * cs));
     }
     if (ud.slide) ud.slide.position.z = c * (B.hold && ud.rE ? B.hold * kf(t, B.held || B.slide) : B.hold && !B.held ? 0 : kf(t, B.slide));
@@ -8413,6 +8439,11 @@ function animGun(ud, w, def, dt) {
     ud.round.position.set(100 * c, 34 * c, 30 * c);
     for (const p of B.push) { const q = t - p; if (q > -0.24 && q < 0.13) { ud.round.visible = true; ud.round.position.set(kf(q, [[-0.24, 100], [-0.06, 78], [0.12, 0]]) * c, kf(q, [[-0.24, 34], [-0.06, 28], [0.12, 0]]) * c, kf(q, [[-0.24, 30], [0, 6], [0.12, 0]]) * c); } else if (q >= 0.13 && q < 0.36) ud.round.position.set(kf(q, [[0.13, 0], [0.36, 100]]) * c, kf(q, [[0.13, 0], [0.36, 34]]) * c, kf(q, [[0.13, 0], [0.36, 30]]) * c); }
   }
+  if (VM.draw > 0 && DRW[mk]) {
+    const D = DRW[mk], tt = (1 - VM.draw) * DRAWN[mk].T; drawPose(mk, tt, out);
+    if (!B) { if (ud.slide && D.slide && VM.shotT > 0.3) ud.slide.position.z = c * kf(tt, D.slide); if (ud.bolt && D.lift) { ud.bolt.rotation.z = (mk === 'awp' ? 1.05 : 1.15) * kf(tt, D.lift); ud.bolt.position.z = c * (mk === 'awp' ? 92 : 88) * kf(tt, D.pull); } }
+    if (A && A.R) { if (D.L && !(B && B.L)) A.aL = handAt(ud, D.L, tt, true); if (D.R && !(B && B.R)) A.aR = handAt(ud, D.R, tt, false); }
+  }
   if (A && A.R && B) { if (B.L) A.aL = handAt(ud, B.L, t, true); if (B.R) A.aR = handAt(ud, B.R, t, false); }
   return out;
 }
@@ -8420,7 +8451,7 @@ const BOLT0 = boltWork(0);
 
 // ---------- ejected cases ----------
 // one instanced draw; each case is thrown, bounces, rings once and then lies where it stopped
-const SHELL = { n: 64, m: null, L: [], i: 0, d: { ak: [5.6, 39], m4: [4.8, 45], awp: [6.6, 68], r700: [6, 52], deagle: [6.9, 33] }, o: new THREE.Object3D(), a: new THREE.Vector3(), b: new THREE.Vector3() };
+const SHELL = { n: 64, m: null, L: [], i: 0, d: { g3: [6, 51], g36: [4.8, 45], ak: [5.6, 39], m4: [4.8, 45], awp: [6.6, 68], r700: [6, 52], deagle: [6.9, 33] }, o: new THREE.Object3D(), a: new THREE.Vector3(), b: new THREE.Vector3() };
 function shellMesh() {
   const g = new THREE.LatheGeometry([[0, -0.5], [0.94, -0.5], [1, -0.485], [1, -0.455], [0.8, -0.44], [0.8, -0.42], [0.97, -0.4], [0.9, 0.24], [0.62, 0.34], [0.6, 0.5], [0.5, 0.5], [0.5, 0.2], [0, 0.18]].map(p => new THREE.Vector2(p[0], p[1])), 12);
   const m = SHELL.m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xc79a4a, metalness: 0.95, roughness: 0.32, side: THREE.DoubleSide }), SHELL.n);
@@ -8445,7 +8476,7 @@ function stepShells(dt) {
   }
   if (ch) SHELL.m.instanceMatrix.needsUpdate = true;
 }
-const PORT = { ak: [470, 18, -20], m4: [410, 10, 22], awp: [455, 16, 18], r700: [436, 14, 16], deagle: [92, 112, 12] };
+const PORT = { g3: [480, 8, 20], g36: [430, 14, 24], ak: [470, 18, -20], m4: [410, 10, 22], awp: [455, 16, 18], r700: [436, 14, 16], deagle: [92, 112, 12] };
 function ejectOwn(p, ud) { // from the port of the gun in your hands, which is drawn by its own camera
   const sp = GUNSPEC[ud.mk], q = PORT[ud.mk]; if (!q) return; vmRoot.updateMatrixWorld(true);
   const a = SHELL.a.set(q[2], q[1] - (sp.v0 || 0), -(q[0] - sp.u0)).multiplyScalar(sp.S / 1000); vmGun.localToWorld(a); a.project(vmCam);
@@ -8464,15 +8495,16 @@ function updateVM(dt) {
   const bobA = p.onGround ? Math.min(1, hs / 6) : 0;
   VM.kick *= Math.exp(-dt * 14); VM.rot *= Math.exp(-dt * 12);
   VM.swayX *= Math.exp(-dt * 8); VM.swayY *= Math.exp(-dt * 8);
-  VM.draw = Math.max(0, VM.draw - dt * 2.8);
+  const drT = p.held === 'gun' && vmGun.userData.real && DRAWN[vmGun.userData.mk]; // the pull-out has its own length per gun, and hurries when you act
+  VM.draw = Math.max(0, VM.draw - dt * (drT ? (VM.shotT < 1.2 || p.scope || w.reloading > 0 ? 4 : 1) / drT.T : 2.8)); const dr0 = drT ? 0 : VM.draw;
   let ry = 0, rz = 0, dy = 0, dx = 0, dz = 0, rx = 0;
   const b = vmGun.userData.base;
   if ((p.held === 'knife' || p.held === 'nade') && vmGun.userData.hand) {
     VM.breath += dt;
     poseKnife(vmGun.userData, dt, VM.breath);
   } else { const o = animGun(vmGun.userData, w, def, dt); dx = o[0]; dy = o[1]; dz = o[2]; rx = o[3]; ry = o[4]; rz = o[5]; }
-  vmRoot.position.set(b.x + dx + Math.sin(VM.bob) * 0.012 * bobA + VM.swayX, b.y + Math.abs(Math.cos(VM.bob)) * 0.012 * bobA - VM.draw * 0.35 + dy + VM.swayY - p.crouch * 0.01, b.z + dz + VM.kick);
-  vmRoot.rotation.set(b.rx + rx + VM.rot + VM.draw * -0.6, b.ry + ry + VM.swayX * 2, b.rz + rz);
+  vmRoot.position.set(b.x + dx + Math.sin(VM.bob) * 0.012 * bobA + VM.swayX, b.y + Math.abs(Math.cos(VM.bob)) * 0.012 * bobA - dr0 * 0.35 + dy + VM.swayY - p.crouch * 0.01, b.z + dz + VM.kick);
+  vmRoot.rotation.set(b.rx + rx + VM.rot + dr0 * -0.6, b.ry + ry + VM.swayX * 2, b.rz + rz);
   if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, dt);
   if (VM.ej && VM.shotT >= (def.sniper ? 0.69 : 0.02)) { VM.ej = false; if (p.held === 'gun' && !p.scope) ejectOwn(p, vmGun.userData); }
   VM.flashT -= dt; { const f = vmGun.userData.flash, on = VM.flashT > 0; if (f.userData.fire) { if (on && !(f.userData.T > 0 && f.userData.T >= VM.flashT)) f.userData.fire(); f.userData.T = VM.flashT; if (on) f.userData.set(clamp(VM.flashT / 0.045, 0.25, 1)); } f.visible = on && FX.ok; }
@@ -9120,7 +9152,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.27.0';
+const GAME_VERSION = '1.28.0';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -9679,7 +9711,7 @@ function cardHTML(key, opt = {}) {
 const SLOTW = ['ak', 'm4', 'awp', 'deagle', 'glove', 'karambit', 'm9', 'butterfly', 'flip', 'stiletto', 'bowie'];
 let invFilter = 'all';
 function renderInv() {
-  $('awpPick').innerHTML = ['', 'r700'].map(m => { const sk = SAVE.equip.awp, key = m ? (sk || 'awp') + '~r7' : sk || 'def_awp'; return cardHTML(key, { tab: true, on: (SAVE.awpm || '') === m, badge: 'Using', attr: ` data-awpm="${m}"` }).replace(/<small>.*?<\/small><b>.*?<\/b>/, `<small>Sniper rifle</small><b>${m ? 'R700' : 'AWP'}</b>`).replace(/<span class="tags">.*?<\/span>/, ''); }).join('');
+  $('awpPick').innerHTML = Object.entries(ALT).flatMap(([w, a]) => ['', a.k].map(m => { const sk = SAVE.equip[w], key = m ? (sk || w) + a.s : sk || 'def_' + w; return cardHTML(key, { tab: true, on: (SAVE[a.sv] || '') === m, badge: 'Using', attr: ` data-alt="${w}" data-m="${m}"` }).replace(/<small>.*?<\/small><b>.*?<\/b>/, `<small>${a.t}</small><b>${m ? a.n : WNAME[w]}</b>`).replace(/<span class="tags">.*?<\/span>/, ''); })).join('');
   $('knifePick').innerHTML = KNIFE_ORDER.map(k => cardHTML(SAVE.equip[k] || 'def_' + k, { tab: true, on: settings.knife === k, badge: 'Carrying', attr: ` data-knife="${k}"` })).join('');
   $('invSlots').innerHTML = SLOTW.map(w => cardHTML(SAVE.equip[w] || 'def_' + w, { tab: true }).replace('class="ic', `data-slot="${w}" class="ic`)).join('');
   const chips = [['all', 'All'], ['ak', 'AK-47'], ['m4', 'M4A4-S'], ['awp', 'AWP'], ['deagle', 'Deagle'], ['glove', 'Gloves'], ['knife', 'Knives']];
@@ -9708,8 +9740,8 @@ function sellOne(id) {
 $('invChips').onclick = e => { const b = e.target.closest('button'); if (!b) return; invFilter = b.dataset.f; renderInv(); };
 $('invSlots').onclick = e => { const b = e.target.closest('.ic'); if (!b) return; const w = b.dataset.slot; invFilter = KNIVES[w] ? 'knife' : w; renderInv(); };
 $('awpPick').onclick = e => {
-  const b = e.target.closest('[data-awpm]'); if (!b) return;
-  SAVE.awpm = b.dataset.awpm; initAudio(); SFX.draw(); persist(); refreshSaveUI(); renderInv();
+  const b = e.target.closest('[data-alt]'); if (!b) return;
+  SAVE[ALT[b.dataset.alt].sv] = b.dataset.m; vmKey = ''; initAudio(); SFX.draw(); persist(); refreshSaveUI(); renderInv();
 };
 $('knifePick').onclick = e => {
   const b = e.target.closest('[data-knife]'); if (!b) return;
@@ -10313,7 +10345,7 @@ if (!window.__BS_TEST && !window.__BS_NOREAL) { // the backdrop fades in when it
   const go = () => { if (!REAL.ready && !REAL.failed && performance.now() - t0 < 30000) return setTimeout(go, 100); pb.disabled = false; pb.textContent = 'PLAY'; setTimeout(() => { canvas.style.transition = 'opacity .7s'; canvas.style.opacity = 1; setTimeout(() => { canvas.style.transition = canvas.style.opacity = ''; }, 900); }, 250); }; go();
 }
  $('menu').dataset.tab = 'play'; chGrant(true); refreshSaveUI(); renderMP(); netConnect(); profAutoLogin();
-window.__bs = { rayMan, capsOf, HBC, rayBox, LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, casePic, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
+window.__bs = { DRW, DRAWN, rayMan, capsOf, HBC, rayBox, LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, casePic, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8d99a6); sc.environment = envFor('office');
     sc.add(new THREE.HemisphereLight(0xffffff, 0x666055, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(2, 3, 2); sc.add(d);
     const sk = skin ? SKIN[skin] : null, m = KNIVES[type] ? knifeModelOf(type, sk) : gunModel(type, sk);
