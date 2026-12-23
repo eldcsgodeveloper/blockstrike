@@ -286,6 +286,7 @@ button:focus-visible,.side:focus-visible,#sens:focus-visible{outline:3px solid #
       <div class="setRow">
         <div><div class="lbl">Frame rate limit</div><select class="sel" id="vFps"><option value="vsync">VSync (your screen's refresh rate)</option><option value="60">60 FPS</option><option value="144">144 FPS</option><option value="240">240 FPS</option><option value="0">Unlimited</option></select></div>
         <div><div class="lbl">Show FPS and ping</div><div class="seg" id="vCounter"><button data-v="1">On</button><button data-v="0" class="on">Off</button></div></div>
+        <div><div class="lbl">Smooth edges</div><div class="seg" id="vTaa"><button data-v="1" class="on">On</button><button data-v="0">Off</button></div></div>
         <div><div class="lbl">Resolution scale <span id="vScaleVal">100%</span></div><input type="range" id="vScale" min="0.5" max="1" step="0.05" value="1" class="rng"></div>
         <div><div class="lbl">Field of view <span id="vFovVal">70°</span></div><input type="range" id="vFov" min="60" max="90" step="1" value="70" class="rng"></div>
         <div><div class="lbl">Shadows</div><div class="seg" id="vShadow"><button data-v="high" class="on">High</button><button data-v="low">Low</button><button data-v="off">Off</button></div></div>
@@ -1162,13 +1163,13 @@ function envScene(name) {
 // post-processing: render the world to a multisampled HDR target, then grade it (contrast, saturation, vignette)
 const postRT = new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType }); postRT.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: postRT.texture }, tBloom: { value: null }, tAir: { value: null }, airK: { value: 0 }, tWet: { value: null }, wetK: { value: 0 }, bloom: { value: 0.3 }, sat: { value: 0.92 }, con: { value: 1.08 }, vig: { value: 0.32 }, tint: { value: new THREE.Vector3(1, 1, 1) },
+  uniforms: { tDiffuse: { value: postRT.texture }, tBloom: { value: null }, tAir: { value: null }, airK: { value: 0 }, tWet: { value: null }, wetK: { value: 0 }, shp: { value: 0 }, ppx: { value: new THREE.Vector2() }, bloom: { value: 0.3 }, sat: { value: 0.92 }, con: { value: 1.08 }, vig: { value: 0.32 }, tint: { value: new THREE.Vector3(1, 1, 1) },
     shT: { value: new THREE.Vector3(0.97, 1.0, 1.04) }, hiT: { value: new THREE.Vector3(1.05, 1.0, 0.93) }, lift: { value: 0.03 }, grain: { value: 0.03 }, gtime: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse, tBloom, tAir, tWet; uniform float wetK, airK, sat, con, vig, bloom, lift, grain, gtime; uniform vec3 tint, shT, hiT; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse, tBloom, tAir, tWet; uniform vec2 ppx; uniform float shp, wetK, airK, sat, con, vig, bloom, lift, grain, gtime; uniform vec3 tint, shT, hiT; varying vec2 vUv;
     float gh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb; if (wetK > .5) { vec4 r = texture2D(tWet, vUv); c = mix(c, r.rgb, r.a); } if (airK > .5) { vec4 a = texture2D(tAir, vUv); c = c * a.a + a.rgb; } c = (c + texture2D(tBloom, vUv).rgb * bloom) * tint;
+      vec3 c = texture2D(tDiffuse, vUv).rgb; if (shp > .5) { vec3 a = texture2D(tDiffuse, vUv + vec2(ppx.x, 0.)).rgb, b = texture2D(tDiffuse, vUv - vec2(ppx.x, 0.)).rgb, d = texture2D(tDiffuse, vUv + vec2(0., ppx.y)).rgb, e = texture2D(tDiffuse, vUv - vec2(0., ppx.y)).rgb; vec3 lo = min(c, min(min(a, b), min(d, e))), hi = max(c, max(max(a, b), max(d, e))); c = clamp(c + (c * 4. - a - b - d - e) * .19, lo * .92, hi * 1.08); } if (wetK > .5) { vec4 r = texture2D(tWet, vUv); c = mix(c, r.rgb, r.a); } if (airK > .5) { vec4 a = texture2D(tAir, vUv); c = c * a.a + a.rgb; } c = (c + texture2D(tBloom, vUv).rgb * bloom) * tint;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, sat);
       c *= mix(shT, hiT, smoothstep(0.02, 0.7, l));           // cool shadows, warm sunlit highlights
@@ -1400,7 +1401,7 @@ function groundTex(kind, seed) {
   });
 }
 // ---- photo-scanned materials (CC0, Poly Haven), streamed from the game's GitHub repo; the painted textures stay as the fallback ----
-const PHOTO_REF = '4d5150777b71487608fcb7f675b13213cb2c5f9a';
+const PHOTO_REF = 'd3c0c137a8db26fcf29b5ad9b8f12852144e5405';
 const PHOTO_BASES = () => ['tex/', `https://cdn.jsdelivr.net/gh/eldcsgodeveloper/blockstrike@${PHOTO_REF}/tex/`, `https://raw.githubusercontent.com/eldcsgodeveloper/blockstrike/${PHOTO_REF}/tex/`];
 const photoCache = {}, texLoader = new THREE.TextureLoader(); texLoader.setCrossOrigin('anonymous');
 function photoTex(file, srgb) {
@@ -1412,10 +1413,14 @@ function photoTex(file, srgb) {
   }));
 }
 // put a photo material onto an existing material once it has loaded. rep: texture tiles per map cell (2 m)
+// how deep each photo's relief really is, in metres: close up the surface is looked into, not just shaded
+const HGT = { brick_wall_006: .014, mixed_brick_wall: .014, red_brick_03: .012, castle_brick_07: .022, plaster_brick_01: .014, rough_plasterbrick_05: .014, castle_wall_slates: .05, castle_wall_varriation: .04, stone_wall: .045, rustic_stone_wall_02: .045, cobblestone_05: .035, cobblestone_floor_04: .035, cobblestone_floor_08: .035,
+  stone_tiles_02: .014, grey_stone_path: .025, concrete_pavers: .014, herringbone_pavement_03: .01, floor_tiles_06: .008, large_floor_tiles_02: .008, long_white_tiles: .006, weathered_planks: .014, dark_wooden_planks: .012, brown_planks_03: .012, medieval_wood: .02, wood_planks_grey: .01, damaged_plaster: .012, cracked_concrete_wall: .012, worn_plaster_wall: .008,
+  brown_mud_leaves_01: .025, forrest_ground_01: .025, dry_ground_01: .02, gravel_stones: .022, sandy_gravel_02: .018, coast_sand_01: .015, rocky_trail: .022, asphalt_02: .006, dirty_concrete: .006, corrugated_iron_02: .022, roof_09: .04 };
 function usePhoto(mat, id, o = {}) {
   if (!mat || (settings.vid && settings.vid.photo === false)) return;
   const rep = o.rep ?? 0.5;
-  Promise.all([photoTex(id + '_diff.jpg', true), photoTex(id + '_nor.jpg'), photoTex(id + '_arm.jpg')]).then(([c, n, a]) => {
+  Promise.all([photoTex(id + '_diff.jpg', true), photoTex(id + '_nor.jpg'), photoTex(id + '_arm.jpg'), HGT[id] ? photoTex(id + '_h.jpg').catch(() => null) : null]).then(([c, n, a, h]) => {
     const tx = t => { const u = t.clone(); u.repeat.set(rep, rep * (o.vy ?? 1)); u.needsUpdate = true; return u; };
     mat.map = tx(c); mat.normalMap = tx(n); mat.roughnessMap = tx(a); mat.roughness = o.rough ?? 1; mat.normalScale.set(o.ns ?? 1, o.ns ?? 1);
     if (o.metal) { mat.metalnessMap = mat.roughnessMap; mat.metalness = 1; }
@@ -1426,7 +1431,7 @@ function usePhoto(mat, id, o = {}) {
       for (let i = 0; i < d.length; i += 4) L += 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]);
       L /= 256; const t = lin(o.lum * 255); mat.color.multiplyScalar(clamp(t / Math.max(L, 0.01), 0.6, 3.2));
     }
-    mat.needsUpdate = true; mat.userData.photo = id; lvTouch();
+    if (h) { mat.userData.hT = tx(h); mat.userData.hD = HGT[id]; } mat.needsUpdate = true; mat.userData.photo = id; lvTouch();
   }).catch(() => {});
 }
 // ======================================================================
@@ -1466,7 +1471,7 @@ function loadProps() {
         const key = multi ? (n === 'metal_trash_can' ? (/rust/.test(top.name) ? 'b' : 'a') : top.name) : 'all', geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, P = geo.attributes.position, N = geo.attributes.normal, U = geo.attributes.uv, c = P.count;
         const pos = new Float32Array(c * 3), nor = new Float32Array(c * 3), uv = new Float32Array(c * 2); nm.getNormalMatrix(o.matrixWorld);
         for (let i = 0; i < c; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld).toArray(pos, i * 3); v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nor, i * 3); if (U) { uv[i * 2] = U.getX(i); uv[i * 2 + 1] = U.getY(i); } }
-        const m = o.material; m.vertexColors = true; m.envMapIntensity = 0.7; m.aoMap = null; if (PGAIN[n] && !m.userData.g) { m.userData.g = 1; m.color.multiplyScalar(PGAIN[n]); } for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = MAXANI;
+        const m = o.material; m.vertexColors = true; m.envMapIntensity = 0.7; m.aoMap = null; if (!/grass|weed|shrub|flash|smoke|^he$/.test(n)) sceneGrain(m); if (PGAIN[n] && !m.userData.g) { m.userData.g = 1; m.color.multiplyScalar(PGAIN[n]); } for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = MAXANI;
         if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.3; m.depthWrite = false; m.roughness = Math.min(m.roughness, 0.15); } // refracting glass makes three.js draw the whole scene twice
         else if (m.transparent || m.alphaTest > 0) { m.transparent = false; m.depthWrite = true; m.alphaTest = 0.4; m.alphaToCoverage = true; m.side = THREE.DoubleSide; if (/grass|weed|shrub/.test(n)) softLeaf(m); }
         (out[key] || (out[key] = [])).push({ mat: m, pos, nor, uv });
@@ -1548,7 +1553,7 @@ float wxOpen(vec3 p) { vec2 c = p.xz * .5, s = vec2(textureSize(wxC, 0)); if (c.
 // rings from raindrops: each cell of a loose grid gets a drop at its own time
 vec2 wxRip(vec2 p) { vec2 o = vec2(0.); for (int k = 0; k < 2; k++) { vec2 q = p * (k == 0 ? 3.1 : 4.7) + float(k) * 7.3, c = floor(q); for (int i = 0; i < 4; i++) { vec2 g = c + vec2(i & 1, i >> 1), h = fract(sin(vec2(dot(g, vec2(127.1, 311.7)), dot(g, vec2(269.5, 183.3)))) * 43758.5453); float t = fract(wxW.y * 1.1 + h.x * 7.), n = floor(wxW.y * 1.1 + h.x * 7.); h = fract(h + n * vec2(.37, .71)); vec2 d = q - g - h * .7 + .35; float l = length(d); o += d / max(l, .02) * sin((l - t * .62) * 34.) * smoothstep(.10, .0, abs(l - t * .62)) * (1. - t) * .16; } } return o; }
 `;
-const WX = { w: { value: new THREE.Vector3() }, c: { value: null }, n: { value: null }, dirt: { value: new THREE.Color('#b9a27c') }, k: { value: new THREE.Vector4(0.6, 0.6, 0.5, 1) } };
+const WX = { g: { value: null }, q: { value: 1 }, w: { value: new THREE.Vector3() }, c: { value: null }, n: { value: null }, dirt: { value: new THREE.Color('#b9a27c') }, k: { value: new THREE.Vector4(0.6, 0.6, 0.5, 1) } };
 function wearNoise() {
   const S = 256, d = new Uint8Array(S * S * 4), oct = [[4, 5], [8, 4], [24, 3], [6, 5]];
   for (let c = 0; c < 4; c++) { const [p0, n] = oct[c], f = new Float32Array(S * S); let lo = 9, hi = -9; for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { let a = 0.5, s = 0, p = p0; for (let k = 0; k < n; k++) { s += a * vnoise(x / S * p, y / S * p, p, 900 + c * 17 + k); a *= 0.55; p *= 2; } f[y * S + x] = s; if (s < lo) lo = s; if (s > hi) hi = s; } for (let i = 0; i < S * S; i++) d[i * 4 + c] = (f[i] - lo) / (hi - lo) * 255; }
@@ -1558,15 +1563,17 @@ const wxRnd = m => m.userData.photo ? WX_RND.test(m.userData.photo) : !!m.userDa
 function weather(m) {
   if (m.userData.wx || !m.isMeshStandardMaterial) return; m.userData.wx = true; if (!WX.n.value) WX.n.value = wearNoise();
   m.onBeforeCompile = s => {
-    const rnd = wxRnd(m); s.uniforms.wxW = WX.w; s.uniforms.wxC = WX.c; s.uniforms.wxN = WX.n; s.uniforms.wxD = WX.dirt; s.uniforms.wxK = WX.k;
+    const rnd = wxRnd(m); const hT = m.userData.hT; if (hT) { s.uniforms.wxH = { value: hT }; s.uniforms.wxHd = { value: m.userData.hD }; } s.uniforms.wxDt = WX.g; s.uniforms.wxQ = WX.q; s.uniforms.wxW = WX.w; s.uniforms.wxC = WX.c; s.uniforms.wxN = WX.n; s.uniforms.wxD = WX.dirt; s.uniforms.wxK = WX.k;
     s.vertexShader = 'varying vec3 vWP, vWN;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWP = (modelMatrix * vec4(position, 1.0)).xyz; vWN = normal;');
-    s.fragmentShader = WX_GLSL + (rnd ? '#define WX_RND\n' : '') + `uniform vec3 wxD; uniform vec4 wxK; varying vec3 vWP, vWN; float wxWet = 0., wxP = 0., wxF = 0.; vec4 wxO = vec4(0.);
+    s.fragmentShader = WX_GLSL + (rnd ? '#define WX_RND\n' : '') + (hT ? '#define WX_H\nuniform sampler2D wxH; uniform float wxHd;\n' : '') + `uniform sampler2D wxDt; uniform float wxQ; vec2 wxOff = vec2(0.); float wxNear = 0.;
+uniform vec3 wxD; uniform vec4 wxK; varying vec3 vWP, vWN; float wxWet = 0., wxP = 0., wxF = 0.; vec4 wxO = vec4(0.);
 // two copies of the photo, shifted by an amount that changes from patch to patch: no repeat to see
 vec4 wxT(sampler2D s, vec2 uv) {
+  vec2 a = dFdx(uv), b = dFdy(uv); uv += wxOff;
 #ifdef WX_RND
-  vec2 a = dFdx(uv), b = dFdy(uv); return mix(textureGrad(s, uv + wxO.xy, a, b), textureGrad(s, uv + wxO.zw, a, b), wxF);
+  return mix(textureGrad(s, uv + wxO.xy, a, b), textureGrad(s, uv + wxO.zw, a, b), wxF);
 #else
-  return texture2D(s, uv);
+  return textureGrad(s, uv, a, b);
 #endif
 }
 ` + s.fragmentShader.replace('#include <map_fragment>', `
@@ -1575,11 +1582,22 @@ vec4 wxT(sampler2D s, vec2 uv) {
   #ifdef WX_RND
     { float l = texture2D(wxN, wp * 0.021 + 0.37).b * 9., i = floor(l), f = l - i; wxO = vec4(sin(vec2(3., 7.) * i), sin(vec2(3., 7.) * (i + 1.))); wxF = smoothstep(.35, .65, f); }
   #endif
+  #if defined(USE_MAP) && defined(WX_H)
+  { // look into the relief: step along the view until the surface is met
+    float L = length(vWP - cameraPosition), nr = smoothstep(8.5, 4.5, L) * wxQ; vec3 px = dFdx(vWP), py = dFdy(vWP); vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv); float det = ux.x * uy.y - ux.y * uy.x;
+    if (nr > 0. && abs(det) > 1e-14) { vec3 T = (px * uy.y - py * ux.y) / det, B = (py * ux.x - px * uy.x) / det, v = (cameraPosition - vWP) / L; float vn = max(dot(v, normalize(vWN)), .16); vec2 d = -vec2(dot(v, T) / dot(T, T), dot(v, B) / dot(B, B)) / vn * wxHd * nr;
+      float n = mix(16., 9., vn), st = 1. / n, z = 0., pz = 0., h, ph = 0.; vec2 base = vMapUv;
+      #ifdef WX_RND
+        base += wxF < .5 ? wxO.xy : wxO.zw;
+      #endif
+      for (int i = 0; i < 17; i++) { h = 1. - textureGrad(wxH, base + d * z, ux, uy).r; if (h <= z || z >= 1.) break; ph = h; pz = z; z += st; } float k = clamp((ph - pz) / max((ph - pz) + (z - h), 1e-4), 0., 1.); z = min(mix(pz, z, k), 1.); wxOff = d * z; wxNear = nr; diffuseColor.rgb *= 1. - .38 * z * nr; } }
+  #endif
   #ifdef USE_MAP
     vec4 smp = wxT(map, vMapUv);
     if (wxG) smp = mix(smp, texture2D(map, vMapUv * 0.39 + 0.27), smoothstep(0.35, 0.75, w2.r) * 0.55);   // a second scale hides the repeat
     diffuseColor *= smp;
   #endif
+  float wxGk = smoothstep(3.4, .9, length(vWP - cameraPosition)) * wxQ; vec3 wxGr = texture2D(wxDt, wp * 2.6 + wp.yx * .13).rgb; diffuseColor.rgb *= mix(1., .62 + .76 * wxGr.b, .55 * wxGk);
   diffuseColor.rgb *= mix(1.0, (0.74 + 0.5 * w1.r) * (0.9 + 0.2 * w2.g), wxK.w);
   float open = 1.0;
   #ifdef USE_AOMAP
@@ -1596,9 +1614,18 @@ vec4 wxT(sampler2D s, vec2 uv) {
   }
   if (wxW.x > 0.) { wxWet = wxW.x * wxOpen(vWP); if (vWN.y > .5) wxP = vWP.y < .05 ? wxPud(vWP.xz) * wxWet : 0.; else wxWet *= .75; diffuseColor.rgb *= 1. - .30 * wxWet * (vWN.y > .5 ? 1. : .6); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.6, .62, .65), wxP); }`)
       .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )', 'wxT(roughnessMap, vRoughnessMapUv)') + '\nroughnessFactor = mix(roughnessFactor, roughnessFactor * .42, wxWet); roughnessFactor = mix(roughnessFactor, .035, wxP);')
-      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(/texture2D\( normalMap, vNormalMapUv \)/g, 'wxT(normalMap, vNormalMapUv)') + '\nif (wxP > 0.) { vec2 rp = wxW.z > .5 ? wxRip(vWP.xz) : vec2(0.); normal = normalize(mix(normal, normalize((viewMatrix * vec4(rp.x, 1., rp.y, 0.)).xyz), wxP)); }');
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(/texture2D\( normalMap, vNormalMapUv \)/g, 'wxT(normalMap, vNormalMapUv)').replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale; mapN.xy += (wxGr.rg * 2. - 1.) * .75 * wxGk;') + '\nif (wxP > 0.) { vec2 rp = wxW.z > .5 ? wxRip(vWP.xz) : vec2(0.); normal = normalize(mix(normal, normalize((viewMatrix * vec4(rp.x, 1., rp.y, 0.)).xyz), wxP)); }');
   };
-  m.customProgramCacheKey = () => 'wear2' + wxRnd(m); m.needsUpdate = true;
+  m.customProgramCacheKey = () => 'wear3' + wxRnd(m) + !!m.userData.hT; m.needsUpdate = true;
+}
+// the same grain for scenery: crates, barrels, sandbags and fittings, laid on by position so it never stretches
+function sceneGrain(m, k = 1) {
+  if (!m || !m.isMeshStandardMaterial || m.userData.grain || m.transparent || m.alphaTest > 0 || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return; m.userData.grain = 1;
+  m.onBeforeCompile = s => { s.uniforms.wxDt = WX.g; s.uniforms.wxQ = WX.q; s.vertexShader = 'varying vec3 vGP, vGN;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGP = (modelMatrix * vec4(position, 1.)).xyz; vGN = mat3(modelMatrix) * normal;');
+    s.fragmentShader = 'varying vec3 vGP, vGN; uniform sampler2D wxDt; uniform float wxQ; vec3 gG = vec3(.5); float gK = 0.;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+  gK = smoothstep(2.8, .8, length(vGP - cameraPosition)) * wxQ * ${k.toFixed(2)}; if (gK > 0.) { vec3 a = abs(vGN); vec2 gp = a.y > a.x && a.y > a.z ? vGP.xz : a.x > a.z ? vGP.zy : vGP.xy; gG = textureLod(wxDt, gp * 3.7, max(0., log2(length(vGP - cameraPosition) * 3.1))).rgb; diffuseColor.rgb *= mix(1., .62 + .76 * gG.b, .5 * gK); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (gG.b - .5) * .35 * gK, .04, 1.);').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (gK > 0.) normal = normalize(normal + (dFdx(gG.b) * vec3(-1., 0., 0.) + dFdy(gG.b) * vec3(0., -1., 0.)) * .5 * gK);'); };
+  m.customProgramCacheKey = () => 'grain' + k;
 }
 // ---- decals: stains, tyre tracks, cracks, dust, streaks, bullet holes, posters, scorch marks (one 4x2 sheet, one draw call) ----
 const DECALS = [];
@@ -2716,6 +2743,7 @@ let snowFx = null;
 let fallFx = null;
 function wxBegin(T) {
   const L = T.light, d = new Float32Array(W * H * 4); for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { const i = (z * W + x) * 4, c = T.ceil; d[i] = hAt(x, z); d[i + 1] = c && (!c.only || c.only(x, z)) ? c.h : 99; }
+  if (!WX.g.value) { const d1 = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); d1.needsUpdate = true; WX.g.value = d1; photoTex('detail.jpg').then(t => { WX.g.value = t; }).catch(() => {}); } WX.q.value = settings.gfx === 'low' ? 0 : 1;
   if (WX.c.value) WX.c.value.dispose(); const t = WX.c.value = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; WX.w.value.set(L.wet || 0, 0, L.fall === 'rain' ? 1 : 0); if (!WX.n.value) WX.n.value = wearNoise();
   fallFx = null; if (L.fall && settings.gfx !== 'low') fallFx = makeFall(L.fall);
 }
@@ -3713,8 +3741,11 @@ const lvTouch = () => { if (LV.ok && LV.k > 0) LV.dirty = performance.now() + 70
 
 // ---- light in the air and contact shadows: one pass at half size from the depth of the frame, smoothed, then laid over the picture ----
 const airA = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }), airB = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
-const airMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: fsVert, uniforms: { ...LV.U, tD: { value: null }, tS: { value: null }, iP: { value: new THREE.Matrix4() }, cW: { value: new THREE.Matrix4() }, sM: { value: new THREE.Matrix4() }, sC: { value: new THREE.Vector3() }, sD: { value: new THREE.Vector3() }, dens: { value: 0 }, sOn: { value: 0 }, pS: { value: 1 }, fr: { value: 0 }, amb: { value: 0.3 } },
-  fragmentShader: `uniform sampler2D tD, tS; uniform mat4 iP, cW, sM; uniform vec3 sC, sD; uniform float dens, sOn, pS, fr, amb; varying vec2 vUv;
+const airMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: fsVert, uniforms: { ...LV.U, nS: { value: 0 }, cA: { value: null }, cB: { value: null }, lp: { value: null }, sp: { value: null }, tC: { value: postRT.texture }, tD: { value: null }, tS: { value: null }, iP: { value: new THREE.Matrix4() }, cW: { value: new THREE.Matrix4() }, sM: { value: new THREE.Matrix4() }, sC: { value: new THREE.Vector3() }, sD: { value: new THREE.Vector3() }, dens: { value: 0 }, sOn: { value: 0 }, pS: { value: 1 }, fr: { value: 0 }, amb: { value: 0.3 } },
+  fragmentShader: `uniform int nS; uniform vec4 cA[48], cB[48], lp[12], sp[12]; uniform sampler2D tC;
+  // how much of a small round lamp a capsule hides from P
+  float capSh(vec3 P, vec3 d, float D, vec3 a, vec3 b, float r){ vec3 ba = b - a, oa = P - a; float bb = dot(ba, ba), bd = dot(ba, d), bo = dot(ba, oa), od = dot(oa, d), k = max(bb - bd * bd, 1e-4), y = clamp((bb * -od + bo * bd) / k, 0., D); float u = clamp((bo + y * bd) / bb, 0., 1.); y = clamp(dot(a + ba * u - P, d), 0., D); float q = length(P + d * y - a - ba * u); float pn = .025 + .085 * y; return smoothstep(r + pn, r - pn * .55, q) * smoothstep(.02, .16, y); }
+  uniform sampler2D tD, tS; uniform mat4 iP, cW, sM; uniform vec3 sC, sD; uniform float dens, sOn, pS, fr, amb; varying vec2 vUv;
   #include <packing>
   ${LV_GLSL}
   vec3 at(vec2 uv){ vec4 q = iP * vec4(vec3(uv, texture2D(tD, uv).r) * 2. - 1., 1.); return q.xyz / q.w; }
@@ -3722,7 +3753,11 @@ const airMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, v
   void main(){ float z = texture2D(tD, vUv).r; vec3 V = at(vUv); float n1 = ign(gl_FragCoord.xy + fr * 5.588), ao = 1.;
     if (z < .99999 && V.z > -45.) { vec3 N = normalize(cross(dFdx(V), dFdy(V))); float R = .5, sr = min(R * pS / -V.z, .16), o = 0.; float ar = float(textureSize(tD, 0).x) / float(textureSize(tD, 0).y);
       for (int i = 0; i < 9; i++){ float f = (float(i) + .5 + .5 * n1) / 9.5, a = float(i) * 2.39996 + n1 * 6.2832; vec3 s = at(vUv + vec2(cos(a) / ar, sin(a)) * sr * f) - V; float l = length(s) + 1e-4; o += max(0., dot(N, s) / l - .14) * smoothstep(R * 1.3, R * .25, l); }
-      ao = clamp(1. - o / 9. * 2.1, 0., 1.); ao = mix(1., ao, smoothstep(45., 25., -V.z)); }
+      ao = clamp(1. - o / 9. * 2.1, 0., 1.); ao = mix(1., ao, smoothstep(45., 25., -V.z)); 
+      if (nS > 0 && texture2D(tC, vUv).a > .93) { vec3 X = (cW * vec4(V, 1.)).xyz, Nw = normalize(mat3(cW) * N), Q = X + Nw * .02; float keep = 1.;
+        for (int i = 0; i < 12; i++) { if (i >= nS) break; vec3 L = lp[i].xyz - Q; float D = length(L); if (D > 11.) continue; L /= D; float nl = dot(Nw, L); if (nl < .02) continue; vec3 c = sp[i].xyz - Q; float t = dot(c, L); if (t < -1. || t > D + 1. || dot(c, c) - t * t > 1.3) continue;
+          int s = int(sp[i].w) * 8; float h = 0.; for (int k = 0; k < 8; k++) h = max(h, capSh(Q, L, D, cA[s + k].xyz, cB[s + k].xyz, cA[s + k].w)); keep *= 1. - h * lp[i].w * smoothstep(0., .25, nl) * smoothstep(11., 6., D); }
+        ao *= keep; } }
     vec3 a = (cW * vec4(0., 0., 0., 1.)).xyz, b = (cW * vec4(V, 1.)).xyz, d = b - a; float L = length(d), M = min(L, 42.); d /= L; float st = M / 14., ph = .12 + .88 * pow(max(dot(d, sD), 0.), 5.); vec3 I = vec3(0.);
     if (dens > 0.) for (int i = 0; i < 14; i++){ float t = (float(i) + n1) * st; vec3 P = a + d * t; float sh = 0.; if (sOn > .5) { vec4 q = sM * vec4(P, 1.); q.xyz /= q.w; sh = q.x > 0. && q.x < 1. && q.y > 0. && q.y < 1. ? step(q.z - .001, unpackRGBAToDepth(texture2D(tS, q.xy))) : 0.; } vec3 am = lvOn > .5 ? lvAvg(P) : vec3(0.); I += (sC * sh * ph + am * amb) * exp(-dens * t); }
     gl_FragColor = vec4(I * dens * st, ao); }` });
@@ -3731,7 +3766,24 @@ const airBlur = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, 
   void main(){ float z = lz(vUv), w = 0.; vec4 s = vec4(0.); for (int y = -2; y <= 1; y++) for (int x = -2; x <= 1; x++){ vec2 u = vUv + (vec2(x, y) + .5) * px; float k = exp(-abs(lz(u) - z) / (.03 * z + .02)) + 1e-4; s += texture2D(t, u) * k; w += k; } gl_FragColor = s / w; }` });
 const lightQ = () => settings.vid.light || LV.auto || 'full'; // the player's choice, else what this PC has been stepped down to
 const airOn = () => settings.gfx !== 'low' && lightQ() === 'full';
+// ---- soldiers' shadows from lamps: every man near you is a handful of capsules, and the ground and walls ask, pixel by pixel, whether he
+// stands between them and the two lamps nearest to him. No extra lights, so nothing recompiles; a lamp that is shot out stops casting.
+const LSH = { L: [], cA: Array.from({ length: 48 }, () => new THREE.Vector4()), cB: Array.from({ length: 48 }, () => new THREE.Vector4()), lp: Array.from({ length: 12 }, () => new THREE.Vector4()), sp: Array.from({ length: 12 }, () => new THREE.Vector4()), n: 0 };
+Object.assign(airMat.uniforms.cA, { value: LSH.cA }); airMat.uniforms.cB.value = LSH.cB; airMat.uniforms.lp.value = LSH.lp; airMat.uniforms.sp.value = LSH.sp;
+const LSHC = [0, 2, 3, 5, 10, 11, 13, 14];
+function lampList(T) { // where every lamp of this map hangs
+  LSH.L.length = 0; const c = T.ceil, seen = new Set(); if (BRK.panel || (c && c.only)) for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) if (BRK.panel ? BRK.panel(x, z) : c.only(x, z) && hAt(x, z) < c.h && c.every(x, z)) { seen.add(z * W + x); LSH.L.push({ x: cw(x), y: c.h - 0.05, z: cw(z), id: z * W + x, k: 1 }); }
+  for (const G of BRK.lamps) if (!seen.has(G.cell)) { seen.add(G.cell); LSH.L.push({ x: (G.b.min.x + G.b.max.x) / 2, y: (G.b.min.y + G.b.max.y) / 2, z: (G.b.min.z + G.b.max.z) / 2, id: G.cell, k: 1 }); }
+}
+function lampShadows() {
+  LSH.n = 0; if (!LSH.L.length) return; const c = camera.position, near2 = []; for (const e of ents) { const m = e.model; if (!m || !m.real || !m.root || e.khOff || (!e.alive && !m.rag)) continue; const d = m.root.position.distanceToSquared(c); if (d < 625) near2.push([d, e]); } near2.sort((a, b) => a[0] - b[0]);
+  let s = 0; for (const [, e] of near2) { if (s >= 6) break; const m = e.model; if (!m.shc) { const by = {}; m.root.traverse(o => { if (o.isBone) { const n = o.name.replace(/^.*mixamorig:?/, ''); if (!by[n]) by[n] = o; } }); m.shc = LSHC.map(i => HBC[i]).filter(h => by[h[0]] && by[h[1]]).map(h => [by[h[0]], by[h[1]], h[2]]); } if (m.shc.length !== 8) continue;
+    const P = m.root.position; let a = null, b = null; for (const l of LSH.L) { if (BRK.dark.has(l.id)) continue; const d = Math.hypot(l.x - P.x, l.z - P.z); l.d = d; if (d > 7.5) continue; if (!a || d < a.d) { b = a; a = l; } else if (!b || d < b.d) b = l; } if (!a) continue;
+    m.shc.forEach((q, i) => { const A = LSH.cA[s * 8 + i], B = LSH.cB[s * 8 + i]; const E0 = q[0].matrixWorld.elements, E1 = q[1].matrixWorld.elements; A.set(E0[12], E0[13], E0[14], q[2]); B.set(E1[12], E1[13], E1[14], 0); });
+    const w1 = 1 / (1 + a.d * a.d), w2 = b ? 1 / (1 + b.d * b.d) : 0; for (const [l, w] of [[a, w1], [b, w2]]) if (l && LSH.n < 12) { LSH.lp[LSH.n].set(l.x, l.y, l.z, 0.78 * w / (w1 + w2 + 0.045)); LSH.sp[LSH.n].set(P.x, P.y + 0.92, P.z, s); LSH.n++; } s++; }
+}
 function renderAir() {
+  lampShadows(); airMat.uniforms.nS.value = LSH.n;
   const U = airMat.uniforms, S = sun.shadow, T = LV.T, Lg = T ? T.light : {}; U.tD.value = postRT.depthTexture; U.iP.value.copy(camera.projectionMatrixInverse); U.cW.value.copy(camera.matrixWorld); U.pS.value = camera.projectionMatrix.elements[5] * 0.5; U.fr.value = (U.fr.value + 1) % 64;
   U.sOn.value = sun.castShadow && S.map && Lg.outdoor ? 1 : 0; if (S.map) U.tS.value = S.map.texture; U.sM.value.copy(S.matrix); U.sD.value.copy(SUN_DIR); U.sC.value.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity * 0.45); U.dens.value = Lg.air ?? (Lg.outdoor ? 0.0055 : 0.008); U.amb.value = Lg.outdoor ? 0.22 : 0.6;
   fsPass(airMat, airA); airBlur.uniforms.t.value = airA.texture; airBlur.uniforms.tD.value = postRT.depthTexture; airBlur.uniforms.px.value.set(1 / airA.width, 1 / airA.height); airBlur.uniforms.nf.value.set(camera.near, camera.far); fsPass(airBlur, airB);
@@ -3749,6 +3801,32 @@ const ssrMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, v
     vec2 e = smoothstep(vec2(0.), vec2(.08), uv) * smoothstep(vec2(0.), vec2(.08), 1. - uv); float s = (1. - pd) * .012 + .0012; vec3 C = vec3(0.); for (int i = -2; i <= 2; i++) C += min(texture2D(tC, uv + vec2((n - .5) * s * .6, float(i) * s)).rgb, vec3(12.)) * .2;
     gl_FragColor = vec4(C, k * e.x * e.y); }` });
 function renderWet() { const U = ssrMat.uniforms; U.tC.value = postRT.texture; U.tD.value = postRT.depthTexture; U.iP.value.copy(camera.projectionMatrixInverse); U.P.value.copy(camera.projectionMatrix); U.cW.value.copy(camera.matrixWorld); U.vM.value.copy(camera.matrixWorldInverse); if (ssrRT.width !== airA.width || ssrRT.height !== airA.height) ssrRT.setSize(airA.width, airA.height); fsPass(ssrMat, ssrRT); }
+// ---- the smoothing pass (1.33.0): the picture is drawn each frame a fraction of a pixel off, and blended with the last one moved to where
+// things are now. Wires, fences and far windows stop crawling. Old colours that no longer fit their surroundings are pulled in, harder on men.
+const taaA = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }), taaB = taaA.clone(); taaB.texture.type = THREE.HalfFloatType;
+const TAA = { cur: taaA, old: taaB, i: 0, ok: false, pv: new THREE.Matrix4(), vp: new THREE.Matrix4(), cp: new THREE.Vector3(), cd: new THREE.Vector3(), d: new THREE.Vector3(), jx: 0, jy: 0, map: '' };
+const taaMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: fsVert, uniforms: { tC: { value: null }, tD: { value: null }, tH: { value: null }, tA: { value: null }, tW: { value: null }, aK: { value: 0 }, wK: { value: 0 }, hK: { value: 0 }, iVP: { value: new THREE.Matrix4() }, pVP: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() }, jt: { value: new THREE.Vector2() } },
+  fragmentShader: `uniform sampler2D tC, tD, tH, tA, tW; uniform float aK, wK, hK; uniform mat4 iVP, pVP; uniform vec2 px, jt; varying vec2 vUv;
+  vec3 yc(vec3 c){ c /= 1. + max(c.r, max(c.g, c.b)); return vec3(.25 * c.r + .5 * c.g + .25 * c.b, .5 * c.r - .5 * c.b, -.25 * c.r + .5 * c.g - .25 * c.b); }
+  vec3 cy(vec3 c){ vec3 r = vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); r = max(r, 0.); return r / max(1. - max(r.r, max(r.g, r.b)), .004); }
+  vec3 hist(vec2 u){ vec2 S = 1. / px, p = u * S, c = floor(p - .5) + .5, f = p - c, w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2, o = w2 / w12, a = (c - 1.) * px, b = (c + 2.) * px, m = (c + o) * px;
+    vec4 r = vec4(texture2D(tH, vec2(m.x, a.y)).rgb, 1.) * (w12.x * w0.y) + vec4(texture2D(tH, vec2(a.x, m.y)).rgb, 1.) * (w0.x * w12.y) + vec4(texture2D(tH, m).rgb, 1.) * (w12.x * w12.y) + vec4(texture2D(tH, vec2(b.x, m.y)).rgb, 1.) * (w3.x * w12.y) + vec4(texture2D(tH, vec2(m.x, b.y)).rgb, 1.) * (w12.x * w3.y); return max(r.rgb / r.a, 0.); }
+  void main(){ vec4 A = aK > .5 ? texture2D(tA, vUv) : vec4(0., 0., 0., 1.), Wt = wK > .5 ? texture2D(tW, vUv) : vec4(0.);
+    vec3 m1 = vec3(0.), m2 = vec3(0.), C = vec3(0.), lo = vec3(9.), hi = vec3(-9.); float dz = 1., man = 1.; vec2 du = vec2(0.);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){ vec2 o = vec2(x, y) * px; vec4 s = texture2D(tC, vUv + o); s.rgb = clamp(s.rgb, 0., 60.); vec3 c = yc((mix(s.rgb, Wt.rgb, Wt.a) * A.a) + A.rgb); m1 += c; m2 += c * c; lo = min(lo, c); hi = max(hi, c); if (x == 0 && y == 0) C = c; man = min(man, s.a); float d = texture2D(tD, vUv + o).r; if (d < dz) { dz = d; du = o; } }
+    if (hK < .5) { gl_FragColor = vec4(cy(C), 1.); return; }
+    vec4 w = iVP * vec4(vec3(vUv + du, dz) * 2. - 1., 1.); w /= w.w; vec4 q = pVP * w; vec2 pu = q.xy / q.w * .5 + .5 - du; if (pu.x < 0. || pu.y < 0. || pu.x > 1. || pu.y > 1. || q.w <= 0.) { gl_FragColor = vec4(cy(C), 1.); return; }
+    m1 /= 9.; vec3 sd = sqrt(max(m2 / 9. - m1 * m1, 0.)); float mv = length((pu - vUv) / px), dy = step(man, .93), g = mix(1.35, .8, max(dy, smoothstep(2., 24., mv))); vec3 a = max(lo, m1 - sd * g), b = min(hi, m1 + sd * g), h = yc(hist(pu)), hc = clamp(h, a, b);
+    float al = mix(.075, .16, smoothstep(.5, 20., mv)); al = mix(al, .34, dy); al = clamp(al + .35 * smoothstep(.04, .3, abs(h.x - hc.x)), 0., 1.); gl_FragColor = vec4(cy(mix(hc, C, al)), 1.); }` });
+function taaBegin() { // before the scene: nudge the lens. Halton points, so eight frames cover the pixel evenly
+  const hal = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; }; TAA.i = (TAA.i + 1) % 8; TAA.jx = hal(TAA.i + 1, 2) - 0.5; TAA.jy = hal(TAA.i + 1, 3) - 0.5; camera.updateMatrixWorld(); TAA.vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const e = camera.projectionMatrix.elements; TAA.e8 = e[8]; TAA.e9 = e[9]; e[8] += TAA.jx * 2 / postRT.width; e[9] += TAA.jy * 2 / postRT.height; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+}
+function taaEnd(air, wet) {
+  const U = taaMat.uniforms, W0 = postRT.width, H0 = postRT.height; if (TAA.cur.width !== W0 || TAA.cur.height !== H0) { taaA.setSize(W0, H0); taaB.setSize(W0, H0); TAA.ok = false; } camera.getWorldDirection(TAA.d); if (TAA.map !== curMap + game.state[0] || TAA.cp.distanceToSquared(camera.position) > 2.2 || TAA.cd.dot(TAA.d) < 0.6) TAA.ok = false; TAA.map = curMap + game.state[0]; TAA.cp.copy(camera.position); TAA.cd.copy(TAA.d);
+  const t = TAA.cur; TAA.cur = TAA.old; TAA.old = t; U.iVP.value.copy(TAA.vp).invert(); /* without the nudge: a still picture must land exactly on itself */ U.pVP.value.copy(TAA.pv); U.tC.value = postRT.texture; U.tD.value = postRT.depthTexture; U.tH.value = TAA.old.texture; U.tA.value = airB.texture; U.tW.value = ssrRT.texture; U.aK.value = air ? 1 : 0; U.wK.value = wet ? 1 : 0; U.hK.value = TAA.ok ? 1 : 0; U.px.value.set(1 / W0, 1 / H0);
+  fsPass(taaMat, TAA.cur); TAA.ok = true; TAA.pv.copy(TAA.vp); const e = camera.projectionMatrix.elements; e[8] = TAA.e8; e[9] = TAA.e9; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert(); postMat.uniforms.tDiffuse.value = TAA.cur.texture; brightMat.uniforms.t.value = TAA.cur.texture;
+}
 let curCeil = null;
 const ceilAt = (x, z) => { if (!curCeil) return 99; if (curCeil.only && !curCeil.only(Math.floor(x / CELL), Math.floor(z / CELL))) return 99; const lw = curCeil.low && curCeil.low[charAtW(x, z)]; return lw ? lw[0] : curCeil.h; };
 function buildMapMeshes() {
@@ -3878,7 +3956,7 @@ function buildMapMeshes() {
   const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: MOTE || (MOTE = glowTex('rgba(255,244,222,1)', 'rgba(255,244,222,0.35)')), color: 0xfff1d6, size: 0.035, transparent: true, opacity: 0.35, depthWrite: false }));
   mapGroup.add(dust);
-  applyBake([mapGroup, ceilGroup], T); lookEnd(theme, T); BRK.on = false;
+  applyBake([mapGroup, ceilGroup], T); lookEnd(theme, T); BRK.on = false; lampList(T);
   // lighting for this map
   const Lg = T.light;
   postMat.uniforms.bloom.value = Lg.bloom ?? 0.3;
@@ -4411,7 +4489,7 @@ function makeChar(team, name, showTag) {
     const g = c.getContext('2d'); g.font = '900 38px Barlow, sans-serif'; g.textAlign = 'center'; g.lineWidth = 8; g.strokeStyle = '#000a'; g.strokeText(name, 128, 44); g.fillStyle = team === 'T' ? '#ffc070' : '#9cc6ff'; g.fillText(name, 128, 44);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
-    tag.scale.set(1.6, 0.4, 1); tag.position.y = 2.25; tag.renderOrder = 5; root.add(tag);
+    tag.scale.set(1.6, 0.4, 1); tag.position.y = 2.25; tag.renderOrder = 5; tag.layers.set(2); root.add(tag);
   }
   for (const L of legs) { mergeMeshes(L.th); mergeMeshes(L.sh); mergeMeshes(L.foot); }
   for (const A of arms) { mergeMeshes(A.ua); mergeMeshes(A.fa); mergeMeshes(A.hand); }
@@ -4428,7 +4506,7 @@ function makeChar(team, name, showTag) {
 // pointed through the left, so skins and muzzle flashes work as before.
 // ======================================================================
 const REAL = { ready: false, failed: false, models: { CT: [], T: [] }, clips: {}, SKU: null };
-const CHAR_REF = 'b09c22e22a52f4882261ed12af58c393dbd7116c', CHAR_FILES = { CT: ['ct_a', 'ct_b'], T: ['t_a', 't_b'] };
+const CHAR_REF = 'd3c0c137a8db26fcf29b5ad9b8f12852144e5405', CHAR_FILES = { CT: ['ct_a', 'ct_b'], T: ['t_a', 't_b'] };
 const CLIPKEY = { 'Rifle aim idle': 'idle', 'Rifle walk (aiming)': 'walk', 'Rifle walk back (aiming)': 'back', 'Rifle strafe left (aiming)': 'left', 'Rifle strafe right (aiming)': 'right', 'Rifle run': 'run', 'Crouch aim idle': 'cidle', 'Crouch walk (aiming)': 'cwalk', 'Rifle reload': 'reload', 'Rifle death (fall forward)': 'dieF', 'Rifle death (fall backward)': 'dieB', 'Pistol aim': 'pidle', 'Pistol walk': 'pwalk', 'Pistol run': 'prun', 'Pistol strafe left': 'pleft', 'Pistol strafe right': 'pright', 'Throw grenade': 'throw', 'Jump (in air)': 'air' };
 // how fast each clip moves the feet (m/s), so playback speed matches the real speed and the feet don't skate
 // pitch of the weapon in each clip, in degrees (measured from ara3d's own rifle and pistol), corrected out at the spine so the barrel follows the aim
@@ -4438,6 +4516,32 @@ const SOCK = { F: new THREE.Vector3(0, 0.751, 0.660).normalize(), U: new THREE.V
 // crouched, the spine bend swings the weapon further, so it is scaled down there
 const BENDK = { cidle: 0.61, cwalk: 0.61 };
 const CLIPSPD = { walk: 1.5, back: 1.3, left: 1.4, right: 1.4, run: 4.4, cwalk: 1.1, pwalk: 1.5, prun: 4.2, pleft: 1.4, pright: 1.4 };
+// ---- what soldiers are made of (1.33.0). Cloth: a ripstop weave that shows when you are near, a soft edge where light grazes the fibres, and
+// sleeves and trouser legs that flutter with the speed. Skin: light that bleeds past the shadow's edge, redder as it goes. Alpha .5 marks
+// men for the smoothing pass (TAA): they move, so it must trust old frames less there.
+const MANU = { t: { value: 0 }, w: { value: null } };
+function manLook(m, o) {
+  const kit = m.name === 'Kit', skin = m.name === 'Skin'; if (m.userData.man) return; m.userData.man = 1; if (m.name === 'Eyes') { m.roughness = 0.12; m.color.setScalar(0.72); m.envMapIntensity = 0.9; }
+  if (kit) { m.normalScale.set(1.25, 1.25); if (!MANU.w.value) { const d = new THREE.DataTexture(new Uint8Array([128, 128, 220, 255]), 1, 1); d.needsUpdate = true; MANU.w.value = d; photoTex('weave.jpg').then(t => { MANU.w.value = t; }).catch(() => {}); }
+    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, B = o.skeleton.bones, n = si.count, a = new Float32Array(n), LB = B.map(b => /(ForeArm|Arm|UpLeg|Leg)$/.test(b.name) ? /ForeArm|Leg$/.test(b.name) ? 1 : 0.7 : 0); for (let i = 0; i < n; i++) { let v = 0; for (let k = 0; k < 4; k++) v += sw.getComponent(i, k) * LB[si.getComponent(i, k)]; a[i] = v; } g.setAttribute('aFl', new THREE.BufferAttribute(a, 1)); }
+  const old = m.onBeforeCompile; m.onBeforeCompile = (s, R) => {
+    if (kit) { s.uniforms.mW = MANU.w; s.uniforms.mT = MANU.t; const sp = s.uniforms.mS = { value: 0 }; m.userData.mS = sp;
+      s.vertexShader = 'attribute float aFl; uniform float mT, mS;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  { float q = aFl * aFl * (.0012 + mS * .0021); vec3 p = position * 31.; transformed += normalize(normal) * q * (sin(p.y * 1.3 + mT * (7. + mS * 2.2) + p.x) + .7 * sin(p.y * 2.9 - mT * (9. + mS * 2.6) + p.z * 1.7)); }`);
+      s.fragmentShader = 'uniform sampler2D mW; float mCl = 0.;\n' + s.fragmentShader.replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale; { mCl = smoothstep(.74, .84, roughnessFactor) * (1. - metalnessFactor); float nr = smoothstep(4.2, 1.2, vViewPosition.z) * mCl; vec3 wv = texture2D(mW, vNormalMapUv * 78.).rgb; mapN.xy += (wv.rg * 2. - 1.) * .75 * nr; diffuseColor.rgb *= mix(1., .62 + .5 * wv.b, nr); }'))
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  { float gz = 1. - saturate(dot(geometryNormal, geometryViewDir)); reflectedLight.indirectDiffuse += diffuseColor.rgb * mCl * gz * gz * gz * .55 * (reflectedLight.indirectDiffuse + .35 * reflectedLight.directDiffuse) / max(diffuseColor.rgb, vec3(.03)); }`); }
+    if (skin) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+  #if NUM_DIR_LIGHTS > 0
+  { float nl = dot(geometryNormal, directionalLights[0].direction); vec3 wr = smoothstep(vec3(-.42, -.16, -.10), vec3(1.), vec3(nl)) - vec3(saturate(nl)); reflectedLight.directDiffuse += max(wr, vec3(0.)) * directionalLights[0].color * diffuseColor.rgb * RECIPROCAL_PI * .34; }
+  #endif
+  { float gz = 1. - saturate(dot(geometryNormal, geometryViewDir)); reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * vec3(.22, .09, .06) * gz; }`);
+    if (!m.transparent) s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = .5;'); };
+  m.customProgramCacheKey = () => 'man' + (kit ? 'K' : skin ? 'S' : 'o') + m.transparent;
+}
+function manOwn(m, e) { // each man's own speed drives his clothes (one material serves many men)
+  m.own = e; m.inner.traverse(o => { if (!o.isSkinnedMesh || o.material.name !== 'Kit') return; o.userData.own = e; const m = o.material; o.onBeforeRender = function () { const U = m.userData.mS, e = this.userData.own; if (U && e) { const v = Math.min(7, Math.hypot(e.vel.x, e.vel.y || 0, e.vel.z)); this.userData.fl = (this.userData.fl || 0) + (v - (this.userData.fl || 0)) * 0.12; if (Math.abs(U.value - this.userData.fl) > 0.05) { U.value = this.userData.fl; m.uniformsNeedUpdate = true; } } }; });
+}
 async function loadReal() {
   if (window.__BS_NOREAL) return;
   try {
@@ -4452,7 +4556,7 @@ async function loadReal() {
         if (!o.isMesh) return;
         o.castShadow = !/Eye|Beard|details|Mouth/i.test(o.material.name); o.receiveShadow = true; o.frustumCulled = false; o.userData.sk = 1;
         if (o.geometry.morphAttributes && Object.keys(o.geometry.morphAttributes).length) { o.geometry.morphAttributes = {}; o.morphTargetInfluences = undefined; o.morphTargetDictionary = undefined; }
-        const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const mt of ms) mt.envMapIntensity = 0.55;
+        const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const mt of ms) { mt.envMapIntensity = 0.55; manLook(mt, o); }
       });
       (i < CHAR_FILES.CT.length ? REAL.models.CT : REAL.models.T).push(g.scene);
       for (const c of g.animations) { c.tracks = c.tracks.filter(t => !t.name.includes('morphTargetInfluences')); REAL.clips[CLIPKEY[c.name] || c.name] = c; }
@@ -4929,7 +5033,27 @@ function weight(m, e, dt, hs, lx, lz, busy) {
   } else w.feet = e.yaw;
   w.off += (want - w.off) * Math.min(1, dt * 9); return w;
 }
+// feet that stay where they are put: while a foot is down it is held to its spot on the ground and the leg bends to reach it, until the
+// step lifts it or the body has moved too far on
+const FTI = { a: new THREE.Vector3(), k: new THREE.Vector3(), f: new THREE.Vector3(), t: new THREE.Vector3(), d: new THREE.Vector3(), e: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Quaternion(), pw: new THREE.Quaternion(), fq: new THREE.Quaternion() };
+function turnTo(b, from, to) { FTI.q.setFromUnitVectors(from, to); b.parent.getWorldQuaternion(FTI.pw); b.getWorldQuaternion(FTI.w); FTI.w.premultiply(FTI.q); b.quaternion.copy(FTI.pw.invert().multiply(FTI.w)); b.updateMatrixWorld(true); }
+function plantFeet(m, e, dt, hs, want) {
+  const G = m.legs || (m.legs = ['Left', 'Right'].map(s => { const g = n => m.inner.getObjectByName(s + n); return { up: g('UpLeg'), lo: g('Leg'), ft: g('Foot'), at: new THREE.Vector3(), on: false, k: 0, lx: 0, lz: 0, py: 0 }; }));
+  if (e.onGround === false || want === 'air' || camera.position.distanceToSquared(m.root.position) > 1600) { for (const L of G) { L.on = false; L.k = 0; } return; }
+  const y0 = m.root.position.y, run = hs > 3.4, lim = run ? 0.34 : 0.24;
+  for (const L of G) { if (!L.up || !L.ft) continue;
+    FTI.a.setFromMatrixPosition(L.up.matrixWorld); FTI.k.setFromMatrixPosition(L.lo.matrixWorld); FTI.f.setFromMatrixPosition(L.ft.matrixWorld); const h = FTI.f.y - y0, low = L.low = L.low === undefined ? h : Math.min(h, L.low + dt * 0.02), down = h < low + (run ? 0.045 : 0.03) && (hs < 0.4 || h <= L.py + 0.004); L.py = h;
+    if (!L.on && down) { L.on = true; L.at.copy(FTI.f); } if (L.on) { const ex = Math.hypot(FTI.f.x - L.at.x, FTI.f.z - L.at.z); if (h > low + 0.075 || ex > lim) L.on = false; }
+    L.k += ((L.on ? 1 : 0) - L.k) * Math.min(1, dt * (L.on ? 24 : 13)); if (L.on) { L.lx = L.at.x - FTI.f.x; L.lz = L.at.z - FTI.f.z; } else { const q = Math.max(0, 1 - dt * 11); L.lx *= q; L.lz *= q; }
+    const ox = L.lx * L.k, oz = L.lz * L.k; if (Math.abs(ox) + Math.abs(oz) < 0.003) continue; FTI.t.set(FTI.f.x + ox, FTI.f.y, FTI.f.z + oz);
+    L.ft.getWorldQuaternion(FTI.fq); const l1 = FTI.a.distanceTo(FTI.k), l2 = FTI.k.distanceTo(FTI.f); FTI.d.copy(FTI.t).sub(FTI.a); let l = FTI.d.length(); FTI.d.divideScalar(l); l = Math.min(l, (l1 + l2) * 0.998); FTI.t.copy(FTI.a).addScaledVector(FTI.d, l);
+    const c = (l1 * l1 - l2 * l2 + l * l) / (2 * l), hh = Math.sqrt(Math.max(0, l1 * l1 - c * c)); FTI.p.copy(FTI.k).sub(FTI.a); FTI.p.addScaledVector(FTI.d, -FTI.p.dot(FTI.d)); if (FTI.p.lengthSq() < 1e-6) FTI.p.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw)); FTI.p.normalize(); FTI.e.copy(FTI.a).addScaledVector(FTI.d, c).addScaledVector(FTI.p, hh);
+    turnTo(L.up, FTI.k.sub(FTI.a).normalize(), FTI.e.sub(FTI.a).normalize()); FTI.k.setFromMatrixPosition(L.lo.matrixWorld); FTI.f.setFromMatrixPosition(L.ft.matrixWorld); turnTo(L.lo, FTI.f.sub(FTI.k).normalize(), FTI.t.sub(FTI.k).normalize());
+    L.lo.getWorldQuaternion(FTI.pw); L.ft.quaternion.copy(FTI.pw.invert().multiply(FTI.fq)); L.ft.updateMatrixWorld(true);
+  }
+}
 function poseReal(m, e, dt) {
+  if (m.own !== e) manOwn(m, e);
   const hs = Math.hypot(e.vel.x, e.vel.z), busy = e.plantT > 0 || e.defuseT > 0, cr = busy ? 1 : clamp(e.crouch || 0, 0, 1);
   const cy = Math.cos(e.yaw), sy = Math.sin(e.yaw), lx = hs > 0.1 ? (e.vel.x * cy - e.vel.z * sy) / hs : 0, lz = hs > 0.1 ? (e.vel.x * sy + e.vel.z * cy) / hs : -1;
   const g = m.gun, kind = g ? g.kind : 'rifle', P = kind !== 'rifle';
@@ -4962,6 +5086,7 @@ function poseReal(m, e, dt) {
     // take the hips' turn and most of the lean back out above the waist, so the gun still points where he aims
     if (Math.abs(w.off + sway) > 1e-3) { b.getWorldQuaternion(RP.wq); RP.b.set(0, 1, 0).applyQuaternion(RP.wq.invert()); RP.q.setFromAxisAngle(RP.b, (-w.off + sway) / 3); b.quaternion.multiply(RP.q); b.updateMatrixWorld(true); }
     if (w.tilt > 0.004) { b.getWorldQuaternion(RP.wq); RP.b.copy(w.tax).applyQuaternion(RP.wq.invert()); RP.q.setFromAxisAngle(RP.b, -w.tilt * 0.8 / 3); b.quaternion.multiply(RP.q); b.updateMatrixWorld(true); } }
+  if (!m.fp && !m.dead) plantFeet(m, e, dt, hs, want);
   if (m.fl) flinch(m, dt);
   if (!m.fp && !m.dead) holdHands(m, e, dt, want, busy);
   if (g && g.M) { m.flash.position.copy(g.M); g.obj.localToWorld(m.flash.position); m.root.worldToLocal(m.flash.position); }
@@ -7378,7 +7503,7 @@ const partMat = new THREE.ShaderMaterial({
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
-  transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor /* lowers the picture's alpha: moves on its own (TAA) */,
 });
 const fxBuf = new THREE.InstancedInterleavedBuffer(FX.buf, FX_S); fxBuf.setUsage(THREE.DynamicDrawUsage);
 const fxMesh = (() => { const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute('position', q.attributes.position); ['aP', 'aV', 'aS', 'aK', 'aC', 'aE'].forEach((n, k) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(fxBuf, 4, k * 4))); g.instanceCount = FX_N; const m = new THREE.Mesh(g, partMat); m.frustumCulled = false; m.renderOrder = 2; scene.add(m); return m; })(); // drawn before smoke grenades: a flash inside the smoke must never give anyone away
@@ -9549,17 +9674,27 @@ function cullMen() {
   camera.updateMatrixWorld(); CULL.f.setFromProjectionMatrix(CULL.m.multiplyMatrices(camera.projectionMatrix, CULL.m.copy(camera.matrixWorld).invert()));
   for (const e of ents) { const m = e.model; if (!m || !m.real) continue; if (m.cull) { m.cull = false; m.root.visible = true; } m.hid = !m.root.visible; if (m.hid) continue; if (m.rag) CULL.s.center.copy(m.rag.p[0]); else { CULL.s.center.copy(m.root.position); CULL.s.center.y += 0.95; } if (!CULL.f.intersectsSphere(CULL.s)) { m.cull = true; m.root.visible = false; } }
 }
+// names over team mates are drawn on the finished picture, so the smoothing pass never smears them
+const tagScene = new THREE.Scene();
+function drawTags() {
+  let n = 0; for (const e of ents) { const t = e.model && e.model.tag; if (!t || !t.visible || !e.model.root.visible) continue; let q = tagScene.children[n++]; if (!q) { q = new THREE.Sprite(t.material); tagScene.add(q); } q.material = t.material; q.visible = true; q.scale.copy(t.scale); q.position.setFromMatrixPosition(t.matrixWorld); }
+  for (let i = n; i < tagScene.children.length; i++) tagScene.children[i].visible = false; if (n) { const a = renderer.autoClear; renderer.autoClear = false; renderer.render(tagScene, camera); renderer.autoClear = a; }
+}
 function render() {
+  MANU.t.value = FXT.value % 628;
   if (WX.w.value.x > 0 || fallFx) { WX.w.value.y = FXT.value; if (fallFx) fallFx.material.uniforms.cam.value.copy(camera.position); }
   ceilGroup.visible = true;
   lvPass(); camera.updateMatrixWorld(); LV.U.lvV.value.copy(camera.matrixWorld); LV.U.lvP.value.w = 0;
   stillMap(); if (STILL.warm && game.state !== 'menu') warmUp(); cullMen();
   if (settings.gfx !== 'low') {
+    const tq = settings.vid.taa !== false; if (tq) taaBegin();
     renderer.setRenderTarget(postRT); renderer.clear(); renderer.render(scene, camera);
-    renderBloom(); const wet = WX.w.value.x > 0 && lightQ() !== 'off'; postMat.uniforms.wetK.value = wet ? 1 : 0; if (wet) { renderWet(); postMat.uniforms.tWet.value = ssrRT.texture; } const air = airOn(); postMat.uniforms.airK.value = air ? 1 : 0; if (air) { renderAir(); postMat.uniforms.tAir.value = airB.texture; }
+    const wet = WX.w.value.x > 0 && lightQ() !== 'off', air = airOn(); if (wet) renderWet(); if (air) renderAir();
+    if (tq) taaEnd(air, wet); else { TAA.ok = false; postMat.uniforms.tDiffuse.value = postRT.texture; brightMat.uniforms.t.value = postRT.texture; postMat.uniforms.tAir.value = airB.texture; postMat.uniforms.tWet.value = ssrRT.texture; }
+    postMat.uniforms.shp.value = tq ? 1 : 0; postMat.uniforms.ppx.value.set(1 / postRT.width, 1 / postRT.height); postMat.uniforms.airK.value = air && !tq ? 1 : 0; postMat.uniforms.wetK.value = wet && !tq ? 1 : 0; renderBloom();
     renderer.setRenderTarget(null); renderer.clear(); renderer.render(postScene, postCam);
   } else { renderer.setRenderTarget(null); renderer.clear(); renderer.render(scene, camera); }
-  const vo = vmOwner();
+  drawTags(); const vo = vmOwner();
   if (vo && !vo.scope && game.state !== 'menu' && game.state !== 'matchEnd') { LV.U.lvP.value.set(camera.position.x, camera.position.y - 0.15, camera.position.z, 1); renderer.clearDepth(); renderer.render(vmScene, vmCam); LV.U.lvP.value.w = 0; }
   for (const e of ents) if (e.model && e.model.cull) { e.model.cull = false; e.model.root.visible = true; }
   if (flashGrab) { flashGrab = false; const c = $('flashImg'), src = renderer.domElement; c.width = src.width >> 1; c.height = src.height >> 1; c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); }
@@ -9893,7 +10028,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.32.0';
+const GAME_VERSION = '1.33.0';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -11050,6 +11185,7 @@ function syncSettingsUI() {
   for (const [k] of AUD) { const e = $('aud_' + k); if (e) { e.value = settings.aud[k]; $('audV_' + k).textContent = Math.round(settings.aud[k] * 100) + '%'; } }
   for (const x of $('vShadow').children) x.classList.toggle('on', x.dataset.v === V.shadows);
   for (const x of $('vLight').children) x.classList.toggle('on', x.dataset.v === lightQ());
+  for (const x of $('vTaa').children) x.classList.toggle('on', x.dataset.v === (V.taa === false ? '0' : '1'));
   for (const x of $('vCounter').children) x.classList.toggle('on', x.dataset.v === (V.counter ? '1' : '0'));
 }
 $('audRows').innerHTML = AUD.map(([k, n, , cap]) => `<div><div class="lbl">${n} <span id="audV_${k}">100%</span></div><input type="range" class="rng" id="aud_${k}" aria-label="${n}" min="0" max="${cap || 1.5}" step="0.05" value="1"></div>`).join('');
@@ -11071,6 +11207,7 @@ $('vScale').oninput = e => { settings.vid.scale = clamp(+e.target.value, 0.5, 1)
 $('vFov').oninput = e => { settings.vid.fov = clamp(+e.target.value | 0, 60, 90); syncSettingsUI(); snap(); };
 $('vShadow').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.vid.shadows = b.dataset.v; syncSettingsUI(); applyGfx(); snap(); };
 $('vLight').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.vid.light = b.dataset.v; syncSettingsUI(); snap(); };
+$('vTaa').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.vid.taa = b.dataset.v === '1'; syncSettingsUI(); snap(); };
 $('vCounter').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.vid.counter = b.dataset.v === '1'; syncSettingsUI(); snap(); };
 function applyGfx() {
   const V = settings.vid, low = settings.gfx === 'low';
@@ -11086,7 +11223,7 @@ $('crouchSeg').onclick = e => { const b = e.target.closest('button'); if (!b) re
 $('gfxSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.gfx = b.dataset.g; syncSettingsUI(); applyGfx(); snap(); };
 $('wheelSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.wheel = b.dataset.w; syncSettingsUI(); snap(); };
 function boot(d) {
-  if (d && d.vid && typeof d.vid === 'object') { const v = d.vid; settings.vid = { fps: v.fps === 'vsync' || [0, 60, 144, 240].includes(v.fps) ? v.fps : 'vsync', scale: clamp(+v.scale || 1, 0.5, 1), fov: clamp(+v.fov | 0 || 70, 60, 90), shadows: ['high', 'low', 'off'].includes(v.shadows) ? v.shadows : 'high', counter: !!v.counter }; if (['full', 'mid', 'off'].includes(v.light)) settings.vid.light = v.light; }
+  if (d && d.vid && typeof d.vid === 'object') { const v = d.vid; settings.vid = { taa: v.taa !== false, fps: v.fps === 'vsync' || [0, 60, 144, 240].includes(v.fps) ? v.fps : 'vsync', scale: clamp(+v.scale || 1, 0.5, 1), fov: clamp(+v.fov | 0 || 70, 60, 90), shadows: ['high', 'low', 'off'].includes(v.shadows) ? v.shadows : 'high', counter: !!v.counter }; if (['full', 'mid', 'off'].includes(v.light)) settings.vid.light = v.light; }
   if (d && d.aud && typeof d.aud === 'object') for (const k in AUD_DEF) if (Number.isFinite(d.aud[k])) settings.aud[k] = clamp(d.aud[k], 0, 1.5);
   if (d && d.wheel) settings.wheel = d.wheel;
   if (d && (d.gfx === 'low' || d.gfx === 'high')) settings.gfx = d.gfx;
@@ -11109,7 +11246,7 @@ if (!window.__BS_TEST && !window.__BS_NOREAL) { // the backdrop fades in when it
   const go = () => { if (!REAL.ready && !REAL.failed && performance.now() - t0 < 30000) return setTimeout(go, 100); pb.disabled = false; pb.textContent = 'PLAY'; setTimeout(() => { canvas.style.transition = 'opacity .7s'; canvas.style.opacity = 1; setTimeout(() => { canvas.style.transition = canvas.style.opacity = ''; }, 900); }, 250); }; go();
 }
  $('menu').dataset.tab = 'play'; chGrant(true); refreshSaveUI(); renderMP(); netConnect(); profAutoLogin();
-window.__bs = { WX, WXV, VARIANTS, DOORS, doorOpen, KHB, BRK, brkReset, hitFx, brkRay, brkBlast, brkLamp, frame, STILL, RDY, VMC, ROOM, DRW, DRAWN, rayMan, capsOf, HBC, rayBox, LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
+window.__bs = { TAA, LSH, MANU, WX, WXV, VARIANTS, DOORS, doorOpen, KHB, BRK, brkReset, hitFx, brkRay, brkBlast, brkLamp, frame, STILL, RDY, VMC, ROOM, DRW, DRAWN, rayMan, capsOf, HBC, rayBox, LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8d99a6); sc.environment = envFor('office');
     sc.add(new THREE.HemisphereLight(0xffffff, 0x666055, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(2, 3, 2); sc.add(d);
     const sk = skin ? SKIN[skin] : null, m = KNIVES[type] ? knifeModelOf(type, sk) : gunModel(type, sk);

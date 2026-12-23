@@ -1,15 +1,15 @@
 {
- "version": "1.32.0",
+ "version": "1.33.0",
  "launcher": 2,
- "notes": "Night on Harbor, rain on Tramline and snowfall on Alpine. Wet streets with reflections, and walls and ground that no longer repeat.",
+ "notes": "New soldiers with real faces and cloth, much smoother edges, soldiers cast shadows from lamps, sharper walls and ground up close",
  "files": {
   "game": {
-   "path": "releases/1.32.0/index.html",
-   "sha256": "0acecf9b0729e6052409a48059acd9f497ca06ca56c58677c0c3102dd06dfe3a"
+   "path": "releases/1.33.0/index.html",
+   "sha256": "22a22586834eea559e3307387f19352feaa54d7e08aad4274915d0c38d0c2308"
   },
   "core": {
-   "path": "releases/1.32.0/core.js",
-   "sha256": "681ed93d0b55392cc7b0f93a637090f79909e2c405f240b784cede801dcb611e"
+   "path": "releases/1.33.0/core.js",
+   "sha256": "90c44b71ccc770cc236ef8ddee954df8d9def6158c445de931f30efa0c6f63c9"
   }
  },
  "zip": ""
