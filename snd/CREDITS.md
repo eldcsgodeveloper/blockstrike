@@ -6,3 +6,5 @@
 `cases.ogg` (opening a case): latches, hinges, hatches and drops from the same packs as above, layered with our own synthesised pulses and chords (`dev/sound/cases.py`).
 
 `brk.ogg` (glass, lamps, wood, doors, pots and boxes breaking): built from the same packs by `dev/sound/brk.py`.
+
+`wx.ogg` (rain and thunder): built from the same packs by `dev/sound/wx.py`.
