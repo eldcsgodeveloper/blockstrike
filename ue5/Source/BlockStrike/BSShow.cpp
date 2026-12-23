@@ -57,8 +57,8 @@ ABSShow::ABSShow()
 	// key from above and the left, two long strips for the edges, one low fill
 	struct FLamp { FVector At; float W, H, I; FLinearColor C; };
 	const FLamp L[] = {
-		{ FVector(-90.f, -90.f, 120.f), 110.f, 70.f, 8.5f, FLinearColor(1.f, 0.95f, 0.88f) },
-		{ FVector(60.f, 0.f, 130.f), 220.f, 26.f, 9.f, FLinearColor(0.86f, 0.93f, 1.f) },
+		{ FVector(-90.f, -90.f, 120.f), 110.f, 70.f, 5.f, FLinearColor(1.f, 0.95f, 0.88f) },
+		{ FVector(60.f, 0.f, 130.f), 220.f, 26.f, 6.f, FLinearColor(0.86f, 0.93f, 1.f) },
 		{ FVector(-120.f, 110.f, 10.f), 60.f, 130.f, 3.2f, FLinearColor(0.75f, 0.86f, 1.f) },
 		{ FVector(-90.f, 0.f, -110.f), 200.f, 60.f, 2.f, FLinearColor(1.f, 0.85f, 0.68f) } };
 	for (int32 I = 0; I < UE_ARRAY_COUNT(L); ++I)
@@ -130,29 +130,37 @@ void ABSShow::Put(int32 Item, const FString& Finish)
 	Finish_ = Finish;
 	Idle = 9.f;
 	As->Paint(Mesh, Finish, BSGuns::List[Item].Key);
-	if (const UStaticMesh* M = Mesh->GetStaticMesh())
+	if (Mesh->GetStaticMesh())
 	{
 		// the models lie the way a hand holds them; this turns each one side on
-		static TMap<FString, FQuat> All;
+		struct FLie { FQuat Q = FQuat::Identity; FVector Mid = FVector::ZeroVector, Half = FVector(20.f); };
+		static TMap<FString, FLie> All;
 		if (!All.Num())
 		{
 			FString Text;
 			TSharedPtr<FJsonObject> J;
-			All.Add(TEXT(""), FQuat::Identity);
+			All.Add(FString(), FLie());
 			if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("Data/poses.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) && J.IsValid())
 			{
 				for (const auto& P : J->Values)
 				{
 					const TArray<TSharedPtr<FJsonValue>>& A = P.Value->AsArray();
-					All.Add(FString(P.Key), FQuat(A[0]->AsNumber(), A[1]->AsNumber(), A[2]->AsNumber(), A[3]->AsNumber()).GetNormalized());
+					if (A.Num() >= 10)
+					{
+						FLie& L = All.Add(FString(P.Key));
+						L.Q = FQuat(A[0]->AsNumber(), A[1]->AsNumber(), A[2]->AsNumber(), A[3]->AsNumber()).GetNormalized();
+						L.Mid = FVector(A[4]->AsNumber(), A[5]->AsNumber(), A[6]->AsNumber());
+						L.Half = FVector(A[7]->AsNumber(), A[8]->AsNumber(), A[9]->AsNumber());
+					}
 				}
 			}
 		}
-		const FQuat* Q = All.Find(BSGuns::List[Item].Key);
-		Pose = Q ? *Q : FQuat::Identity;
-		const FVector E = M->GetBoundingBox().TransformBy(FTransform(Pose)).GetExtent();
+		const FLie* Q = All.Find(BSGuns::List[Item].Key);
+		const FLie Use = Q ? *Q : FLie();
+		Pose = Use.Q;
+		Middle = Use.Mid;
 		// what the frame has to hold: the length across it, or the height at twice its share
-		Size = FMath::Max(E.Y, E.Z * 2.f);
+		Size = FMath::Max(Use.Half.Y, Use.Half.Z * 2.f);
 	}
 }
 
@@ -191,10 +199,9 @@ void ABSShow::Tick(float Dt)
 		Yaw = FMath::FInterpTo(FRotator::NormalizeAxis(Yaw), FMath::Sin(float(GetWorld()->GetRealTimeSeconds()) * 0.5f) * 38.f, Dt, 1.6f);
 		Pitch = FMath::FInterpTo(Pitch, FMath::Sin(float(GetWorld()->GetRealTimeSeconds()) * 0.33f) * 9.f, Dt, 1.6f);
 	}
-	const FBox B = Mesh->GetStaticMesh()->GetBoundingBox();
 	const FQuat Q = FRotator(0.f, Yaw, 0.f).Quaternion();
 	const FQuat Tilt = FRotator(Pitch, 0.f, 0.f).Quaternion() * Q * Pose;
-	Mesh->SetRelativeLocationAndRotation(Tilt.RotateVector(-B.GetCenter()), Tilt);
+	Mesh->SetRelativeLocationAndRotation(Tilt.RotateVector(-Middle), Tilt);
 	const float D = Size * 1.12f * Near / FMath::Tan(FMath::DegreesToRadians(12.f));
 	Camera->SetRelativeLocation(FVector(-D, 0.f, 0.f));
 	Camera->CaptureScene();

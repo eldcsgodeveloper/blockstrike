@@ -18,6 +18,8 @@ public:
 
 	void Construct(const FArguments& Args);
 	virtual bool SupportsKeyboardFocus() const override { return true; }
+	/** For the test pictures: "case:<finish>", "store:<case>", "look:<finish>", "market". Nothing is bought or saved. */
+	void Test(const FString& What);
 	virtual void Tick(const FGeometry& G, const double Now, const float Dt) override;
 
 private:
@@ -52,7 +54,7 @@ private:
 	void Start(bool bHost);
 	void Join();
 	void FindMyAddress();
-	void OpenCase();
+	void OpenCase(const FString& Pretend = FString());
 
 	TWeakObjectPtr<ABSPlayerController> Owner;
 	TSharedPtr<SEditableTextBox> Address;

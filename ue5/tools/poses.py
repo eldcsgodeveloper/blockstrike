@@ -26,7 +26,8 @@ for k in ITEMS:
     m=R; t=np.trace(m)
     K=np.array([[m[0,0]-m[1,1]-m[2,2],0,0,0],[m[0,1]+m[1,0],m[1,1]-m[0,0]-m[2,2],0,0],[m[0,2]+m[2,0],m[1,2]+m[2,1],m[2,2]-m[0,0]-m[1,1],0],[m[2,1]-m[1,2],m[0,2]-m[2,0],m[1,0]-m[0,1],t]])/3; w,v=np.linalg.eigh(K,UPLO='L'); q=v[:,-1]
     out[k]=[round(float(a),5) for a in q]; print(k,'skew',np.round(sk,3),np.round(sb,3),out[k])
-    P=pts(json.load(open(V+f'tp_{k}.json')))[0]; S=(P-c)@R.T
+    rows=json.load(open(V+f'tp_{k}.json')); P=np.concatenate([np.frombuffer(base64.b64decode(r['p']),'<f4').reshape(-1,3)[np.unique(np.frombuffer(base64.b64decode(r['i']),'<u4'))] for r in rows if len(r['i'])])[:,[0,2,1]].astype('f8'); S=P@R.T; lo,hi=S.min(0),S.max(0); mid=R.T@((lo+hi)/2)
+    out[k]+=[round(float(v)*100,3) for v in mid]+[round(float(v)*50,3) for v in hi-lo]; S=S-(lo+hi)/2; print('  half',out[k][-3:])
     if k in('ak','awp','deagle','m4','r700','g36','g3','karambit'):
         import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
         if 'fig' not in globals(): fig,ax=plt.subplots(2,4,figsize=(16,6)); ax=ax.ravel(); n=0

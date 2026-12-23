@@ -536,6 +536,13 @@ SBSMenu::W SBSMenu::PageLoadout()
 	{
 		Right->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 14.f)[SNew(SBox).WidthOverride(980.f).HeightOverride(440.f)[SNew(SShow).Owner(Owner)]];
 	}
+	if (Slot == TEXT("glove"))
+	{
+		if (const FSlateBrush* Big = Picture(Worn.IsEmpty() ? FString(TEXT("def_glove")) : Worn))
+		{
+			Right->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 14.f)[Panel(SNew(SBox).WidthOverride(980.f).HeightOverride(412.f)[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SImage).Image(Big)]], 14.f, 0.9f)];
+		}
+	}
 	Right->AddSlot().FillHeight(1.f)[SNew(SScrollBox) + SScrollBox::Slot()[Grid]];
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 20.f, 0.f)[List]
@@ -599,6 +606,33 @@ SBSMenu::W SBSMenu::PageStore()
 	];
 }
 
+void SBSMenu::Test(const FString& What)
+{
+	FString Kind, Id;
+	if (!What.Split(TEXT(":"), &Kind, &Id))
+	{
+		Kind = What;
+	}
+	if (Kind == TEXT("market"))
+	{
+		Go(Market);
+	}
+	else if (Kind == TEXT("store"))
+	{
+		Case = Id;
+		Go(Store);
+	}
+	else if (Kind == TEXT("look"))
+	{
+		Inspect(Id);
+	}
+	else if (const FBSSkin* S = UBSProfile::Find(Id))
+	{
+		Case = S->Case;
+		OpenCase(Id);
+	}
+}
+
 /** One finish, close up. */
 void SBSMenu::Inspect(const FString& Id)
 {
@@ -627,10 +661,10 @@ void SBSMenu::Inspect(const FString& Id)
 }
 
 /** The draw is made and saved first; then the light climbs through the rarities and stops at what is inside. */
-void SBSMenu::OpenCase()
+void SBSMenu::OpenCase(const FString& Pretend)
 {
 	UBSProfile* P = UBSProfile::Get(Owner.Get());
-	Won = P ? P->Open(Case) : FString();
+	Won = !Pretend.IsEmpty() ? Pretend : P ? P->Open(Case) : FString();
 	const FBSSkin* S = UBSProfile::Find(Won);
 	if (!S)
 	{

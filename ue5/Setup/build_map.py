@@ -129,6 +129,9 @@ def master(name, blend, gun=False, skin=False, decal=False):
             base = op(MUL, base, '', lerp(ex(unreal.MaterialExpressionConstant, -700, 950, r=1.0), '', ex(unreal.MaterialExpressionConstant, -700, 1000, r=0.42), '', c, '', -600, 1000), '', -400, -420)
             rough = lerp(rough, '', ex(unreal.MaterialExpressionConstant, -700, 300, r=0.03), '', c, '', -500, 250)
     MEL.connect_material_property(base, '', P.MP_BASE_COLOR); MEL.connect_material_property(rough, '', P.MP_ROUGHNESS); MEL.connect_material_property(metal, '', P.MP_METALLIC); MEL.connect_material_property(Nor, 'RGB', P.MP_NORMAL)
+    if gun or skin:
+        # what is held right in front of the eyes never goes quite black: a little light of its own, measured against the picture's exposure
+        inv = ex(unreal.MaterialExpressionEyeAdaptationInverse, -500, 500); fill = op(MUL, inv, '', scalar('Fill', 0.0, -500, 600), '', -300, 500); MEL.connect_material_property(op(MUL, base, '', fill, '', -150, 450), '', P.MP_EMISSIVE_COLOR)
     if not gun and not skin:
         MEL.connect_material_property(op(MUL, vec('Glow', (0, 0, 0), -850, 500), '', scalar('GlowK', 0.0, -850, 650), '', -600, 500), '', P.MP_EMISSIVE_COLOR)
     if blend == unreal.BlendMode.BLEND_MASKED: MEL.connect_material_property(Map, 'A', P.MP_OPACITY_MASK)
@@ -203,6 +206,7 @@ def materials():
         if d.get('win'): c, rough = [0.012, 0.015, 0.018], 0.06
         MEL.set_material_instance_vector_parameter_value(mi, 'Color', unreal.LinearColor(c[0], c[1], c[2], 1))
         MEL.set_material_instance_scalar_parameter_value(mi, 'Rough', rough); MEL.set_material_instance_scalar_parameter_value(mi, 'Metal', metal if d.get('arm') or not d.get('map') or d.get('gun') else metal)
+        if d.get('gun') or d.get('skin'): MEL.set_material_instance_scalar_parameter_value(mi, 'Fill', 0.06 if d.get('skin') and 'arms' in name else 0.025 if d.get('gun') else 0.0)
         if not d.get('gun') and not soldier and not d.get('skin'):
             MEL.set_material_instance_scalar_parameter_value(mi, 'VC', 1.0 if d['vc'] else 0.0)
             if d['mode'] == 'translucent': MEL.set_material_instance_scalar_parameter_value(mi, 'Opacity', d['opacity'])
@@ -267,7 +271,7 @@ def rooms():
         for nm, e in ins: MEL.connect_material_expressions(e, '', c, nm)
         return c
     W = E(unreal.MaterialExpressionWorldPosition, -900, 0); C = E(unreal.MaterialExpressionCameraPositionWS, -900, 100); N = E(unreal.MaterialExpressionVertexNormalWS, -900, 200); U = E(unreal.MaterialExpressionTextureCoordinate, -900, 300); VC = E(unreal.MaterialExpressionVertexColor, -900, 400)
-    look = custom(ROOM_HLSL, [('Wp', W), ('Cp', C), ('Np', N), ('Uv', U), ('Vc', VC)], -500, 0, unreal.CustomMaterialOutputType.CMOT_FLOAT4)
+    look = custom(ROOM_HLSL, [('Wp', W), ('Cp', C), ('Np', N), ('Uv', U), ('Vc', VC), ('Li', E(unreal.MaterialExpressionScalarParameter, -900, 500, parameter_name='Lit', default_value=0.0))], -500, 0, unreal.CustomMaterialOutputType.CMOT_FLOAT4)
     rgb = E(unreal.MaterialExpressionComponentMask, -250, 0, r=True, g=True, b=True, a=False); MEL.connect_material_expressions(look, '', rgb, ''); hole = E(unreal.MaterialExpressionComponentMask, -250, 150, r=False, g=False, b=False, a=True); MEL.connect_material_expressions(look, '', hole, '')
     inv = E(unreal.MaterialExpressionEyeAdaptationInverse, -250, 300)
     MEL.connect_material_property(custom('return c * I * saturate(I * .6) * .85;', [('c', rgb), ('I', inv)], 0, 0, unreal.CustomMaterialOutputType.CMOT_FLOAT3), '', P.MP_EMISSIVE_COLOR)
@@ -278,9 +282,10 @@ def rooms():
     except Exception: note('room usage flags')
     MEL.recompile_material(m); EAL.save_loaded_asset(m, False)
     for name, d in MAN['materials'].items():
-        if d.get('win') and not d.get('gun'):
+        lit = d.get('mode') == 'opaque' and not d.get('map') and not d.get('em_') and d['color'] == [1, 1, 1] and d['rough'] < .2 and not d.get('win') and not d.get('metal')
+        if (d.get('win') or lit) and not d.get('gun'):
             mi = EAL.load_asset('/Game/BS/Materials/I/MI_' + name)
-            if mi: MEL.set_material_instance_parent(mi, m); MEL.update_material_instance(mi); EAL.save_loaded_asset(mi, False); note('rooms behind ' + name)
+            if mi: MEL.set_material_instance_parent(mi, m); MEL.set_material_instance_scalar_parameter_value(mi, 'Lit', .75 if lit and d['rough'] < .13 else 0.); MEL.update_material_instance(mi); EAL.save_loaded_asset(mi, False); note('rooms behind ' + name)
 
 def fresh_material(n, blend):
     path = '/Game/BS/Materials/' + n
@@ -291,7 +296,7 @@ def fresh_material(n, blend):
 ROOM_HLSL = """struct FR { float H(float3 p) { return frac(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453); } }; FR r;
 float3 vRP = Wp.xzy * .01, cam = Cp.xzy * .01, rN = normalize(Np.xzy), rV = normalize(vRP - cam), rT = normalize(float3(rN.z, 0, -rN.x) + 1e-5), g = 0, day = float3(.30, .33, .38) * 2.4; float hole = 0;
 if (abs(rN.y) >= .5) return 0;
-float3 cell = floor(vRP * float3(.5, .33, .5) - rN * .05 + .001); float h1 = r.H(cell), h2 = r.H(cell + 7.1), h3 = r.H(cell + 13.7), lit = step(.93, h3);
+float3 cell = floor(vRP * float3(.5, .33, .5) - rN * .05 + .001); float h1 = r.H(cell), h2 = r.H(cell + 7.1), h3 = r.H(cell + 13.7), lit = max(Li, step(.93, h3));
 float3 Q = float3((Uv.x - .5) * 1.15, (Uv.y - .5) * 1.4 * UPV, 0), D = float3(dot(rV, rT), rV.y, max(-dot(rV, rN), .04)); D += (step(0, D) * 2 - 1) * 1e-4;
 float dp = 1.7 + h2 * 1.4; float3 lo = float3(-1.25, -1.45, 0), hi = float3(1.25, 1.05, dp), t3 = (lerp(lo, hi, step(0, D)) - Q) / D;
 float t = min(t3.x, min(t3.y, t3.z)); float3 X = Q + D * t;
@@ -377,7 +382,7 @@ float4 t = lerp(Tex.SampleGrad(TexSampler, a, dx, dy), Tex.SampleGrad(TexSampler
     cov = custom(m, 'return t.a * F * (aE.w > .5 ? 0 : 1);', [('t', look), ('F', fade), ('aE', q[5])], -150, 100, F1); MEL.connect_material_property(cov, '', P.MP_OPACITY)
     MEL.connect_material_property(custom(m, 'return aC.rgb * (.45 + .85 * t.r) * a;', [('t', look), ('a', cov), ('aC', q[4])], -150, -300, F3), '', P.MP_BASE_COLOR)
     inv = E(m, unreal.MaterialExpressionEyeAdaptationInverse, -150, 300)
-    fire = custom(m, 'float h = t.g, u = saturate((Tm - aP.w) / max(aV.w, .001)); float3 c = float3(smoothstep(.02, .42, h) * 1.25, pow(max(h, 0), 1.9) * 1.35, pow(max(h, 0), 4.2) * .95); return c * aE.x * (aE.w > .5 ? 1 - u * u : 1) * t.a * F * .8;', [('t', look), ('aE', q[5]), ('aP', q[0]), ('aV', q[1]), ('Tm', T), ('F', fade)], -150, -100, F3)
+    fire = custom(m, 'float h = t.g, u = saturate((Tm - aP.w) / max(aV.w, .001)); float3 c = float3(smoothstep(.04, .5, h) * 1.5, pow(max(h, 0), 1.6) * .95, pow(max(h, 0), 4.5) * .4); return c * aE.x * (aE.w > .5 ? 1 - u * u : 1) * t.a * F * .8;', [('t', look), ('aE', q[5]), ('aP', q[0]), ('aV', q[1]), ('Tm', T), ('F', fade)], -150, -100, F3)
     g = E(m, unreal.MaterialExpressionMultiply, 100, -100); MEL.connect_material_expressions(fire, '', g, 'A'); MEL.connect_material_expressions(inv, '', g, 'B'); MEL.connect_material_property(g, '', P.MP_EMISSIVE_COLOR); MEL.connect_material_property(E(m, unreal.MaterialExpressionConstant, 100, 200, r=1.0), '', P.MP_ROUGHNESS); MEL.connect_material_property(E(m, unreal.MaterialExpressionConstant, 100, 260, r=0.0), '', P.MP_SPECULAR)
     MEL.recompile_material(m); EAL.save_loaded_asset(m, False)
     # a smoke grenade's cloud: thickness, shade, a random number, size in metres, turn and spin

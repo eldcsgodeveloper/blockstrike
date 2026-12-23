@@ -1,5 +1,6 @@
 #include "BSGame.h"
 #include "Camera/CameraActor.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Dom/JsonObject.h"
@@ -1272,8 +1273,43 @@ void ABSPlayerController::BeginPlay()
 	{
 		LoadMouse();
 		SendWorn();
+#if !WITH_EDITOR
+		// the first time on a new PC: measure it and pick settings it can carry
+		bool bTuned = false;
+		GConfig->GetBool(TEXT("BlockStrike"), TEXT("Tuned"), bTuned, GGameUserSettingsIni);
+		if (UGameUserSettings* Set = !bTuned && GEngine ? GEngine->GetGameUserSettings() : nullptr)
+		{
+			Set->RunHardwareBenchmark();
+			Set->ApplyHardwareBenchmarkResults();
+			Set->SetFullscreenMode(EWindowMode::WindowedFullscreen);
+			Set->SetScreenResolution(Set->GetDesktopResolution());
+			Set->ApplySettings(false);
+			GConfig->SetBool(TEXT("BlockStrike"), TEXT("Tuned"), true, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+#endif
 		UBSAssets* As = UBSAssets::Get(this);
 		bShots = FParse::Param(FCommandLine::Get(), TEXT("BSShots"));
+		FString Net;
+		if (As && FParse::Value(FCommandLine::Get(), TEXT("BSNet="), Net))
+		{
+			bShots = true;
+			NetRole_ = Net == TEXT("host") ? 1 : 2;
+			As->bInMatch = true;
+			if (As->Tour < 0)
+			{
+				As->Tour = 0;
+				if (NetRole_ == 1)
+				{
+					As->bHosting = true;
+					UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=dunes?bslevel=0?listen"));
+				}
+				return;
+			}
+			ServerWear({ NetRole_ == 1 ? TEXT("ak=ak_fire") : TEXT("ak=ch_ak_bull"), TEXT("karambit=kar_fade") }, NetRole_ == 1 ? TEXT("Host") : TEXT("Friend"));
+			ToggleMenu(false);
+			return;
+		}
 		if (bShots && As)
 		{
 			if (As->Tour < 0)
@@ -1286,7 +1322,7 @@ void ABSPlayerController::BeginPlay()
 					One = Line.Split(TEXT(","), &One, &Rest) ? One : Line;
 					As->bSoak = One.RemoveFromEnd(TEXT("+"));
 					As->bInMatch = !One.RemoveFromEnd(TEXT("#"));
-					if (One != As->MapId || As->bSoak || !As->bInMatch)
+					// always from the start: the level that is open now is only the menu's
 					{
 						As->MapId = One;
 						UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + One);
@@ -1711,6 +1747,18 @@ void ABSPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
 	KillT = FMath::Max(0.f, KillT - Dt);
+	if (bShots && FPlatformTime::Seconds() - GStartTime > 1200.0)
+	{
+		// a test that got stuck ends by itself
+		UE_LOG(LogTemp, Error, TEXT("Block Strike: test took too long"));
+		ConsoleCommand(TEXT("quit"));
+		return;
+	}
+	if (NetRole_)
+	{
+		TickNet(Dt);
+		return;
+	}
 	if (bShots)
 	{
 		const UBSAssets* X = UBSAssets::Get(this);
@@ -1910,6 +1958,85 @@ void ABSPlayerController::PlayerTick(float Dt)
 	}
 }
 
+void ABSPlayerController::TickNet(float Dt)
+{
+	const TCHAR* Who = NetRole_ == 1 ? TEXT("host") : TEXT("friend");
+	ShotT += Dt;
+	if (NetRole_ == 2 && GetNetMode() == NM_Standalone)
+	{
+		if (ShotT > 20.f)
+		{
+			ShotT = -100.f;
+			UE_LOG(LogTemp, Display, TEXT("Block Strike: net friend joins"));
+			ClientTravel(TEXT("127.0.0.1"), TRAVEL_Absolute);
+		}
+		return;
+	}
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const ABSPlayerState* Ps = GetPlayerState<ABSPlayerState>();
+	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
+	if (!Gs || !Ps)
+	{
+		return;
+	}
+	const float T = ShotT;
+	if (!Me || Me->bDead)
+	{
+		Spectate(Dt);
+	}
+	if (Me && !Me->bDead && Gs->Phase != EBSPhase::Freeze)
+	{
+		// a small round of everything a player does
+		const float C = FMath::Fmod(T, 24.f);
+		const FRotator Look(0.f, GetControlRotation().Yaw + (C < 8.f ? Dt * 25.f : 0.f), 0.f);
+		SetControlRotation(Look);
+		if (C < 8.f)
+		{
+			Me->AddMovementInput(Look.Vector(), 1.f);
+		}
+		if (C > 3.f && C < 3.f + Dt * 1.5f)
+		{
+			Me->PressJump();
+		}
+		const int32 Want = C < 12.f ? int32(BSGuns::AK) : C < 15.f ? int32(BSGuns::Smoke) : C < 18.f ? int32(BSGuns::HE) : int32(BSGuns::Karambit);
+		if (Me->Held != Want)
+		{
+			Me->Equip(Want);
+		}
+		Me->WantFire((C > 8.5f && C < 9.6f) || (C > 13.f && C < 13.15f) || (C > 16.f && C < 16.15f) || (C > 19.f && C < 19.1f));
+		if (C > 10.f && C < 10.f + Dt * 1.5f)
+		{
+			Me->StartReload();
+		}
+	}
+	NetSay -= Dt;
+	if (NetSay <= 0.f)
+	{
+		NetSay = 2.f;
+		FString S;
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+		{
+			const ABSPlayerState* O = It->GetPlayerState<ABSPlayerState>();
+			S += FString::Printf(TEXT(" [%s %d%s %d,%d hp%d gun%d]"), O ? *O->GetPlayerName() : TEXT("?"), It->Team, It->bDead ? TEXT("x") : TEXT(""), FMath::RoundToInt32(It->GetActorLocation().X), FMath::RoundToInt32(It->GetActorLocation().Y), FMath::RoundToInt32(It->Health), int32(It->Held));
+		}
+		int32 Sm = 0, Nd = 0, Dr = 0;
+		for (TActorIterator<ABSSmoke> It(GetWorld()); It; ++It) { ++Sm; }
+		for (TActorIterator<ABSNade> It(GetWorld()); It; ++It) { ++Nd; }
+		for (TActorIterator<ABSDrop> It(GetWorld()); It; ++It) { ++Dr; }
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: net %s %.0f s, clock %.1f, phase %d, round %d, %d-%d, team %d, smoke %d nade %d drop %d, ping %.0f, worn %d:%s"), Who, T, Gs->Clock(), int32(Gs->Phase), Gs->Round, Gs->ScoreT, Gs->ScoreCT, Ps->Team, Sm, Nd, Dr, Ps->GetPingInMilliseconds(), Ps->Worn.Num(), *S);
+	}
+	if (T > 14.f + ShotN * 9.f && ShotN < 9)
+	{
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("net_%s_%d.png"), Who, ShotN), true, false);
+		++ShotN;
+	}
+	if (T > (NetRole_ == 1 ? 130.f : 95.f))
+	{
+		ShotT = -1000.f;
+		ConsoleCommand(TEXT("quit"));
+	}
+}
+
 void ABSPlayerController::NextOnTour()
 {
 	UBSAssets* As = UBSAssets::Get(this);
@@ -2034,7 +2161,7 @@ void ABSPlayerController::TickSoak(float Dt)
 }
 
 /** Pictures of single things, taken on the first map of a tour. */
-static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("ak"), TEXT("karambit"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("menu"), TEXT("menu_0"), TEXT("menu_1"), TEXT("menu_2"), TEXT("menu_3"), TEXT("menu_4"), TEXT("menu_50"), TEXT("menu_51"), TEXT("menu_52"), TEXT("menu_53"), TEXT("look"), TEXT("coin") };
+static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("ak"), TEXT("karambit"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("menu"), TEXT("menu_0"), TEXT("menu_1"), TEXT("menu_2"), TEXT("menu_3"), TEXT("menu_4"), TEXT("menu_50"), TEXT("menu_51"), TEXT("menu_52"), TEXT("menu_53"), TEXT("look"), TEXT("t_store:eclipse"), TEXT("t_case:kar_fade"), TEXT("t_case2"), TEXT("t_case3"), TEXT("t_look:awp_dragon"), TEXT("t_market"), TEXT("coin") };
 
 void ABSPlayerController::TickShots(float Dt)
 {
@@ -2136,6 +2263,17 @@ void ABSPlayerController::TickShots(float Dt)
 			const_cast<ABSGameState*>(Gs)->CoinAt = Gs->Clock() - (Each - 0.5f) + 1.35f;
 			As->bFps = true;
 		}
+		else if (Do.StartsWith(TEXT("t_")))
+		{
+			// the opening runs on through the next two pictures
+			if (bNew && (!Do.StartsWith(TEXT("t_case")) || Do.Contains(TEXT(":"))))
+			{
+				As->bInMatch = Do == TEXT("t_market");
+				ToggleMenu(true);
+				As->bInMatch = true;
+				Menu->Test(Do.Mid(2));
+			}
+		}
 		else if (Do == TEXT("look") && bNew)
 		{
 			As->MenuTab = 1;
@@ -2209,7 +2347,7 @@ void ABSPlayerController::TickShots(float Dt)
 	if (ShotN <= K && In > Each - 0.5f)
 	{
 		UE_LOG(LogTemp, Display, TEXT("Block Strike: picture %s %d, %.1f frames a second"), *M->Id, K, Frames / FMath::Max(In - 0.8f, 0.01f));
-		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / (Views.IsValidIndex(K) ? FString::Printf(TEXT("%s_%d.png"), *M->Id, K) : FString::Printf(TEXT("x_%s.png"), TourExtra[K - Views.Num()])), K >= Views.Num(), false);
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / (Views.IsValidIndex(K) ? FString::Printf(TEXT("%s_%d.png"), *M->Id, K) : FString::Printf(TEXT("x_%s.png"), *FString(TourExtra[K - Views.Num()]).Replace(TEXT(":"), TEXT("_")))), K >= Views.Num(), false);
 		ShotN = K + 1;
 	}
 	if (In < 0.8f)

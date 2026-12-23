@@ -255,6 +255,10 @@ private:
 	int32 ShotN = 0, Frames = 0, Doing = -1;
 	bool bBoom = false;
 	void TickSoak(float Dt);
+	/** Two copies of the game on one PC play each other and write down what they see. 1 hosts, 2 joins. */
+	void TickNet(float Dt);
+	int32 NetRole_ = 0;
+	float NetSay = 0.f;
 	void Spectate(float Dt);
 	/** The menu's camera: at eye level in the empty map, swaying slowly. */
 	void MenuCam(float Dt);
@@ -279,6 +283,8 @@ private:
 	/** Px is the height of the letters on a 1080-line screen. Align: 0 left, 1 middle, 2 right. Returns the width. */
 	float Say(const FString& S, float X, float Y, const FLinearColor& C, float Px, int32 Align = 0, bool bBold = true);
 	float Wide(const FString& S, float Px, bool bBold = true) const;
+	/** A white outline from the menu pictures, H high. Returns its width. */
+	float Icon(const FString& Name, float X, float Y, float H, const FLinearColor& C, int32 Align = 0);
 	void Plate(float X, float Y, float W, float H, float A = 0.55f);
 	void Scores();
 	void Top(const class ABSGameState* Gs);

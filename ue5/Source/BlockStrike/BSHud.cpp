@@ -10,6 +10,8 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
+#include "Styling/SlateBrush.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Fonts/FontMeasure.h"
@@ -43,6 +45,26 @@ float ABSHUD::Say(const FString& S, float X, float Y, const FLinearColor& C, flo
 	T.SlateFontInfo = F; // the font only says "draw these letters as they come"; this is the face
 	T.EnableShadow(FLinearColor(0.f, 0.f, 0.f, 0.75f * C.A), FVector2D(1.f, 1.f) * FMath::Max(1.f, 1.5f * U));
 	Canvas->DrawItem(T);
+	return W;
+}
+
+float ABSHUD::Icon(const FString& Name, float X, float Y, float H, const FLinearColor& C, int32 Align)
+{
+	UBSAssets* As = UBSAssets::Get(this);
+	const FSlateBrush* B = As ? As->Picture(TEXT("ic_") + Name) : nullptr;
+	UTexture2D* T = B ? Cast<UTexture2D>(B->GetResourceObject()) : nullptr;
+	if (!T || !T->GetResource())
+	{
+		return 0.f;
+	}
+	const float W = H * T->GetSizeX() / FMath::Max(1, T->GetSizeY());
+	X -= W * (Align == 1 ? 0.5f : Align == 2 ? 1.f : 0.f);
+	FCanvasTileItem Under(FVector2D(X + 1.5f * U, Y + 1.5f * U), T->GetResource(), FVector2D(W, H), FLinearColor(0.f, 0.f, 0.f, 0.6f * C.A));
+	Under.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Under);
+	FCanvasTileItem I(FVector2D(X, Y), T->GetResource(), FVector2D(W, H), C);
+	I.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(I);
 	return W;
 }
 
@@ -142,23 +164,26 @@ void ABSHUD::DrawHUD()
 			const float Rw = Say(Other ? FString() : FString::FromInt(Me->GetReserve()), Wd - 52.f * U, Ht - 72.f * U, Dim, 22.f, 2);
 			Say(Other ? FString() : FString::FromInt(Me->GetMag()), Wd - 62.f * U - Rw, Ht - 88.f * U, Me->GetMag() <= Me->Def().Mag / 5 ? Red : Ink, 40.f, 2);
 		}
-		Say(FString(Me->Def().Name).ToUpper(), Wd - 270.f * U, Ht - 74.f * U, Dim, 20.f);
+		{
+			// knives and grenades have the panel to themselves
+			const bool bLong = Me->Def().Slot < 3;
+			Icon(Me->Def().Key, Wd - (bLong ? 272.f : 161.f) * U, Ht - (bLong ? 79.f : 86.f) * U, (bLong ? (Me->Def().Slot == 2 ? 34.f : 29.f) : 44.f) * U, bLong ? Dim : Ink, bLong ? 0 : 1);
+		}
 		if (!Other && Gs->Mode == EBSMode::Bomb)
 		{
 			float X = Wd - 40.f * U;
-			static const TCHAR* Short[] = { TEXT("HE"), TEXT("FLASH"), TEXT("SMOKE") };
-			for (int32 I = 0; I < 3; ++I)
+			for (int32 I = 2; I >= 0; --I)
 			{
 				if (Me->Nades[I] > 0)
 				{
-					X -= Say(Short[I], X, Ht - 122.f * U, Me->Held == BSGuns::HE + I ? Ink : Dim, 18.f, 2) + 16.f * U;
+					X -= Icon(BSGuns::List[BSGuns::HE + I].Key, X, Ht - 136.f * U, 34.f * U, Me->Held == BSGuns::HE + I ? Ink : Dim, 2) + 8.f * U;
 				}
 			}
 		}
 		if (Me->bHasBomb)
 		{
 			const bool bOn = Gs->SiteAt(Me->GetActorLocation()) >= 0;
-			Say(TEXT("C4"), 52.f * U, Ht - 128.f * U, bOn ? Green : Sand, 24.f);
+			Icon(TEXT("c4"), 48.f * U, Ht - 142.f * U, 40.f * U, bOn ? Green : Sand);
 		}
 		// what E would do
 		FString Hint;
@@ -316,32 +341,35 @@ void ABSHUD::Feed(ABSGameState* Gs)
 			continue;
 		}
 		const float A = FMath::Clamp(6.f - F.Age, 0.f, 1.f);
-		FString Mid = F.Gun == BSGuns::Bomb ? FString(TEXT("C4")) : FString(BSGuns::List[FMath::Min<int32>(F.Gun, BSGuns::Num - 1)].Name);
-		FString More;
-		if (F.Flags & 1) { More += TEXT("  SMOKE"); }
-		if (F.Flags & 2) { More += TEXT("  NO SCOPE"); }
-		if (F.Flags & 4) { More += TEXT("  AIR"); }
-		if (F.Flags & 8) { More += TEXT("  WALL"); }
-		const FString Hs = F.bHead ? FString(TEXT("HS")) : FString();
-		const float G = 12.f * U, Wk = Wide(F.Killer, Px), Wm = Wide(Mid, Px - 2.f), Wo = Wide(More, Px - 6.f), Wh = Wide(Hs, Px - 4.f), Wv = Wide(F.Victim, Px);
-		const float W = Wk + Wm + Wo + (Wh > 0.f ? Wh + G * 1.6f : 0.f) + Wv + G * (F.Killer.IsEmpty() ? 3.f : 4.f);
+		// what did it, and how: outlines, nothing to read
+		TArray<FString, TInlineAllocator<8>> L;
+		if (F.Flags & 4) { L.Add(TEXT("air")); }
+		if (F.Flags & 2) { L.Add(TEXT("noscope")); }
+		L.Add(F.Gun == BSGuns::Bomb ? FString(TEXT("c4")) : FString(BSGuns::List[FMath::Min<int32>(F.Gun, BSGuns::Num - 1)].Key));
+		if (F.Flags & 1) { L.Add(TEXT("smoke_through")); }
+		if (F.Flags & 8) { L.Add(TEXT("wall")); }
+		if (F.bHead) { L.Add(TEXT("head")); }
+		UBSAssets* As = UBSAssets::Get(this);
+		const float G = 10.f * U, Hi = 22.f * U, Wk = Wide(F.Killer, Px), Wv = Wide(F.Victim, Px);
+		float W = Wk + Wv + G * (F.Killer.IsEmpty() ? 2.f : 3.f);
+		for (const FString& N : L)
+		{
+			const FSlateBrush* B = As ? As->Picture(TEXT("ic_") + N) : nullptr;
+			W += (B ? Hi * B->ImageSize.X / FMath::Max(1.f, float(B->ImageSize.Y)) : 0.f) + G;
+		}
 		float X = Wd - 30.f * U - W;
-		Plate(X, Y, W, 32.f * U, 0.6f * A);
+		Plate(X, Y, W, 34.f * U, 0.6f * A);
 		X += G;
 		if (!F.Killer.IsEmpty())
 		{
 			X += Say(F.Killer, X, Y + 3.f * U, A_(Side(F.KillerTeam), A), Px) + G;
 		}
-		X += Say(Mid, X, Y + 5.f * U, A_(Ink, A), Px - 2.f);
-		X += Say(More, X, Y + 8.f * U, A_(Dim, A), Px - 6.f) + G;
-		if (Wh > 0.f)
+		for (const FString& N : L)
 		{
-			DrawRect(A_(Red, A), X, Y + 6.f * U, Wh + G * 0.8f, 20.f * U);
-			Say(Hs, X + G * 0.4f, Y + 7.f * U, A_(Ink, A), Px - 4.f);
-			X += Wh + G * 1.6f;
+			X += Icon(N, X, Y + 6.f * U, Hi, A_(N == TEXT("head") ? FLinearColor(0.95f, 0.25f, 0.18f) : Ink, A)) + G;
 		}
 		Say(F.Victim, X, Y + 3.f * U, A_(Side(F.VictimTeam), A), Px);
-		Y += 38.f * U;
+		Y += 40.f * U;
 	}
 }
 

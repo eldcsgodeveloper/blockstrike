@@ -68,6 +68,10 @@ public:
 	UFUNCTION() void OnRep_Found() { Repaint(); }
 	/** The finish on one of his weapons. */
 	FString Wears(int32 Item) const;
+	/** Every machine builds the map for itself, so the floor has no name the others know. A soldier therefore never
+	    stands "on" anything as far as the network is concerned; otherwise the host's corrections would be thrown away. */
+	using ACharacter::SetBase;
+	virtual void SetBase(FMovementBaseInterfaceData* Under, const FName Bone = NAME_None, bool bTell = true) override { Super::SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, bTell); }
 	/** Planting or defusing since this moment of the host's clock; 0 when he isn't. */
 	UPROPERTY(Replicated) float UseSince = 0.f;
 	/** Can't be hurt until then. */

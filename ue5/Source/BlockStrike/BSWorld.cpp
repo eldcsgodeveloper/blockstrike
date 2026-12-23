@@ -462,6 +462,7 @@ void ABSWorld::Light()
 	FPostProcessSettings& Q = P->Settings;
 #define BS_SET(Name, Value) Q.bOverride_##Name = true; Q.Name = Value
 	BS_SET(AutoExposureMinBrightness, Num(TEXT("evMin"), -1.0));
+	ABSFx::Gain = FMath::Clamp(FMath::Pow(2.f, float(Num(TEXT("evMin"), 1.0)) - 1.f), 0.2f, 1.2f);
 	BS_SET(AutoExposureMaxBrightness, Num(TEXT("evMax"), 3.0));
 	BS_SET(AutoExposureBias, Num(TEXT("bias"), 0.0));
 	BS_SET(AutoExposureSpeedUp, 4.f);

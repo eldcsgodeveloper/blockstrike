@@ -38,5 +38,6 @@ private:
 	FString Finish_;
 	int32 Item_ = -1;
 	FQuat Pose = FQuat::Identity;
+	FVector Middle = FVector::ZeroVector;
 	float Yaw = 0.f, Pitch = 0.f, Idle = 9.f, Seen = 0.f, Near = 1.f, Size = 50.f;
 };

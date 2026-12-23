@@ -104,7 +104,7 @@ void ABSFx::Light(const FVector& At, float Lumens, float Radius, float Life)
 	Lamp->SetWorldLocation(At);
 	Lamp->SetAttenuationRadius(Radius);
 	Lamp->SetLightColor(FLinearColor(1.f, 0.78f, 0.5f));
-	LampK = Lumens;
+	LampK = Lumens * Gain;
 	LampT = LampLife = Life;
 }
 
