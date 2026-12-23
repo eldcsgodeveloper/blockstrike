@@ -4,3 +4,5 @@
 - **Impacts, rubble, blasts, thunder:** Kenney (kenney.nl) and other CC0 1.0 packs from the lavender.pet collection, gathered in https://github.com/Robj1925/free-sfx-library
 
 `cases.ogg` (opening a case): latches, hinges, hatches and drops from the same packs as above, layered with our own synthesised pulses and chords (`dev/sound/cases.py`).
+
+`brk.ogg` (glass, lamps, wood, doors, pots and boxes breaking): built from the same packs by `dev/sound/brk.py`.

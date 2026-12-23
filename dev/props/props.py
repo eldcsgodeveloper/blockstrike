@@ -575,6 +575,68 @@ def cawn():
     for u in (-93, 0, 93): tube([(u, 45, 0), (u, -1, 110)], 1.2, 'forged', 8); tube([(u, -20, 0), (u, 12, 80)], 1, 'forged', 7)
     tube([(-96, -1, 110), (96, -1, 110)], 1.3, 'forged', 8)
 JOBS.update(mashra=(mashra, 1024, 3600, 40), adoor=(adoor, 1024, 2200, 40), louvwin=(louvwin, 1024, 1500, 40), grilwin=(grilwin, 512, 1500, 40), balc=(balc, 512, 1900, 50), dish=(dish, 512, 900, 40), cawn=(cawn, 512, 2200, 60))
+# ---------- the training house (1.31.0) ----------
+MAT.update(plyD=('b08d5e', '9a784c', .82, 0, 0, 'cfae7c', .5, .55, .35, .08), stud=('b9965f', 'a5834e', .88, 0, 0, 'd0b07c', .4, .5, .3, .12), papT=('cdbf9c', 'c2b38e', .92, 0, 0, 'd8ccb0', .1, .35, .5, .02), papB=('1b1c1d', '232425', .9, 0, 0, '3a3a38', .3, .3, .5, .02), sofaG=('4f4a3c', '433f34', .95, 0, 0, '6d6650', .35, .7, 1.4, .3), plateW=('d2d0c8', 'c6c4bb', .5, .2, .2, '83868a', .9, .4, .3, .05), orangeP=('b4511c', 'a04615', .6, .1, .2, '7d7a74', .8, .4, .3, .05))
+def khdoor():
+    # one leaf of a breaching door, hinge edge at u=0: ply on a batten frame, kicked and patched
+    bx(0, 94, 2, 214, -1.1, 1.1, 'plyD', .25)
+    for s in S2:
+        for u1, u2, v1, v2 in ((0, 9, 2, 214), (85, 94, 2, 214), (9, 85, 2, 13), (9, 85, 203, 214), (9, 85, 100, 111)): bx(u1, u2, v1, v2, min(s*1.1, s*3.4), max(s*1.1, s*3.4), 'stud', .35)
+        q = bx(-59, 59, -4.5, 4.5, min(s*1.1, s*3.2), max(s*1.1, s*3.2)); bevel(q, .3); q.data.transform(Matrix.Translation((47, 0, 56)) @ Matrix.Rotation(-math.atan2(86, 76)*s, 4, 'Y')); t(q, 'stud')
+        bx(14, 80, 14, 34, min(s*1.1, s*1.5), max(s*1.1, s*1.5), 'steel', .1); bx(78, 92, 92, 120, min(s*3.4, s*3.8), max(s*3.4, s*3.8), 'steel', .15)
+        tube([(85, 98, s*3.6), (85, 99, s*7.4), (85, 113, s*7.4), (85, 114, s*3.6)], .9, 'dark', 9); bolts([(80, 94), (90, 94), (80, 118), (90, 118), (17, 17), (77, 17), (17, 31), (77, 31)], .6, 'dark', .5, x=s*3.9 if s > 0 else -4.4)
+    for v in (26, 108, 190): bx(-1.5, 16, v-3.2, v+3.2, -3.9, 3.9, 'dark', .3); t(rod(v-5, v+5, 1.4, 0, 0, 12, 'v', -1), 'steel')
+def khframe():
+    # the opening a pair of leaves hangs in: 2 m wide, posts, header and a sill strip
+    for s in S2: bx(s*96-4 if s > 0 else -100, 100 if s > 0 else -92, 0, 290, -6, 6, 'stud', .5)
+    bx(-96, 96, 217, 226, -6, 6, 'stud', .5); bx(-96, 96, 281, 290, -6, 6, 'stud', .5)
+    for x in S2: bx(-95, 95, 220, 288, min(x*4, x*5.8), max(x*4, x*5.8), 'plyD', .2)
+    bx(-96, 96, 0, 1.2, -7, 7, 'steel', .3)
+def target():
+    # a paper silhouette stapled to battens in a timber stand
+    for s in S2: bx(s*17-1.9, s*17+1.9, 4, 168, -1, 1, 'stud', .3); bx(s*17-2.2, s*17+2.2, 0, 4.4, -26, 26, 'stud', .4); q = bx(-1.6, 1.6, -19, 19, -.9, .9); bevel(q, .3); t(place(q, s*17, 15, 11, .75), 'stud'); q = bx(-1.6, 1.6, -19, 19, -.9, .9); bevel(q, .3); t(place(q, s*17, 15, -11, -.75), 'stud')
+    bx(-26, 26, 2.2, 6, -1.9, 1.9, 'stud', .3); bx(-23, 23, 70, 166, 1, 1.5, 'papT')
+    P = [(-20, 72), (20, 72), (20, 112), ['q', 20, 128, 8, 131], (6, 134), ['q', 13, 140, 11, 150], ['q', 9, 161, 0, 161], ['q', -9, 161, -11, 150], ['q', -13, 140, -6, 134], (-8, 131), ['q', -20, 128, -20, 112]]
+    t(plate(P, .16, 1.62), 'papB')
+    for r in (14, 9, 4): t(ring([[1.7, r], [1.86, r], [1.86, r-.7], [1.7, r-.7], [1.7, r]], 104, 0, 34, 'x'), 'papT', 30)
+    t(ring([[1.7, 4.6], [1.86, 4.6], [1.86, 4.1], [1.7, 4.1], [1.7, 4.6]], 148, 0, 24, 'x'), 'papT', 30)
+def popper():
+    # a steel plate rack: five plates on a beam
+    for s in S2: bx(s*78-3, s*78+3, 0, 96, -3, 3, 'dark', .5); bx(s*78-4, s*78+4, 0, 3, -28, 28, 'dark', .5); tube([(s*78, 58, -2), (s*78, 3, -24)], 1.6, 'dark', 8)
+    bx(-82, 82, 92, 98, -4, 4, 'orangeP', .6); bx(-82, 82, 98, 99, 3, 16, 'orangeP', .2)
+    for k in range(5): u = -62+k*31; t(ring([[-.6, 10], [-.4, 10.2], [.4, 10.2], [.6, 10]], 116, -1, 30, 'x', u), 'plateW' if k % 2 else 'orangeP', 30); bx(u-3, u+3, 97, 108, -1.5, -.4, 'steel', .2); t(rod(u-5, u+5, 1.3, 99.6, -1, 10), 'steel')
+def barric():
+    # a barricade to shoot from: ply with ports at three heights, on a braced frame
+    o = bx(-98, 98, 4, 190, -1, 1); cut(o, plate([(-70, 58), (-34, 58), (-34, 84), (-70, 84)], 12), plate([(30, 100), (66, 100), (66, 136), (30, 136)], 12), plate([(-76, 128), (-22, 144), (-22, 164), (-76, 148)], 12), plate([(34, 22), (74, 22), (74, 44), (34, 44)], 12)); t(o, 'plyD', 20)
+    for s in S2: bx(s*93-4.5, s*93+4.5, 4, 190, 1, 9.5, 'stud', .4)
+    for v1, v2 in ((4, 13), (181, 190), (88, 97)): bx(-88, 88, v1, v2, 1, 5, 'stud', .4)
+    bx(-4.5, 4.5, 13, 88, 1, 9, 'stud', .4); bx(-4.5, 4.5, 97, 181, 1, 9, 'stud', .4)
+    for s in (-88, 0, 88): bx(s-4.5, s+4.5, 0, 4.4, -58, 58, 'stud', .4); q = bx(-4, 4, -44, 44, -1.9, 1.9); bevel(q, .4); t(place(q, s, 40, 31, .74), 'stud')
+    for u in range(-90, 91, 30): bolts([(u, 9), (u, 186)], .8, 'dark', .3, x=-1.4)
+    for u, v in ((-60, 20), (10, 60), (70, 160)): bx(u-10, u+10, v-6, v+6, -1.5, -1, 'papT')
+def tyrewall():
+    # tyres stacked and sand filled, two by two, four high
+    R = random.Random(9)
+    for i in S2:
+        for k in S2:
+            for z in range(4):
+                u, x = i*46+R.uniform(-2, 2), k*46+R.uniform(-2, 2); r = R.uniform(43, 46); h = 23; v = z*h+h/2+.5
+                prof = [[-h/2+2, 26], [-h/2, 33], [-h/2+1.5, r-5], [-h/2+5, r-.8], [-3, r], [3, r], [h/2-5, r-.8], [h/2-1.5, r-5], [h/2, 33], [h/2-2, 26], [0, 24], [-h/2+2, 26]]
+                o = ring(prof, 0, 0, 34, 'v'); o.data.transform(Matrix.Translation((u, -x, v)) @ Matrix.Rotation(R.uniform(0, 6), 4, 'Z')); t(o, 'rubber', 40)
+                for a in range(17): q = bx(-1.5, 1.5, -7.5, 7.5, -.6, 1.1); q.data.transform(Matrix.Translation((u, -x, v)) @ Matrix.Rotation(a*math.pi*2/17, 4, 'Z') @ Matrix.Translation((0, -r, 0)) @ Matrix.Rotation(.35 if a % 2 else -.35, 4, 'Y')); t(q, 'rubber')
+            t(ring([[0, 25], [84, 25], [87, 14], [88, 1]], 0, k*46, 20, 'v', i*46), 'gravel', 60)
+def khsofa():
+    bx(-96, 96, 10, 34, -40, 40, 'sofaG', 4, 3); bx(-96, 96, 30, 90, 18, 42, 'sofaG', 7, 3)
+    for s in S2: bx(s*88-10, s*88+10, 12, 64, -42, 40, 'sofaG', 6, 3); bx(min(s*2, s*76), max(s*2, s*76), 33, 50, -40, 20, 'sofaG', 5, 3); q = bx(-35, 35, -20, 20, -7, 7); bevel(q, 6, 3); t(place(q, s*39, 68, 12, -.22), 'sofaG'); [bx(s*84-3, s*84+3, 0, 11, x-3, x+3, 'dark', .5) for x in (-34, 34)]
+    q = bx(-22, 22, -14, 14, -4, 4); bevel(q, 3, 3); t(place(q, -58, 58, -6, -.9, .2, .3), 'canvasR')
+def khtable():
+    # a heavy table thrown on its side for cover, with an ammo box and a lamp cord round it
+    bx(-94, 94, 2, 92, -3, 3, 'oak', .8); bx(-84, 84, 12, 82, 3, 11, 'stud', .5)
+    for s in S2:
+        for v in (14, 80): bx(s*78-4, s*78+4, v-4, v+4, 3, 74, 'stud', .8)
+        bx(s*78-2, s*78+2, 18, 76, 40, 44, 'stud', .4)
+    bx(-30, 22, 0, 24, 18, 44, 'green', 1); bx(-31, 23, 20, 26, 17, 45, 'green', .8); tube([(-10, 27, 30), (-10, 31, 26), (4, 31, 26), (4, 27, 30)], .7, 'dark', 7)
+JOBS.update(khdoor=(khdoor, 1024, 1500, 40), khframe=(khframe, 512, 500, 60), target=(target, 1024, 1900, 40), popper=(popper, 512, 2200, 40), barric=(barric, 1024, 1800, 60), tyrewall=(tyrewall, 1024, 5200, 60), khsofa=(khsofa, 1024, 2200, 50), khtable=(khtable, 1024, 1500, 50))
 for n in sys.argv[1:]:
     clear(); f, px, tr, sz = JOBS[n]
     try: f(); finish(n, px, tr, sz)
