@@ -28,7 +28,7 @@ function fatal(msg, err) {
 }
 process.on('uncaughtException', err => { if (BS.onCrash) BS.onCrash(err); fatal('unexpected error', err); });
 
-const CORE_VERSION = '1.31.0';
+const CORE_VERSION = '1.32.0';
 const VERSION = BS.version || CORE_VERSION;
 const START_PORT = Number(process.env.BS_PORT || process.env.PORT || process.argv[2] || 27015);
 const PORTS = [START_PORT, 27016, 27017, 27018, 27019, 27020, 28015, 28960, 29015, 31415, 37015, 41015, 0];

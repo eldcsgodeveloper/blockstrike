@@ -1,15 +1,15 @@
 {
- "version": "1.31.0",
+ "version": "1.32.0",
  "launcher": 2,
- "notes": "Things break: windows shatter, lamps go out, crates splinter. New Kill House with real plywood walls, targets and doors you can breach.",
+ "notes": "Night on Harbor, rain on Tramline and snowfall on Alpine. Wet streets with reflections, and walls and ground that no longer repeat.",
  "files": {
   "game": {
-   "path": "releases/1.31.0/index.html",
-   "sha256": "425fbadb0db4f2c05f04d801927eabb66642b66c6709c9cf10725992471ff405"
+   "path": "releases/1.32.0/index.html",
+   "sha256": "0acecf9b0729e6052409a48059acd9f497ca06ca56c58677c0c3102dd06dfe3a"
   },
   "core": {
-   "path": "releases/1.31.0/core.js",
-   "sha256": "d68940f0d7fbafea455c7208f30809d204177478fc1b2034a23f736af8d9edfe"
+   "path": "releases/1.32.0/core.js",
+   "sha256": "681ed93d0b55392cc7b0f93a637090f79909e2c405f240b784cede801dcb611e"
   }
  },
  "zip": ""

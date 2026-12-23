@@ -229,6 +229,7 @@ button:focus-visible,.side:focus-visible,#sens:focus-visible{outline:3px solid #
       <div id="mapRow">
         <div class="lbl">Map</div>
         <div class="dd" id="mapDD"><button class="ddBtn" id="mapBtn" aria-haspopup="listbox" aria-expanded="false"></button><div class="ddList" id="mapList" role="listbox" hidden></div></div>
+        <div class="seg" id="wxSeg" style="margin-top:8px" hidden></div>
       </div>
       <div class="botsRow" id="botsRow"><div class="lbl">Bots</div><div class="seg" id="diffSeg"><button data-d="easy">Easy</button><button data-d="normal" class="on">Normal</button><button data-d="hard">Hard</button></div></div>
       <p class="sumLine" id="modeTag"></p>
@@ -1031,9 +1032,18 @@ const SAFE = {
   duel: [[13, 8, 14, 11, '#'], [12, 6, 12, 7, '#'], [15, 6, 15, 7, '#'], [12, 12, 12, 13, '#'], [15, 12, 15, 13, '#']],
 };
 for (const id in SAFE) { const g0 = MAPS[id].grid; MAPS[id].grid = () => { const g = g0(); for (const [x0, z0, x1, z1, c] of SAFE[id]) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) g[z][x] = c; return g; }; }
+// the same map under another sky: [id, base, name, what the base is called, what this is called]
+const VARIANTS = [['harbor_night', 'harbor', 'Harbor', 'Day', 'Night'], ['tramline_rain', 'tramline', 'Tramline', 'Dry', 'Rain'], ['alpine_snow', 'alpine', 'Alpine', 'Clear', 'Snowfall']];
+for (const [id, b, n, , v] of VARIANTS) MAPS[id] = { ...MAPS[b], name: `${n} · ${v}`, base: b, wx: id, hidden: true };
+const baseOf = id => (MAPS[id] && MAPS[id].base) || id;
+// what each changes in its map's light. wet: how wet the ground is; fall: what comes down
+const WXV = {
+  harbor_night: { pic: ['sky_night', 0.5989, 0.2976, 0.34, 0.95, 0.12], smoke: null, sunCol: 0xa8c0ee, sunInt: 1.5, sky: 0x6f8cc0, gnd: 0x2a303a, hemi: 1.15, exp: 1.5, con: 1.06, sat: 0.86, fog: [0x1a2230, 40, 210], bloom: 0.55, skyCol: ['#0c1626', '#1e2c44', '#33425a'], sky2: { zen: '#0c1524', hor: '#2b3950', haze: 0.8, cover: 0.2, glow: 0.5, bright: 0.6, gnd: '#10141b', sun: '#cfe0ff' }, grade: { lift: 0.02, grain: 0.034, sh: [0.86, 0.98, 1.16], hi: [1.06, 1.0, 0.92] }, wet: 0.8, lamps: true, room: 0.12, air: 0.008, lvA: 0.022, lvR: 0.4 },
+  tramline_rain: { pic: ['sky_tramline', 0.05, 1.2, 0.5, 0.4, 0.6], smoke: [[-0.8, 18, 95, 8]], sunCol: 0xd4dce6, sunInt: 0.5, sky: 0xb4bec9, gnd: 0x6a6c70, hemi: 3.2, exp: 1.42, con: 1.07, sat: 0.74, fog: [0x858d94, 14, 120], bloom: 0.35, sky2: { zen: '#6d757c', hor: '#959b9f', haze: 1, cover: 0.95, glow: 0.05, bright: 0.8, gnd: '#54565a' }, grade: { lift: 0.035, grain: 0.03, sh: [0.93, 1.0, 1.08], hi: [1.0, 1.0, 0.98] }, wet: 1, fall: 'rain', air: 0.012 },
+  alpine_snow: { pic: ['sky_tramline', 0.05, 1.2, 0.86, 0.25, 0.9], pano: null, sunCol: 0xe6eef8, sunInt: 0.4, sky: 0xc4d2e2, gnd: 0xc6d0da, hemi: 1.75, exp: 0.92, con: 1.03, sat: 0.72, fog: [0xc4ced8, 6, 78], bloom: 0.36, sky2: { zen: '#b4c0cc', hor: '#cdd6de', haze: 1, cover: 1, glow: 0.05, bright: 1, gnd: '#c0cad4' }, grade: { lift: 0.04, grain: 0.022, sh: [0.95, 1.0, 1.06], hi: [1.0, 1.0, 1.0] }, snow: false, fall: 'snow', air: 0.014 } };
 let curMap = 'dunes', W = 0, H = 0, GR = [], HM = null, MAT = null, SITES = [];
 function setGrid(id) {
-  curMap = id; GR = MAPS[id].grid(); H = GR.length; W = GR[0].length;
+  curMap = id; { const T = themeOf(MAPS[id].theme); T.light0 = T.light0 || T.light; T.light = MAPS[id].wx ? { ...T.light0, ...WXV[MAPS[id].wx] } : T.light0; } GR = MAPS[id].grid(); H = GR.length; W = GR[0].length;
   HM = new Float32Array(W * H); MAT = new Uint8Array(W * H);
   const [hb, hv] = MAPS[id].wall || [5, 3], th = themeOf(MAPS[id].theme);
   const acc = {};
@@ -1152,13 +1162,13 @@ function envScene(name) {
 // post-processing: render the world to a multisampled HDR target, then grade it (contrast, saturation, vignette)
 const postRT = new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType }); postRT.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
 const postMat = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: postRT.texture }, tBloom: { value: null }, tAir: { value: null }, airK: { value: 0 }, bloom: { value: 0.3 }, sat: { value: 0.92 }, con: { value: 1.08 }, vig: { value: 0.32 }, tint: { value: new THREE.Vector3(1, 1, 1) },
+  uniforms: { tDiffuse: { value: postRT.texture }, tBloom: { value: null }, tAir: { value: null }, airK: { value: 0 }, tWet: { value: null }, wetK: { value: 0 }, bloom: { value: 0.3 }, sat: { value: 0.92 }, con: { value: 1.08 }, vig: { value: 0.32 }, tint: { value: new THREE.Vector3(1, 1, 1) },
     shT: { value: new THREE.Vector3(0.97, 1.0, 1.04) }, hiT: { value: new THREE.Vector3(1.05, 1.0, 0.93) }, lift: { value: 0.03 }, grain: { value: 0.03 }, gtime: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse, tBloom, tAir; uniform float airK, sat, con, vig, bloom, lift, grain, gtime; uniform vec3 tint, shT, hiT; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse, tBloom, tAir, tWet; uniform float wetK, airK, sat, con, vig, bloom, lift, grain, gtime; uniform vec3 tint, shT, hiT; varying vec2 vUv;
     float gh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb; if (airK > .5) { vec4 a = texture2D(tAir, vUv); c = c * a.a + a.rgb; } c = (c + texture2D(tBloom, vUv).rgb * bloom) * tint;
+      vec3 c = texture2D(tDiffuse, vUv).rgb; if (wetK > .5) { vec4 r = texture2D(tWet, vUv); c = mix(c, r.rgb, r.a); } if (airK > .5) { vec4 a = texture2D(tAir, vUv); c = c * a.a + a.rgb; } c = (c + texture2D(tBloom, vUv).rgb * bloom) * tint;
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, sat);
       c *= mix(shT, hiT, smoothstep(0.02, 0.7, l));           // cool shadows, warm sunlit highlights
@@ -1424,7 +1434,7 @@ function usePhoto(mat, id, o = {}) {
 // Models, skies and trees are CC0 from Poly Haven, cut down for the game (dev/look has the recipes). They stream in after the map
 // is built; until then, or with photo materials off, the hand-built props stand in. Collision never depends on what has loaded.
 // ======================================================================
-const LOOK_REF = '4d5150777b71487608fcb7f675b13213cb2c5f9a';
+const LOOK_REF = '6bbe4f169031c9a6c12d618bd09f9943ddee9e1d';
 const lookBases = d => [d + '/', `https://cdn.jsdelivr.net/gh/eldcsgodeveloper/blockstrike@${LOOK_REF}/${d}/`, `https://raw.githubusercontent.com/eldcsgodeveloper/blockstrike/${LOOK_REF}/${d}/`];
 const propsOn = () => !(settings.vid && settings.vid.photo === false) && !window.__BS_NOREAL;
 const envTexCache = {};
@@ -1503,7 +1513,7 @@ function lookBegin() { lookId++; MODELS.length = 0; FBL = []; DECALS.length = 0;
 function lookEnd(theme, T) {
   const id = lookId, out = T.light.outdoor, G = new THREE.Group(), FB = new THREE.Group(); FB.userData.bake = true; mapGroup.add(G, FB);
   if (FBL.length) { mergeList(FBL, FB); applyBake([FB], T); } if (!(propsOn() && MODELS.ready)) doorsDraw();
-  if (out || T.indoor) { WX.k.value.set(...(T.light.wear || [0.6, 0.6, 0.5, 1])); WX.dirt.value.set(T.light.dirt || '#b9a27c'); mapGroup.traverse(o => { if (o.isMesh && T.mats.includes(o.material)) weather(o.material); }); }
+  if (out || T.indoor) { WX.k.value.set(...(T.light.wear || [0.6, 0.6, 0.5, 1])); WX.dirt.value.set(T.light.dirt || '#b9a27c'); mapGroup.traverse(o => { if (o.isMesh && T.mats.includes(o.material)) { if (theme === 'alpine' && [0, 7, 8, 13].includes(T.mats.indexOf(o.material))) o.material.userData.rnd = 1; weather(o.material); } }); }
   if (!propsOn()) return;
   if (MODELS.length) { if (MODELS.ready) { drawModels(G, T); mapGroup.remove(FB); } else { const L = MODELS.slice(); loadProps().then(() => { if (id !== lookId) return; MODELS.length = 0; MODELS.push(...L); drawModels(G, T); mapGroup.remove(FB); FB.traverse(o => o.geometry && o.geometry.dispose()); }).catch(() => {}); } }
   if (!out && !T.indoor) return;
@@ -1524,27 +1534,49 @@ function skyPhoto(name, Lg) {
   envTex(S[0] + '.jpg', true, false).then(t => {
     if (id !== lookId) return;
     SKYU.pic.value = t; SKYU.picSun.value.set(S[1], S[2]); SKYU.picAmt.value.set(S[3], S[4], S[5], 0); SKYU.picOn.value = 1;
-    if (!envCache[name] || !envCache[name].photo) { const e = envFromSky(name); e.photo = true; }
-    scene.environment = envCache[name];
+    const key = name + (MAPS[curMap].wx || ''); if (!envCache[key] || !envCache[key].photo) { const e = envFromSky(key); e.photo = true; }
+    scene.environment = envCache[key];
   }).catch(() => {});
 }
 // ---- wear: big soft tone changes that break up tiling, dust blown against walls, dirt rising from the ground and rain streaks ----
-const WX = { n: { value: null }, dirt: { value: new THREE.Color('#b9a27c') }, k: { value: new THREE.Vector4(0.6, 0.6, 0.5, 1) } };
+// photos without a pattern that has to line up: these can be shifted about
+const WX_RND = /plaster|concrete_(wall|floor|layers)|cracked_concrete|dirty_concrete|castle_wall_slates|stone_wall|rustic_stone|mud|sand|rock|trail|asphalt|cobblestone|dry_ground|forrest|rusty_metal_04/;
+// shared by the surfaces and the reflections, so both agree where the puddles are. wxC: height and roof of every cell. wxW: wetness, time, rain
+const WX_GLSL = `uniform sampler2D wxN, wxC; uniform vec3 wxW;
+float wxPud(vec2 p) { vec4 a = texture2D(wxN, p * .023 + .13), b = texture2D(wxN, p * .11 + .41); return smoothstep(.535, .60, a.r * .62 + b.g * .38); }
+float wxOpen(vec3 p) { vec2 c = p.xz * .5, s = vec2(textureSize(wxC, 0)); if (c.x < 0. || c.y < 0. || c.x >= s.x || c.y >= s.y) return 1.; vec4 q = texelFetch(wxC, ivec2(c), 0); return p.y > q.g ? 1. : step(90., q.g); }
+// rings from raindrops: each cell of a loose grid gets a drop at its own time
+vec2 wxRip(vec2 p) { vec2 o = vec2(0.); for (int k = 0; k < 2; k++) { vec2 q = p * (k == 0 ? 3.1 : 4.7) + float(k) * 7.3, c = floor(q); for (int i = 0; i < 4; i++) { vec2 g = c + vec2(i & 1, i >> 1), h = fract(sin(vec2(dot(g, vec2(127.1, 311.7)), dot(g, vec2(269.5, 183.3)))) * 43758.5453); float t = fract(wxW.y * 1.1 + h.x * 7.), n = floor(wxW.y * 1.1 + h.x * 7.); h = fract(h + n * vec2(.37, .71)); vec2 d = q - g - h * .7 + .35; float l = length(d); o += d / max(l, .02) * sin((l - t * .62) * 34.) * smoothstep(.10, .0, abs(l - t * .62)) * (1. - t) * .16; } } return o; }
+`;
+const WX = { w: { value: new THREE.Vector3() }, c: { value: null }, n: { value: null }, dirt: { value: new THREE.Color('#b9a27c') }, k: { value: new THREE.Vector4(0.6, 0.6, 0.5, 1) } };
 function wearNoise() {
   const S = 256, d = new Uint8Array(S * S * 4), oct = [[4, 5], [8, 4], [24, 3], [6, 5]];
   for (let c = 0; c < 4; c++) { const [p0, n] = oct[c], f = new Float32Array(S * S); let lo = 9, hi = -9; for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { let a = 0.5, s = 0, p = p0; for (let k = 0; k < n; k++) { s += a * vnoise(x / S * p, y / S * p, p, 900 + c * 17 + k); a *= 0.55; p *= 2; } f[y * S + x] = s; if (s < lo) lo = s; if (s > hi) hi = s; } for (let i = 0; i < S * S; i++) d[i * 4 + c] = (f[i] - lo) / (hi - lo) * 255; }
   const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
+const wxRnd = m => m.userData.photo ? WX_RND.test(m.userData.photo) : !!m.userData.rnd;
 function weather(m) {
   if (m.userData.wx || !m.isMeshStandardMaterial) return; m.userData.wx = true; if (!WX.n.value) WX.n.value = wearNoise();
   m.onBeforeCompile = s => {
-    s.uniforms.wxN = WX.n; s.uniforms.wxD = WX.dirt; s.uniforms.wxK = WX.k;
+    const rnd = wxRnd(m); s.uniforms.wxW = WX.w; s.uniforms.wxC = WX.c; s.uniforms.wxN = WX.n; s.uniforms.wxD = WX.dirt; s.uniforms.wxK = WX.k;
     s.vertexShader = 'varying vec3 vWP, vWN;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWP = (modelMatrix * vec4(position, 1.0)).xyz; vWN = normal;');
-    s.fragmentShader = 'uniform sampler2D wxN; uniform vec3 wxD; uniform vec4 wxK; varying vec3 vWP, vWN;\n' + s.fragmentShader.replace('#include <map_fragment>', `
+    s.fragmentShader = WX_GLSL + (rnd ? '#define WX_RND\n' : '') + `uniform vec3 wxD; uniform vec4 wxK; varying vec3 vWP, vWN; float wxWet = 0., wxP = 0., wxF = 0.; vec4 wxO = vec4(0.);
+// two copies of the photo, shifted by an amount that changes from patch to patch: no repeat to see
+vec4 wxT(sampler2D s, vec2 uv) {
+#ifdef WX_RND
+  vec2 a = dFdx(uv), b = dFdy(uv); return mix(textureGrad(s, uv + wxO.xy, a, b), textureGrad(s, uv + wxO.zw, a, b), wxF);
+#else
+  return texture2D(s, uv);
+#endif
+}
+` + s.fragmentShader.replace('#include <map_fragment>', `
   bool wxG = abs(vWN.y) > 0.5; vec2 wp = wxG ? vWP.xz : vec2(abs(vWN.x) > 0.5 ? vWP.z : vWP.x, vWP.y);
   vec4 w1 = texture2D(wxN, wp * 0.017 + 0.13), w2 = texture2D(wxN, wp * 0.09 + 0.41), w3 = texture2D(wxN, wp * 0.43);
+  #ifdef WX_RND
+    { float l = texture2D(wxN, wp * 0.021 + 0.37).b * 9., i = floor(l), f = l - i; wxO = vec4(sin(vec2(3., 7.) * i), sin(vec2(3., 7.) * (i + 1.))); wxF = smoothstep(.35, .65, f); }
+  #endif
   #ifdef USE_MAP
-    vec4 smp = texture2D(map, vMapUv);
+    vec4 smp = wxT(map, vMapUv);
     if (wxG) smp = mix(smp, texture2D(map, vMapUv * 0.39 + 0.27), smoothstep(0.35, 0.75, w2.r) * 0.55);   // a second scale hides the repeat
     diffuseColor *= smp;
   #endif
@@ -1561,9 +1593,12 @@ function weather(m) {
     diffuseColor.rgb = mix(diffuseColor.rgb, wxD * 0.62, clamp(lo * 1.15, 0.0, 1.0) * wxK.y);
     float st = texture2D(wxN, vec2(wp.x * 0.33, vWP.y * 0.012)).a * texture2D(wxN, vec2(wp.x * 1.3 + 0.2, vWP.y * 0.03)).r;
     diffuseColor.rgb *= 1.0 - wxK.z * smoothstep(0.30, 0.62, st) * 0.5;
-  }`);
+  }
+  if (wxW.x > 0.) { wxWet = wxW.x * wxOpen(vWP); if (vWN.y > .5) wxP = vWP.y < .05 ? wxPud(vWP.xz) * wxWet : 0.; else wxWet *= .75; diffuseColor.rgb *= 1. - .30 * wxWet * (vWN.y > .5 ? 1. : .6); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.6, .62, .65), wxP); }`)
+      .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )', 'wxT(roughnessMap, vRoughnessMapUv)') + '\nroughnessFactor = mix(roughnessFactor, roughnessFactor * .42, wxWet); roughnessFactor = mix(roughnessFactor, .035, wxP);')
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(/texture2D\( normalMap, vNormalMapUv \)/g, 'wxT(normalMap, vNormalMapUv)') + '\nif (wxP > 0.) { vec2 rp = wxW.z > .5 ? wxRip(vWP.xz) : vec2(0.); normal = normalize(mix(normal, normalize((viewMatrix * vec4(rp.x, 1., rp.y, 0.)).xyz), wxP)); }');
   };
-  m.customProgramCacheKey = () => 'wear1'; m.needsUpdate = true;
+  m.customProgramCacheKey = () => 'wear2' + wxRnd(m); m.needsUpdate = true;
 }
 // ---- decals: stains, tyre tracks, cracks, dust, streaks, bullet holes, posters, scorch marks (one 4x2 sheet, one draw call) ----
 const DECALS = [];
@@ -2677,6 +2712,48 @@ function outdoorDecor(theme, T) {
 }
 // falling snow: a box of flakes that follows the camera and wraps around it
 let snowFx = null;
+// ---- weather (1.32.0): what falls is moved entirely by the graphics card, in a box that travels with you, and stops at roofs ----
+let fallFx = null;
+function wxBegin(T) {
+  const L = T.light, d = new Float32Array(W * H * 4); for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { const i = (z * W + x) * 4, c = T.ceil; d[i] = hAt(x, z); d[i + 1] = c && (!c.only || c.only(x, z)) ? c.h : 99; }
+  if (WX.c.value) WX.c.value.dispose(); const t = WX.c.value = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; WX.w.value.set(L.wet || 0, 0, L.fall === 'rain' ? 1 : 0); if (!WX.n.value) WX.n.value = wearNoise();
+  fallFx = null; if (L.fall && settings.gfx !== 'low') fallFx = makeFall(L.fall);
+}
+function makeFall(kind) {
+  const rain = kind === 'rain', N = rain ? 6000 : 12000, M = rain ? 900 : 0, g = new THREE.InstancedBufferGeometry(), a = new Float32Array((N + M) * 4); for (let i = 0; i < N + M; i++) { a[i * 4] = Math.random(); a[i * 4 + 1] = Math.random(); a[i * 4 + 2] = Math.random(); a[i * 4 + 3] = i < N ? Math.random() : -1 - Math.random(); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('aR', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = N + M;
+  const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { wxC: WX.c, wxW: WX.w, cam: { value: new THREE.Vector3() }, col: { value: new THREE.Color(rain ? 0xaab4bf : 0xf2f6fb) } }, defines: rain ? { RAIN: 1 } : {}, side: THREE.DoubleSide, transparent: true, depthWrite: false, fog: false,
+    vertexShader: `attribute vec4 aR; uniform vec3 cam, wxW; uniform sampler2D wxC; varying vec2 vU; varying float vA, vS;
+      vec2 cell(vec2 p) { vec2 c = floor(p * .5), s = vec2(textureSize(wxC, 0)); if (c.x < 0. || c.y < 0. || c.x >= s.x || c.y >= s.y) return vec2(0., 99.); return texelFetch(wxC, ivec2(c), 0).rg; }
+      void main() { vU = position.xy; vS = 0.; vec3 B = vec3(BOX, HGT, BOX), p; float t = wxW.y;
+        if (aR.w < 0.) { // where a drop lands: a small crown
+          float k = t * 2.6 + aR.y * 9., f = fract(k), n = floor(k); vec2 h = fract(aR.xz + n * vec2(.618, .414)) * 20.; p.xz = cam.xz + mod(h - cam.xz, 20.) - 10.; vec2 c = cell(p.xz); p.y = max(c.x, 0.) + .03; vS = 1.; vA = c.y > 90. ? (1. - f) * .34 : 0.; float s = .010 + f * .022; vec4 v = viewMatrix * vec4(p, 1.); v.xy += position.xy * vec2(s, s * 1.5) + vec2(0., s); gl_Position = projectionMatrix * v; if (c.x > 8.) gl_Position = vec4(2.); return; }
+        vec3 V = vec3(WIND, -FALL * (.8 + .4 * aR.w), .35 * WIND), q = aR.xyz * B + V * t;
+        #ifndef RAIN
+          q.x += sin(t * .9 + aR.w * 40.) * .35; q.z += cos(t * .7 + aR.w * 57.) * .35;
+        #endif
+        p = cam + mod(q - cam, B) - B * vec3(.5, .35, .5); vec2 c = cell(p.xz); vec3 d = p - cam; float l = length(d); vA = (c.y > 90. || p.y > c.y ? 1. : 0.) * step(c.x, p.y) * smoothstep(BOX * .5, BOX * .34, l) * smoothstep(.4, 1.1, l);
+        #ifdef RAIN
+          vec3 n = normalize(V), s = normalize(cross(n, d)); p += n * position.y * .3 + s * position.x * (.0016 + l * .0008); vA *= .34; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+        #else
+          vec4 v = viewMatrix * vec4(p, 1.); v.xy += position.xy * (.012 + .020 * aR.w * aR.w); vA *= .92; gl_Position = projectionMatrix * v;
+        #endif
+      }`.replace(/BOX/g, rain ? '26.' : '30.').replace(/HGT/g, rain ? '14.' : '15.').replace(/WIND/g, rain ? '1.6' : '2.1').replace(/FALL/g, rain ? '11.' : '1.25'),
+    fragmentShader: `uniform vec3 col; varying vec2 vU; varying float vA, vS; void main() { float a = vS > .5 ? smoothstep(1., .0, length(vU * vec2(1. + .5 * (1. - vU.y), 1.))) :
+      #ifdef RAIN
+        (1. - vU.x * vU.x) * (1. - vU.y * vU.y);
+      #else
+        smoothstep(1., .25, length(vU));
+      #endif
+      a *= vA; if (a < .004) discard; gl_FragColor = vec4(col * BR, a); }`.replace('BR', rain ? '.95' : '1.') }));
+  m.frustumCulled = false; m.renderOrder = 4; mapGroup.add(m); return m;
+}
+// lamps for a map at night: over doors and along walls, each a real light in the light grid, and each can be shot out
+function nightLamps(P) {
+  const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]]; let k = 0; const put = [];
+  for (let z = 1; z < H - 1; z++) for (let x = 1; x < W - 1; x++) { if (GR[z][x] !== '#' && GR[z][x] !== 'D' || hAt(x, z) < 3) continue; for (const [dx, dz] of N4) { if (!walkC(x + dx, z + dz) || !walkC(x + 2 * dx, z + 2 * dz)) continue; const q = hsh(x * 13 + dx * 5 + 3, z * 7 + dz * 11 + 5); if (q % 4 || put.some(([a, b]) => Math.hypot(a - x, b - z) < 4.2)) continue; put.push([x, z]);
+    const o = dx + dz; P.at((x + 0.5 + dx * 0.5) * CELL, (z + 0.5 + dz * 0.5) * CELL, dx ? Math.PI / 2 : 0); P.box('steelDark', 0.1, 0.1, 0.42, 0, 3.06, o * 0.2); P.cyl('steelDark', 0.1, 0.24, 0.16, 0, 2.98, o * 0.4, 14); P.box('lampOn', 0.2, 0.05, 0.2, 0, 2.89, o * 0.4); glowAt(x, z, 11); BRK.wall.set((z + dz) * W + x + dx, z * W + x); } }
+}
 function makeSnow() {
   const N = 2600, pos = new Float32Array(N * 3), vel = new Float32Array(N);
   for (let i = 0; i < N; i++) { pos[i * 3] = rand(-22, 22); pos[i * 3 + 1] = rand(0, 14); pos[i * 3 + 2] = rand(-22, 22); vel[i] = rand(0.7, 1.5); }
@@ -2790,21 +2867,21 @@ function propKit(list0) {
     geo(geo, mat, x, y, z, ry, rx, rz) { return put(geo, mat, x, y, z, ry, rx, rz); },
   };
 }
-const BRK = { on: false, glass: new Map(), lamps: [], props: [], wood: new Map(), dark: new Set(), undo: [], dead: null, panel: null };
+const BRK = { on: false, glass: new Map(), lamps: [], props: [], wood: new Map(), dark: new Set(), wall: new Map(), undo: [], dead: null, panel: null };
 const BRK_GLASS = new Set(['glassDark', 'glassWarm', 'homeG', 'winU']), BRK_LAMP = new Set(['lampOn', 'lampOnC']), BRK_PROP = { cardboard_box_01: ['box', 3], potted_plant_04: ['pot', 1], potted_plant_02: ['pot', 1], onggi: ['pot', 1], plastic_crate_02: ['box', 4], wall_clock: ['lamp', 1], security_camera_01: ['lamp', 1], target: ['wood', 7], popper: ['ding', 1e9] };
 function brkAdd(kind, g, a, n, b) {
   const cell = Math.floor((b.min.z + b.max.z) / 2 / CELL) * W + Math.floor((b.min.x + b.max.x) / 2 / CELL), G = { g, a, n, b: b.clone(), cell, hit: false }; if (kind === 2) { G.b.expandByScalar(0.07); BRK.lamps.push(G); return; }
   if (Math.max(b.max.x - b.min.x, b.max.z - b.min.z) > 4) return; const L = BRK.glass.get(cell); if (L) L.push(G); else BRK.glass.set(cell, [G]);
 }
 function brkBegin(T) { // a new map: forget the old one's pieces
-  BRK.on = true; BRK.glass.clear(); BRK.wood.clear(); BRK.lamps.length = BRK.props.length = BRK.undo.length = 0; BRK.dark.clear(); BRK.dead = BRK.panel = null; const c = T.ceil; if (!c || c.only || T.indoor === 'tube') return;
+  BRK.on = true; BRK.glass.clear(); BRK.wood.clear(); BRK.lamps.length = BRK.props.length = BRK.undo.length = 0; BRK.dark.clear(); BRK.wall.clear(); BRK.dead = BRK.panel = null; const c = T.ceil; if (!c || c.only || T.indoor === 'tube') return;
   BRK.panel = (x, z) => !(T.indoor === 'office' && hallOf(x, z)) && GR[z] && hAt(x, z) < c.h - 0.01 && c.every(x, z);
   const m = T.mats[24], M = BRK.dead = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ map: (m && m.map) || null, color: m && m.map ? 0xffffff : 0x4a4d4e, roughness: 0.8 }), 48); M.count = 0; M.frustumCulled = false; ceilGroup.add(M);
 }
 function brkReset() { // a new round: everything whole again
   for (let i = BRK.undo.length - 1; i >= 0; i--) { const [at, a, L] = BRK.undo[i]; at.array.set(L, a); at.addUpdateRange(a, L.length); at.needsUpdate = true; } if (BRK.undo.length) STILL.dirty = true; BRK.undo.length = 0; BRK.wood.clear();
   for (const L of BRK.glass.values()) for (const G of L) G.hit = false; for (const K of BRK.props) if (K.gone || K.hp !== BRK_PROP[K.name][1]) { K.gone = false; K.hp = BRK_PROP[K.name][1]; } if (BRK.dead) BRK.dead.count = 0;
-  if (BRK.dark.size) { const D = LV.D && LV.D.tC, lamp = LV.T && LV.T.light.lamp || 8.5; for (const i of BRK.dark) if (D && D.image.data.length > i * 4) D.image.data[i * 4 + 2] = lamp; if (D) D.needsUpdate = true; BRK.dark.clear(); if (LV.k > 5) LV.k = 5; }
+  if (BRK.dark.size) { const D = LV.D && LV.D.tC, lamp = LV.T && LV.T.light.lamp || 8.5; for (const i of BRK.dark) if (D && D.image.data.length > i * 4) { if (BRK.wall.has(i)) { const w = BRK.wall.get(i); D.image.data[w * 4 + 3] = -(GLOWS.get((w / W | 0) * 1000 + w % W) || 0); } else D.image.data[i * 4 + 2] = lamp; } if (D) D.needsUpdate = true; BRK.dark.clear(); if (LV.k > 5) LV.k = 5; }
 }
 function mergeList(list, grp, shadow = true) {
   const by = new Map();
@@ -3617,7 +3694,7 @@ function lvStart(T) { // describe the map to the graphics card and start over
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { const i = (z * W + x) * 4, h = hAt(x, z), mi = MAT[z * W + x], low = ce && ce.low && ce.low[GR[z][x]], roof = ce && (!ce.only || ce.only(x, z)); C[i] = h; C[i + 1] = roof ? (low ? low[0] : ce.h) : 99; if (roof && h >= C[i + 1] - 0.01) C[i + 1] = 99;
     C[i + 2] = roof && h < C[i + 1] ? low ? (Lg.lamp || 8.5) * 0.45 : ce.every(x, z) ? (Lg.lamp || 8.5) : 0 : 0; C[i + 3] = T.indoor === 'office' && mi === 10 ? 1 : -(GLOWS.get(z * 1000 + x) || 0);
     A.set(lvAlbedo(T.mats[h > 0 ? (T.top[mi] ?? mi) : mi] || T.mats[0]), i); B.set(lvAlbedo(T.mats[mi] || T.mats[1]), i); }
-  for (const i of BRK.dark) C[i * 4 + 2] = 0;
+  for (const i of BRK.dark) { C[i * 4 + 2] = 0; if (BRK.wall.has(i)) C[BRK.wall.get(i) * 4 + 3] = 0; }
   for (const [k, d] of [['tC', C], ['tA', A], ['tW', B]]) { if (D[k]) D[k].dispose(); D[k] = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.FloatType); D[k].needsUpdate = true; lvBake.uniforms[k].value = D[k]; }
   const nx = W * CELL, nz = H * CELL; LV.U.lvN.value.set(nx, nz, LV_NY); if (!LV.a || LV.a.width !== nx * LV_NY || LV.a.height !== nz * 3) { for (const t of [LV.a, LV.b]) if (t) t.dispose(); const mk = () => new THREE.WebGLRenderTarget(nx * LV_NY, nz * 3, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false }); LV.a = mk(); LV.b = mk(); }
   const U = lvBake.uniforms, col = h => new THREE.Color(h), v = (c, k) => new THREE.Vector3(c.r * k, c.g * k, c.b * k), I = Lg.hemi / Math.PI; U.uG.value.set(W, H); U.uSun.value.copy(SUN_DIR); U.uSunE.value.copy(v(col(Lg.sunCol), Lg.outdoor ? Lg.sunInt : 0));
@@ -3659,6 +3736,19 @@ function renderAir() {
   U.sOn.value = sun.castShadow && S.map && Lg.outdoor ? 1 : 0; if (S.map) U.tS.value = S.map.texture; U.sM.value.copy(S.matrix); U.sD.value.copy(SUN_DIR); U.sC.value.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity * 0.45); U.dens.value = Lg.air ?? (Lg.outdoor ? 0.0055 : 0.008); U.amb.value = Lg.outdoor ? 0.22 : 0.6;
   fsPass(airMat, airA); airBlur.uniforms.t.value = airA.texture; airBlur.uniforms.tD.value = postRT.depthTexture; airBlur.uniforms.px.value.set(1 / airA.width, 1 / airA.height); airBlur.uniforms.nf.value.set(camera.near, camera.far); fsPass(airBlur, airB);
 }
+// wet ground: every pixel of a puddle or a damp street looks along its mirror direction through the picture that was just drawn
+const ssrRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+const ssrMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: fsVert, uniforms: { tC: { value: null }, tD: { value: null }, iP: { value: new THREE.Matrix4() }, P: { value: new THREE.Matrix4() }, cW: { value: new THREE.Matrix4() }, vM: { value: new THREE.Matrix4() }, wxN: WX.n, wxC: WX.c, wxW: WX.w },
+  fragmentShader: WX_GLSL + `uniform sampler2D tC, tD; uniform mat4 iP, P, cW, vM; varying vec2 vUv;
+  vec3 at(vec2 uv){ vec4 q = iP * vec4(vec3(uv, texture2D(tD, uv).r) * 2. - 1., 1.); return q.xyz / q.w; }
+  void main(){ gl_FragColor = vec4(0.); float z = texture2D(tD, vUv).r; if (z > .99999) return; vec3 V = at(vUv); if (V.z < -48.) return; vec3 X = (cW * vec4(V, 1.)).xyz; if (X.y > .06) return; float w = wxW.x * wxOpen(X); if (w < .02) return;
+    float pd = wxPud(X.xz); vec2 rp = pd > .1 && wxW.z > .5 ? wxRip(X.xz) * smoothstep(16., 4., -V.z) : vec2(0.); vec3 N = normalize((vM * vec4(rp.x * pd, 1., rp.y * pd, 0.)).xyz), I = normalize(V), R = reflect(I, N); float F = .03 + .97 * pow(1. - max(dot(-I, N), 0.), 5.), k = F * mix(.32, 1., pd) * w * smoothstep(48., 30., -V.z); if (k < .012 || R.z > .3) return;
+    float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), st = .16, t = st * (.4 + n), pt = 0.; vec2 uv; bool hit = false;
+    for (int i = 0; i < 26; i++) { vec3 q = V + R * t; if (q.z > -.05) break; vec4 c = P * vec4(q, 1.); uv = c.xy / c.w * .5 + .5; if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) break; float d = at(uv).z - q.z; if (d > 0. && d < .35 + t * .14) { hit = true; break; } pt = t; st *= 1.2; t += st; }
+    if (!hit) return; for (int i = 0; i < 4; i++) { float m = (pt + t) * .5; vec3 q = V + R * m; vec4 c = P * vec4(q, 1.); vec2 u = c.xy / c.w * .5 + .5; if (at(u).z - q.z > 0.) { t = m; uv = u; } else pt = m; }
+    vec2 e = smoothstep(vec2(0.), vec2(.08), uv) * smoothstep(vec2(0.), vec2(.08), 1. - uv); float s = (1. - pd) * .012 + .0012; vec3 C = vec3(0.); for (int i = -2; i <= 2; i++) C += min(texture2D(tC, uv + vec2((n - .5) * s * .6, float(i) * s)).rgb, vec3(12.)) * .2;
+    gl_FragColor = vec4(C, k * e.x * e.y); }` });
+function renderWet() { const U = ssrMat.uniforms; U.tC.value = postRT.texture; U.tD.value = postRT.depthTexture; U.iP.value.copy(camera.projectionMatrixInverse); U.P.value.copy(camera.projectionMatrix); U.cW.value.copy(camera.matrixWorld); U.vM.value.copy(camera.matrixWorldInverse); if (ssrRT.width !== airA.width || ssrRT.height !== airA.height) ssrRT.setSize(airA.width, airA.height); fsPass(ssrMat, ssrRT); }
 let curCeil = null;
 const ceilAt = (x, z) => { if (!curCeil) return 99; if (curCeil.only && !curCeil.only(Math.floor(x / CELL), Math.floor(z / CELL))) return 99; const lw = curCeil.low && curCeil.low[charAtW(x, z)]; return lw ? lw[0] : curCeil.h; };
 function buildMapMeshes() {
@@ -3687,7 +3777,7 @@ function buildMapMeshes() {
     if (drew) { PR[z * W + x] = 1; PF[z * W + x] = fl; for (const b of PCOL) PBOXES.push(b); }
   }
   PCOL = null; buildPB(PR); doorsBegin(theme);
-  mapDetails(kit, theme);
+  mapDetails(kit, theme); if (T.light.lamps) nightLamps(kit);
   const hVis = (x, z) => (x >= 0 && z >= 0 && x < W && z < H && PR[z * W + x]) ? 0 : hAt(x, z);
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
     if (PR[z * W + x]) { const x0 = x * CELL, x1 = x0 + CELL, z0 = z * CELL, z1 = z0 + CELL; quad(PF[z * W + x], [[x0, 0, z0], [x0, 0, z1], [x1, 0, z1], [x1, 0, z0]], [0, 1, 0], [x, z, x, z + 1, x + 1, z + 1, x + 1, z], [0.62, 0.62, 0.62, 0.62]); continue; }
@@ -3795,7 +3885,7 @@ function buildMapMeshes() {
   SUN_DIR.set(...Lg.sun).normalize();
   sun.castShadow = !!Lg.outdoor; // indoors the sun barely reaches the floor: skip the shadow pass (it redraws every character)
   sun.color.setHex(Lg.sunCol); sun.intensity = Lg.sunInt; hemi.color.setHex(Lg.sky); hemi.groundColor.setHex(Lg.gnd); hemi.intensity = Lg.hemi;
-  scene.environment = envFor(MAPS[curMap].theme); vmScene.environment = envFor('studio');
+  scene.environment = envFor(MAPS[curMap].wx ? 'studio' : MAPS[curMap].theme); wxBegin(T); vmScene.environment = envFor('studio');
   postMat.uniforms.tint.value.set(...(Lg.tint || [1, 1, 1])); postMat.uniforms.sat.value = Lg.sat ?? 0.82; postMat.uniforms.con.value = Lg.con ?? 1.1;
   const G = Lg.grade || {}; postMat.uniforms.shT.value.set(...(G.sh || [0.97, 1.0, 1.04])); postMat.uniforms.hiT.value.set(...(G.hi || [1.05, 1.0, 0.93])); postMat.uniforms.lift.value = G.lift ?? 0.03; postMat.uniforms.grain.value = G.grain ?? 0.028;
   { const K = Lg.sky2 || {}, sc = Lg.skyCol || ['#5a9be0', '#a9cbe6', '#dce6e8'];
@@ -5067,7 +5157,7 @@ function setVerb() {
 // REAL RECORDINGS (dev/sound has the recipe and the credits). The generated sounds further down are only the stand-in until these arrive.
 // ======================================================================
 // Guns: the Free Firearm Sound Library (CC0). Boots, voices, cloth and stings: Oculus Audio Pack 01 (CC BY 4.0). Impacts: CC0 packs.
-const SND_REF = '4d5150777b71487608fcb7f675b13213cb2c5f9a', SNDX = {"brk":{"brk.glass":[[0.0,1.7],[1.76,1.7],[3.52,1.7]],"brk.lamp":[[5.28,1.0],[6.34,1.0]],"brk.wood":[[7.4,1.1],[8.56,1.1],[9.72,1.1]],"brk.door":[[10.88,1.7],[12.64,1.7]],"brk.pot":[[14.4,1.1],[15.56,1.1]],"brk.box":[[16.72,0.5],[17.28,0.5]]},"cases":{"case.thud":[[0.0,1.71]],"case.latch1":[[1.77,1.01]],"case.latch2":[[2.84,1.02577]],"case.creak":[[3.92577,2.21]],"case.step1":[[6.19577,2.35]],"case.step2":[[8.60577,2.48]],"case.step3":[[11.14577,2.68]],"case.step4":[[13.88577,2.88]],"case.step5":[[16.82577,3.08]],"case.tease":[[19.96577,1.7]],"case.dark":[[21.72577,2.62]],"case.blue":[[24.40577,2.21]],"case.purple":[[26.67577,3.71]],"case.pink":[[30.44577,5.17]],"case.red":[[35.67577,6.58]],"case.gold":[[42.31577,8.79998]]},"guns_own":{"own.ak":[[0.0,1.7],[1.76,1.7],[3.52,1.7],[5.28,1.7]],"own.m4":[[7.04,1.0],[8.1,1.0],[9.16,1.0],[10.22,1.0]],"own.awp":[[11.28,3.2],[14.54,3.2],[17.8,3.2],[21.06,3.2]],"own.deagle":[[24.32,2.0],[26.38,2.0],[28.44,2.0],[30.5,2.0]]},"guns_world":{"near.ak":[[0.0,1.3005],[1.3605,1.3005],[2.721,1.3005]],"near.m4":[[4.0815,0.94788],[5.08938,0.94788],[6.09725,0.94788]],"near.awp":[[7.10513,2.52683],[9.69196,2.52683]],"near.deagle":[[12.27879,1.81875],[14.15754,1.81875]],"far.ak":[[16.03629,2.4045],[18.50079,2.4045],[20.96529,2.4045]],"far.m4":[[23.42979,1.58346],[25.07325,1.58346]],"far.awp":[[26.71671,3.794],[30.57071,3.794],[34.42471,3.794]],"far.deagle":[[38.27871,2.73183],[41.07054,2.73183]]},"hands":{"hand.rel_ak":[[0.0,2.45]],"hand.rel_m4":[[2.51,3.0]],"hand.rel_deagle":[[5.57,2.2]],"hand.rel_awp":[[7.83,3.6]],"hand.rel_r700":[[11.49,3.6]],"hand.bolt_awp":[[15.15,1.5]],"hand.bolt_r700":[[16.71,1.5]],"hand.dry":[[18.27,0.23],[18.56,0.23]],"hand.zoom":[[18.85,0.12],[19.03,0.12]]},"foley":{"ui.click":[[0.0,0.14],[0.2,0.14],[0.4,0.14],[0.6,0.14]],"ui.switch":[[0.8,0.25],[1.11,0.25]],"ui.equip":[[1.42,0.524]],"ui.reveal_low":[[2.004,1.36]],"ui.reveal_high":[[3.424,2.095]],"foot.concrete":[[5.579,0.26],[5.899,0.26],[6.219,0.26],[6.539,0.26],[6.859,0.26]],"foot.stone":[[7.179,0.26],[7.499,0.26],[7.819,0.26],[8.139,0.26],[8.459,0.26]],"foot.tile":[[8.779,0.26],[9.099,0.26],[9.419,0.26],[9.739,0.26],[10.059,0.26]],"foot.rubber":[[10.379,0.26031],[10.69931,0.26],[11.01931,0.26],[11.33931,0.26],[11.65931,0.26]],"foot.sand":[[11.97931,0.32546],[12.36477,0.37679],[12.80156,0.37948],[13.24104,0.34883],[13.64987,0.31869]],"foot.gravel":[[14.02856,0.297],[14.38556,0.3286],[14.77417,0.32769],[15.16185,0.30948],[15.53133,0.28131]],"foot.carpet":[[15.87265,0.41104],[16.34369,0.41887],[16.82256,0.45106],[17.33363,0.26],[17.65363,0.42142]],"foot.snow":[[18.13504,0.31444],[18.50948,0.37708],[18.94656,0.37117],[19.37773,0.36435],[19.80208,0.34527]],"foot.wood":[[20.20735,0.26],[20.52735,0.26],[20.84735,0.26],[21.16735,0.26],[21.48735,0.26]],"foot.metal":[[21.80735,0.26],[22.12735,0.26948],[22.45683,0.26],[22.77683,0.28898],[23.12581,0.26]],"foot.land_hard":[[23.44581,0.54202],[24.04783,0.7]],"foot.land_soft":[[24.80783,0.7],[25.56783,0.7]],"foot.land_wood":[[26.32783,0.54202],[26.92985,0.7]],"foot.land_metal":[[27.68985,0.54202],[28.29188,0.7]],"foot.land_snow":[[29.05187,0.54202],[29.6539,0.7]],"foot.gear":[[30.4139,0.8],[31.2739,0.52202],[31.85592,0.8],[32.71592,0.8]],"body.hit":[[33.57592,0.47046],[34.10637,0.44894],[34.61531,0.38702],[35.06233,0.50004]],"body.head":[[35.62237,0.504],[36.18637,0.504],[36.75037,0.52404]],"body.kill":[[37.33442,0.64],[38.03442,0.64],[38.73442,0.64]],"body.hurt":[[39.43442,0.61769],[40.1121,0.754],[40.9261,0.46]],"body.die":[[41.4461,1.02002],[42.52613,1.404],[43.99012,1.404],[45.45412,1.02002],[46.53415,1.404],[47.99815,1.35]],"blade.swish":[[49.40815,0.43806],[49.90621,0.49312],[50.45933,0.45025],[50.96958,0.44658],[51.47617,0.43152],[51.96769,0.48796]],"blade.stab":[[52.51565,0.44894],[53.02458,0.38702],[53.4716,0.50004]],"blade.clink":[[54.03165,0.41],[54.50165,0.34496],[54.9066,0.41]],"blade.draw":[[55.3766,0.45],[55.8866,0.45]],"blade.flick":[[56.3966,0.102],[56.5586,0.102],[56.7206,0.102],[56.8826,0.102]],"imp.rock":[[57.0446,0.619],[57.7236,0.34996],[58.13356,0.619],[58.81256,0.27606],[59.14863,0.33867]],"imp.metal":[[59.54729,0.55158],[60.15888,0.6],[60.81887,0.51525],[61.39413,0.6],[62.05412,0.53431]],"imp.wood":[[62.64844,0.2575],[62.96594,0.2575],[63.28344,0.33894]],"imp.snap":[[63.68238,0.308],[64.05038,0.308],[64.41837,0.308]],"imp.case":[[64.78638,0.21346],[65.05983,0.19806],[65.3179,0.3],[65.6779,0.19146],[65.92935,0.53048]],"imp.bounce":[[66.51983,0.33785],[66.91769,0.26385],[67.24154,0.28669]],"bomb.bag":[[67.58823,0.9054],[68.55362,0.9054]],"bomb.key":[[69.51902,0.092],[69.67102,0.092],[69.82302,0.092]],"bomb.lid":[[69.97502,1.234]],"bomb.tool":[[71.26902,0.554],[71.88302,0.45387],[72.3969,0.36398],[72.82088,0.3]],"bomb.snip":[[73.18088,0.12]],"bomb.kit":[[73.36087,0.94471]],"bomb.off":[[74.36558,1.325]]},"big":{"big.boom":[[0.0,6.0]],"big.flash":[[6.06,2.00163]],"big.smoke":[[8.12162,3.63]]},"music":{"music.win":[[0.0,2.48631],[2.54631,3.44329]],"music.lose":[[6.0496,2.73675],[8.84635,3.56508]],"music.rank":[[12.47144,3.88979]]},"ambience":{"amb.wind":[[0.0,14.5]],"amb.cold":[[14.56,14.5]],"amb.sea":[[29.12,14.5]],"amb.machine":[[43.68,14.5]],"amb.city":[[58.24,14.5]],"amb.trees":[[72.8,14.5]],"amb.room":[[87.36,14.5]]}};
+const SND_REF = '6bbe4f169031c9a6c12d618bd09f9943ddee9e1d', SNDX = {"wx":{"amb.rain":[[0.0,14.5]],"amb.thunder":[[14.56,7.0],[21.62,4.52056],[26.20056,7.0]]},"brk":{"brk.glass":[[0.0,1.7],[1.76,1.7],[3.52,1.7]],"brk.lamp":[[5.28,1.0],[6.34,1.0]],"brk.wood":[[7.4,1.1],[8.56,1.1],[9.72,1.1]],"brk.door":[[10.88,1.7],[12.64,1.7]],"brk.pot":[[14.4,1.1],[15.56,1.1]],"brk.box":[[16.72,0.5],[17.28,0.5]]},"cases":{"case.thud":[[0.0,1.71]],"case.latch1":[[1.77,1.01]],"case.latch2":[[2.84,1.02577]],"case.creak":[[3.92577,2.21]],"case.step1":[[6.19577,2.35]],"case.step2":[[8.60577,2.48]],"case.step3":[[11.14577,2.68]],"case.step4":[[13.88577,2.88]],"case.step5":[[16.82577,3.08]],"case.tease":[[19.96577,1.7]],"case.dark":[[21.72577,2.62]],"case.blue":[[24.40577,2.21]],"case.purple":[[26.67577,3.71]],"case.pink":[[30.44577,5.17]],"case.red":[[35.67577,6.58]],"case.gold":[[42.31577,8.79998]]},"guns_own":{"own.ak":[[0.0,1.7],[1.76,1.7],[3.52,1.7],[5.28,1.7]],"own.m4":[[7.04,1.0],[8.1,1.0],[9.16,1.0],[10.22,1.0]],"own.awp":[[11.28,3.2],[14.54,3.2],[17.8,3.2],[21.06,3.2]],"own.deagle":[[24.32,2.0],[26.38,2.0],[28.44,2.0],[30.5,2.0]]},"guns_world":{"near.ak":[[0.0,1.3005],[1.3605,1.3005],[2.721,1.3005]],"near.m4":[[4.0815,0.94788],[5.08938,0.94788],[6.09725,0.94788]],"near.awp":[[7.10513,2.52683],[9.69196,2.52683]],"near.deagle":[[12.27879,1.81875],[14.15754,1.81875]],"far.ak":[[16.03629,2.4045],[18.50079,2.4045],[20.96529,2.4045]],"far.m4":[[23.42979,1.58346],[25.07325,1.58346]],"far.awp":[[26.71671,3.794],[30.57071,3.794],[34.42471,3.794]],"far.deagle":[[38.27871,2.73183],[41.07054,2.73183]]},"hands":{"hand.rel_ak":[[0.0,2.45]],"hand.rel_m4":[[2.51,3.0]],"hand.rel_deagle":[[5.57,2.2]],"hand.rel_awp":[[7.83,3.6]],"hand.rel_r700":[[11.49,3.6]],"hand.bolt_awp":[[15.15,1.5]],"hand.bolt_r700":[[16.71,1.5]],"hand.dry":[[18.27,0.23],[18.56,0.23]],"hand.zoom":[[18.85,0.12],[19.03,0.12]]},"foley":{"ui.click":[[0.0,0.14],[0.2,0.14],[0.4,0.14],[0.6,0.14]],"ui.switch":[[0.8,0.25],[1.11,0.25]],"ui.equip":[[1.42,0.524]],"ui.reveal_low":[[2.004,1.36]],"ui.reveal_high":[[3.424,2.095]],"foot.concrete":[[5.579,0.26],[5.899,0.26],[6.219,0.26],[6.539,0.26],[6.859,0.26]],"foot.stone":[[7.179,0.26],[7.499,0.26],[7.819,0.26],[8.139,0.26],[8.459,0.26]],"foot.tile":[[8.779,0.26],[9.099,0.26],[9.419,0.26],[9.739,0.26],[10.059,0.26]],"foot.rubber":[[10.379,0.26031],[10.69931,0.26],[11.01931,0.26],[11.33931,0.26],[11.65931,0.26]],"foot.sand":[[11.97931,0.32546],[12.36477,0.37679],[12.80156,0.37948],[13.24104,0.34883],[13.64987,0.31869]],"foot.gravel":[[14.02856,0.297],[14.38556,0.3286],[14.77417,0.32769],[15.16185,0.30948],[15.53133,0.28131]],"foot.carpet":[[15.87265,0.41104],[16.34369,0.41887],[16.82256,0.45106],[17.33363,0.26],[17.65363,0.42142]],"foot.snow":[[18.13504,0.31444],[18.50948,0.37708],[18.94656,0.37117],[19.37773,0.36435],[19.80208,0.34527]],"foot.wood":[[20.20735,0.26],[20.52735,0.26],[20.84735,0.26],[21.16735,0.26],[21.48735,0.26]],"foot.metal":[[21.80735,0.26],[22.12735,0.26948],[22.45683,0.26],[22.77683,0.28898],[23.12581,0.26]],"foot.land_hard":[[23.44581,0.54202],[24.04783,0.7]],"foot.land_soft":[[24.80783,0.7],[25.56783,0.7]],"foot.land_wood":[[26.32783,0.54202],[26.92985,0.7]],"foot.land_metal":[[27.68985,0.54202],[28.29188,0.7]],"foot.land_snow":[[29.05187,0.54202],[29.6539,0.7]],"foot.gear":[[30.4139,0.8],[31.2739,0.52202],[31.85592,0.8],[32.71592,0.8]],"body.hit":[[33.57592,0.47046],[34.10637,0.44894],[34.61531,0.38702],[35.06233,0.50004]],"body.head":[[35.62237,0.504],[36.18637,0.504],[36.75037,0.52404]],"body.kill":[[37.33442,0.64],[38.03442,0.64],[38.73442,0.64]],"body.hurt":[[39.43442,0.61769],[40.1121,0.754],[40.9261,0.46]],"body.die":[[41.4461,1.02002],[42.52613,1.404],[43.99012,1.404],[45.45412,1.02002],[46.53415,1.404],[47.99815,1.35]],"blade.swish":[[49.40815,0.43806],[49.90621,0.49312],[50.45933,0.45025],[50.96958,0.44658],[51.47617,0.43152],[51.96769,0.48796]],"blade.stab":[[52.51565,0.44894],[53.02458,0.38702],[53.4716,0.50004]],"blade.clink":[[54.03165,0.41],[54.50165,0.34496],[54.9066,0.41]],"blade.draw":[[55.3766,0.45],[55.8866,0.45]],"blade.flick":[[56.3966,0.102],[56.5586,0.102],[56.7206,0.102],[56.8826,0.102]],"imp.rock":[[57.0446,0.619],[57.7236,0.34996],[58.13356,0.619],[58.81256,0.27606],[59.14863,0.33867]],"imp.metal":[[59.54729,0.55158],[60.15888,0.6],[60.81887,0.51525],[61.39413,0.6],[62.05412,0.53431]],"imp.wood":[[62.64844,0.2575],[62.96594,0.2575],[63.28344,0.33894]],"imp.snap":[[63.68238,0.308],[64.05038,0.308],[64.41837,0.308]],"imp.case":[[64.78638,0.21346],[65.05983,0.19806],[65.3179,0.3],[65.6779,0.19146],[65.92935,0.53048]],"imp.bounce":[[66.51983,0.33785],[66.91769,0.26385],[67.24154,0.28669]],"bomb.bag":[[67.58823,0.9054],[68.55362,0.9054]],"bomb.key":[[69.51902,0.092],[69.67102,0.092],[69.82302,0.092]],"bomb.lid":[[69.97502,1.234]],"bomb.tool":[[71.26902,0.554],[71.88302,0.45387],[72.3969,0.36398],[72.82088,0.3]],"bomb.snip":[[73.18088,0.12]],"bomb.kit":[[73.36087,0.94471]],"bomb.off":[[74.36558,1.325]]},"big":{"big.boom":[[0.0,6.0]],"big.flash":[[6.06,2.00163]],"big.smoke":[[8.12162,3.63]]},"music":{"music.win":[[0.0,2.48631],[2.54631,3.44329]],"music.lose":[[6.0496,2.73675],[8.84635,3.56508]],"music.rank":[[12.47144,3.88979]]},"ambience":{"amb.wind":[[0.0,14.5]],"amb.cold":[[14.56,14.5]],"amb.sea":[[29.12,14.5]],"amb.machine":[[43.68,14.5]],"amb.city":[[58.24,14.5]],"amb.trees":[[72.8,14.5]],"amb.room":[[87.36,14.5]]}};
 const SND = { b: {}, on: false, last: {} };
 let sndLoad = null;
 function loadSounds() {
@@ -5078,7 +5168,7 @@ function loadSounds() {
     if (!raw) throw new Error('no ' + f);
     for (const key in SNDX[f]) SND.b[key] = SNDX[f][key].map(([at, len]) => { const o = AC.createBuffer(raw.numberOfChannels, Math.max(1, Math.floor(len * sr)), sr), a = Math.floor(at * sr); for (let c = 0; c < raw.numberOfChannels; c++) o.getChannelData(c).set(raw.getChannelData(c).subarray(a, a + o.length)); return o; });
   };
-  return (sndLoad = (async () => { for (const f of ['guns_own', 'guns_world', 'hands', 'foley', 'big']) await one(f); SND.on = true; Object.assign(SFX, REALSFX); await one('brk'); await one('music'); await one('ambience'); SND.amb = true; await one('cases'); })().catch(e => console.warn('sounds', e.message)));
+  return (sndLoad = (async () => { for (const f of ['guns_own', 'guns_world', 'hands', 'foley', 'big']) await one(f); SND.on = true; Object.assign(SFX, REALSFX); await one('brk'); await one('music'); await one('ambience'); SND.amb = true; await one('wx'); ambNow = ''; await one('cases'); })().catch(e => console.warn('sounds', e.message)));
 }
 // one take of a sound, never the same take twice running. pos: in the world, or null for your own
 function snd(key, pos, v = 1, o = {}) {
@@ -5089,10 +5179,11 @@ function snd(key, pos, v = 1, o = {}) {
 }
 function duck(amount, sec) { const g = duckBus.gain, t = AC.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(Math.min(g.value, amount), t); g.setTargetAtTime(1, t + sec * 0.4, sec * 0.5); }
 // the air of each place: wind, sea, machinery
-const AMBS = { dunes: ['wind', 0.5], souk: ['wind', 0.42], storm: ['wind', 0.8], killhouse: ['room', 0.35], office: ['room', 0.5], tube: ['machine', 0.45], harbor: ['sea', 0.5], alpine: ['cold', 0.62], villa: ['trees', 0.5], foundry: ['machine', 0.4], tramline: ['cold', 0.42], hanok: ['trees', 0.4], castle: ['wind', 0.5] };
-let ambNow = '', ambSrc = null;
+const AMBS = { tramline_rain: ['rain', 0.62], alpine_snow: ['wind', 0.75], harbor_night: ['sea', 0.42], dunes: ['wind', 0.5], souk: ['wind', 0.42], storm: ['wind', 0.8], killhouse: ['room', 0.35], office: ['room', 0.5], tube: ['machine', 0.45], harbor: ['sea', 0.5], alpine: ['cold', 0.62], villa: ['trees', 0.5], foundry: ['machine', 0.4], tramline: ['cold', 0.42], hanok: ['trees', 0.4], castle: ['wind', 0.5] };
+let ambNow = '', ambSrc = null, thunT = 0;
+function wxThunder() { if (!SND.b['amb.thunder'] || curMap !== 'tramline_rain' || game.state === 'menu') return; if (!thunT) thunT = now + rand(8, 25); if (now > thunT || thunT > now + 90) { thunT = now + rand(28, 70); snd('amb.thunder', null, rand(0.12, 0.3), { bus: ambBus, vary: 0.12 }); } }
 function stepAmbience() {
-  if (!AC || !SND.amb) return; const A = game.state !== 'menu' && AMBS[MAPS[curMap].theme], want = A ? A[0] + A[1] : ''; if (want === ambNow) return; ambNow = want; const t = AC.currentTime;
+  if (!AC || !SND.amb) return; wxThunder(); const A = game.state !== 'menu' && (SND.b['amb.rain'] && AMBS[curMap] || AMBS[MAPS[curMap].theme]), want = A ? A[0] + A[1] : ''; if (want === ambNow) return; ambNow = want; const t = AC.currentTime;
   if (ambSrc) { const [s, g] = ambSrc; g.gain.setTargetAtTime(0, t, 0.4); s.stop(t + 2.5); ambSrc = null; }
   if (A && SND.b['amb.' + A[0]]) { const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = SND.b['amb.' + A[0]][0]; s.loop = true; g.gain.value = 0; g.gain.setTargetAtTime(A[1], t, 1.2); s.connect(g); g.connect(ambBus); ambBus.gain.value = volOf('amb'); s.start(t, Math.random() * s.buffer.duration); ambSrc = [s, g]; }
 }
@@ -7373,7 +7464,7 @@ function brkLamp(cx, cz, p) {
   const id = cz * W + cx; if (BRK.dark.has(id)) return; BRK.dark.add(id);
   for (const G of BRK.lamps) if (G.cell === id) brkFold(G.g.attributes.position, G.a * 3, G.n * 3);
   if (BRK.dead && BRK.panel(cx, cz)) { const M = BRK.dead, k = M.count; if (k < 48) { M.setMatrixAt(k, MKX.m.makeTranslation(cw(cx), curCeil.h - 0.006, cw(cz))); M.count = k + 1; M.instanceMatrix.needsUpdate = true; } }
-  const D = LV.D && LV.D.tC; if (D && D.image.data.length > id * 4) { D.image.data[id * 4 + 2] = 0; D.needsUpdate = true; if (LV.k >= LV.max) LV.k = LV.max > 40 ? 10 : 5; } // the light grid settles to the darker room over the next second
+  const D = LV.D && LV.D.tC; if (D && D.image.data.length > id * 4) { D.image.data[id * 4 + 2] = 0; if (BRK.wall.has(id)) D.image.data[BRK.wall.get(id) * 4 + 3] = 0; D.needsUpdate = true; if (LV.k >= LV.max) LV.k = LV.max > 40 ? 10 : 5; } // the light grid settles to the darker room over the next second
   brkFx('lamp', p, [0, -1, 0]);
 }
 function brkProp(K, p, d) { if (K.name === 'popper') { if (d) { for (let i = 0; i < 12; i++) puff('streak', p.x, p.y, p.z, J(3) - d.x * 2, rand(0, 3), J(3) - d.z * 2, rand(0.15, 0.4), 0.02, 0.012, { heat: 7, add: 1, st: 0.5, g: 9 }); if (AC) snd('imp.metal', p.clone(), 1.6, { range: 10, rate: 1.5, vary: 0.1 }); } return; } if (K.gone || --K.hp > 0) return; K.gone = true; for (const [at, a, n] of K.parts) brkFold(at, a, n); const c = K.b.getCenter(new THREE.Vector3()); brkFx(BRK_PROP[K.name][0], c, d ? [d.x * 0.6, 0.3, d.z * 0.6] : [0, 0.5, 0], 1.2); STILL.dirty = true; }
@@ -9459,12 +9550,13 @@ function cullMen() {
   for (const e of ents) { const m = e.model; if (!m || !m.real) continue; if (m.cull) { m.cull = false; m.root.visible = true; } m.hid = !m.root.visible; if (m.hid) continue; if (m.rag) CULL.s.center.copy(m.rag.p[0]); else { CULL.s.center.copy(m.root.position); CULL.s.center.y += 0.95; } if (!CULL.f.intersectsSphere(CULL.s)) { m.cull = true; m.root.visible = false; } }
 }
 function render() {
+  if (WX.w.value.x > 0 || fallFx) { WX.w.value.y = FXT.value; if (fallFx) fallFx.material.uniforms.cam.value.copy(camera.position); }
   ceilGroup.visible = true;
   lvPass(); camera.updateMatrixWorld(); LV.U.lvV.value.copy(camera.matrixWorld); LV.U.lvP.value.w = 0;
   stillMap(); if (STILL.warm && game.state !== 'menu') warmUp(); cullMen();
   if (settings.gfx !== 'low') {
     renderer.setRenderTarget(postRT); renderer.clear(); renderer.render(scene, camera);
-    renderBloom(); const air = airOn(); postMat.uniforms.airK.value = air ? 1 : 0; if (air) { renderAir(); postMat.uniforms.tAir.value = airB.texture; }
+    renderBloom(); const wet = WX.w.value.x > 0 && lightQ() !== 'off'; postMat.uniforms.wetK.value = wet ? 1 : 0; if (wet) { renderWet(); postMat.uniforms.tWet.value = ssrRT.texture; } const air = airOn(); postMat.uniforms.airK.value = air ? 1 : 0; if (air) { renderAir(); postMat.uniforms.tAir.value = airB.texture; }
     renderer.setRenderTarget(null); renderer.clear(); renderer.render(postScene, postCam);
   } else { renderer.setRenderTarget(null); renderer.clear(); renderer.render(scene, camera); }
   const vo = vmOwner();
@@ -9768,11 +9860,15 @@ function mapThumb(id) {
   return (THUMBS[id] = c.toDataURL());
 }
 const mapRowHTML = id => `<img src="${lookBases('env')[0]}map_${id}.webp" data-env="map_${id}.webp" alt=""><img class="plan" src="${mapThumb(id)}" alt=""><span><b>${MAPS[id].name}</b><small>${MAPS[id].blurb}</small></span>`;
-function renderMapBtn() { if (!MAPS[settings.map] || MAPS[settings.map].hidden) settings.map = 'dunes'; $('mapBtn').innerHTML = mapRowHTML(settings.map); }
+function renderMapBtn() {
+  if (!MAPS[settings.map] || (MAPS[settings.map].hidden && !MAPS[settings.map].base)) settings.map = 'dunes'; $('mapBtn').innerHTML = mapRowHTML(settings.map);
+  const V = VARIANTS.find(v => v[1] === baseOf(settings.map)), S = $('wxSeg'); S.hidden = !V; if (V) S.innerHTML = `<button data-map="${V[1]}"${settings.map === V[1] ? ' class="on"' : ''}>${V[3]}</button><button data-map="${V[0]}"${settings.map === V[0] ? ' class="on"' : ''}>${V[4]}</button>`;
+}
+$('wxSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.map = b.dataset.map; syncModeUI(); snap(); };
 function mapDD(open) {
   const L = $('mapList'); L.hidden = !open; $('mapBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
   if (!open) return;
-  L.innerHTML = Object.keys(MAPS).filter(k => !MAPS[k].hidden).map(k => `<button role="option" data-map="${k}" class="${k === settings.map ? 'on' : ''}" aria-selected="${k === settings.map}">${mapRowHTML(k)}</button>`).join('');
+  L.innerHTML = Object.keys(MAPS).filter(k => !MAPS[k].hidden).map(k => `<button role="option" data-map="${k}" class="${k === baseOf(settings.map) ? 'on' : ''}" aria-selected="${k === baseOf(settings.map)}">${mapRowHTML(k)}</button>`).join('');
   (L.querySelector('.on') || L.firstChild).focus();
 }
 $('mapBtn').onclick = e => { e.stopPropagation(); mapDD($('mapList').hidden); };
@@ -9797,7 +9893,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.31.0';
+const GAME_VERSION = '1.32.0';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -9875,7 +9971,7 @@ if (matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').ma
 const MSPOT = { tube: [36.5, 15.2, 1.42], office: [36.6, 11.2, 0.75], foundry: [2.6, 17.4, -1.5], hanok: [8.6, 22.6, 0], castle: [11.4, 24.2, 0.72] }; // hand-picked views: cell x, cell z, heading
 function menuShot() {
   if (MSHOT && MSHOT.map === curMap) return MSHOT;
-  if (MSPOT[curMap]) { const [x, z, a] = MSPOT[curMap], dx = -Math.sin(a), dz = -Math.cos(a); return (MSHOT = { map: curMap, cx: x * CELL, cz: z * CELL, tx: x * CELL + dx * 14, tz: z * CELL + dz * 14, dx, dz, rx: dz, rz: -dx }); }
+  if (MSPOT[baseOf(curMap)]) { const [x, z, a] = MSPOT[baseOf(curMap)], dx = -Math.sin(a), dz = -Math.cos(a); return (MSHOT = { map: curMap, cx: x * CELL, cz: z * CELL, tx: x * CELL + dx * 14, tz: z * CELL + dz * 14, dx, dz, rx: dz, rz: -dx }); }
   const sp = SPAWNS.T && SPAWNS.T.length ? SPAWNS.T : [[W >> 1, H >> 1]];
   let sx = 0, sz = 0; for (const [x, z] of sp) { sx += cw(x); sz += cw(z); } sx /= sp.length; sz /= sp.length;
   let best = { d: -1, a: 0 };
@@ -10241,7 +10337,7 @@ function renderMP() {
   const col = t => `<div class="mpTeam ${t === 'T' ? 'sqa' : 'sqb'}"><h3>${(host ? settings.mode : NET.gmode) === 'dm' ? (t === 'T' ? 'Terrorist look' : 'CT look') : t === 'T' ? 'Squad A' : 'Squad B'}</h3>${NET.lobby.filter(p => p.team === t).map(p => `<div class="mpP">${p.host ? '★ ' : ''}${cleanName(p.name)}${p.id === NET.id ? ' <em>(you)</em>' : ''}${p.host ? ' <em>host</em>' : ` <em class="pg" data-pid="${p.id}">${pingText(p)}</em>`}${p.id === NET.id ? rankTag(SAVE.mmr, SAVE.pl >= PLACEMENTS) : rankTag(p.mmr || 1000, p.placed !== false)}</div>`).join('') || '<div class="mpP empty">Empty, bots fill in</div>'}<button class="btn alt" data-team="${t}">${(host ? settings.mode : NET.gmode) === 'dm' ? 'Look like ' + t : 'Join squad ' + (t === 'T' ? 'A' : 'B')}</button></div>`;
   const lan = NET.info && NET.info.lan && NET.info.lan.length ? NET.info.lan.map(ip => `<code>http://${ip}:${NET.info.port}</code>`).join(' ') : '<code>this PC\'s address</code>';
   el.innerHTML = st + `<p class="sub">${host ? 'You are hosting. Your PC runs the match for everyone.' : 'You are in the lobby. The host starts the match.'}</p>
-    <div class="mpRow" style="margin-bottom:12px">${host ? `<div class="lbl">Mode</div><div class="seg" id="mpMode">${[['ranked', 'Ranked'], ['comp', 'Casual'], ['kh', 'Kill House co-op'], ['dm', 'Deathmatch']].map(([k, n]) => `<button data-m="${k}"${(settings.mode === 'comp' ? (settings.ranked ? 'ranked' : 'comp') : settings.mode) === k ? ' class="on"' : ''}>${n}</button>`).join('')}</div>${settings.mode === 'kh' ? '<p class="sub">Everyone plays on the same side against waves of bots; a bot teammate joins if you are alone.</p>' : `<div class="lbl" style="margin-top:8px">Map</div><select class="sel" id="mpMapSel">${Object.keys(MAPS).filter(k => !MAPS[k].hidden).map(k => `<option value="${k}"${settings.map === k ? ' selected' : ''}>${MAPS[k].name} · ${MAPS[k].blurb}</option>`).join('')}</select>`}` : `<b>${modeTagText(NET.gmode || 'comp', NET.gmap || 'dunes', !!NET.grk)}</b>`}</div>
+    <div class="mpRow" style="margin-bottom:12px">${host ? `<div class="lbl">Mode</div><div class="seg" id="mpMode">${[['ranked', 'Ranked'], ['comp', 'Casual'], ['kh', 'Kill House co-op'], ['dm', 'Deathmatch']].map(([k, n]) => `<button data-m="${k}"${(settings.mode === 'comp' ? (settings.ranked ? 'ranked' : 'comp') : settings.mode) === k ? ' class="on"' : ''}>${n}</button>`).join('')}</div>${settings.mode === 'kh' ? '<p class="sub">Everyone plays on the same side against waves of bots; a bot teammate joins if you are alone.</p>' : `<div class="lbl" style="margin-top:8px">Map</div><select class="sel" id="mpMapSel">${Object.keys(MAPS).filter(k => !MAPS[k].hidden || MAPS[k].base).map(k => `<option value="${k}"${settings.map === k ? ' selected' : ''}>${MAPS[k].name} · ${MAPS[k].blurb}</option>`).join('')}</select>`}` : `<b>${modeTagText(NET.gmode || 'comp', NET.gmap || 'dunes', !!NET.grk)}</b>`}</div>
     ${(host ? settings.mode : NET.gmode) === 'dm' ? '<p class="sub">Deathmatch: everyone fights everyone. Your side only sets how you look.</p>' : ''}
     <div class="mpTeams">${col('T')}${col('CT')}</div>${(host ? settings.mode : NET.gmode) === 'dm' || (host ? settings.mode : NET.gmode) === 'kh' ? '' : '<p class="sub" style="margin:-4px 0 12px">Pick a squad to play with your friends. A coin toss at the start decides which squad plays Terrorists first; sides swap at halftime.</p>'}
     ${host ? `<div class="mpCard"><b>Invite friends</b><div id="tunBox"></div><p class="sub" style="margin:10px 0 0">Same Wi-Fi or network: they can also open ${lan} and press Join.</p></div>
@@ -11013,7 +11109,7 @@ if (!window.__BS_TEST && !window.__BS_NOREAL) { // the backdrop fades in when it
   const go = () => { if (!REAL.ready && !REAL.failed && performance.now() - t0 < 30000) return setTimeout(go, 100); pb.disabled = false; pb.textContent = 'PLAY'; setTimeout(() => { canvas.style.transition = 'opacity .7s'; canvas.style.opacity = 1; setTimeout(() => { canvas.style.transition = canvas.style.opacity = ''; }, 900); }, 250); }; go();
 }
  $('menu').dataset.tab = 'play'; chGrant(true); refreshSaveUI(); renderMP(); netConnect(); profAutoLogin();
-window.__bs = { DOORS, doorOpen, KHB, BRK, brkReset, hitFx, brkRay, brkBlast, brkLamp, frame, STILL, RDY, VMC, ROOM, DRW, DRAWN, rayMan, capsOf, HBC, rayBox, LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
+window.__bs = { WX, WXV, VARIANTS, DOORS, doorOpen, KHB, BRK, brkReset, hitFx, brkRay, brkBlast, brkLamp, frame, STILL, RDY, VMC, ROOM, DRW, DRAWN, rayMan, capsOf, HBC, rayBox, LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8d99a6); sc.environment = envFor('office');
     sc.add(new THREE.HemisphereLight(0xffffff, 0x666055, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(2, 3, 2); sc.add(d);
     const sk = skin ? SKIN[skin] : null, m = KNIVES[type] ? knifeModelOf(type, sk) : gunModel(type, sk);
