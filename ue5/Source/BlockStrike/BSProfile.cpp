@@ -160,6 +160,7 @@ FString UBSProfile::RankName(int32 M, bool bPlaced, FLinearColor* Colour, float*
 void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	Pid = FGuid::NewGuid().ToString();
 	FString Text;
 	TSharedPtr<FJsonObject> J;
 	if (!FFileHelper::LoadFileToString(Text, *File()) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
@@ -176,6 +177,10 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 	Num(TEXT("kills"), Kills);
 	Num(TEXT("deaths"), Deaths);
 	J->TryGetStringField(TEXT("name"), Name);
+	J->TryGetStringField(TEXT("pid"), Pid);
+	TArray<FString> Got;
+	J->TryGetStringArrayField(TEXT("receipts"), Got);
+	Receipts.Append(Got);
 	const TArray<TSharedPtr<FJsonValue>>* A;
 	if (J->TryGetArrayField(TEXT("items"), A))
 	{
@@ -213,6 +218,13 @@ void UBSProfile::Save() const
 	J->SetNumberField(TEXT("kills"), Kills);
 	J->SetNumberField(TEXT("deaths"), Deaths);
 	J->SetStringField(TEXT("name"), Name);
+	J->SetStringField(TEXT("pid"), Pid);
+	TArray<TSharedPtr<FJsonValue>> Rc;
+	for (const FString& R : Receipts)
+	{
+		Rc.Add(MakeShared<FJsonValueString>(R));
+	}
+	J->SetArrayField(TEXT("receipts"), Rc);
 	TArray<TSharedPtr<FJsonValue>> A;
 	for (const FBSOwned& I : Items)
 	{
@@ -241,6 +253,30 @@ void UBSProfile::Save() const
 	{
 		IFileManager::Get().Move(*File(), *New, true, true);
 	}
+}
+
+/** Applied once, however often the host sends it. */
+bool UBSProfile::TakeReceipt(const FString& Host, int32 N, int32 Paid, const FString& Skin)
+{
+	const FString Key = FString::Printf(TEXT("%s:%d"), *Host, N);
+	if (Receipts.Contains(Key))
+	{
+		return false;
+	}
+	Receipts.Add(Key);
+	Coins = FMath::Max(0, Coins + Paid);
+	const FBSSkin* S = Skin.IsEmpty() ? nullptr : Find(Skin);
+	if (S)
+	{
+		Items.Add({ FGuid::NewGuid().ToString().Left(12), Skin });
+		Notes.Add({ S->Name, 5.f });
+	}
+	else if (Paid > 0)
+	{
+		Notes.Add({ FString::Printf(TEXT("+%d  Sold on the market"), Paid), 5.f });
+	}
+	Save();
+	return true;
 }
 
 void UBSProfile::AddCoins(int32 N, const FString& Why)

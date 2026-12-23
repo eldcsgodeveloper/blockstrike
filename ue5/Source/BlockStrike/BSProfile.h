@@ -60,6 +60,11 @@ public:
 
 	int32 Coins = 300, Mmr = 1000, Peak = 1000, Played = 0, Wins = 0, LastChange = 0, Kills = 0, Deaths = 0;
 	FString Name;
+	/** Who this is, for the market; made once. */
+	FString Pid;
+	/** Market receipts already taken, by host and number. */
+	TSet<FString> Receipts;
+	bool TakeReceipt(const FString& Host, int32 N, int32 Paid, const FString& Skin);
 	TArray<FBSOwned> Items;
 	TMap<FString, FString> Equipped;
 	TMap<FString, int32> Counts;

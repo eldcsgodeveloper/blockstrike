@@ -39,6 +39,8 @@ public:
 	/** The map chosen in the menu, and how far a test tour has got. */
 	FString MapId;
 	int32 Tour = -1;
+	/** A test: bots play by themselves, fast, and the log says what happened. */
+	bool bSoak = false;
 	bool bDeathmatch = false;
 	int32 Level = 1;
 	int32 MenuTab = 0;

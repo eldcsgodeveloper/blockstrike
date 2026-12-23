@@ -194,10 +194,10 @@ void UBSRig::Glove(const FString& Finish)
 		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(M, this);
 		for (const TCHAR* N : { TEXT("Map"), TEXT("Nor") })
 		{
-			UTexture* T = nullptr;
-			if (Own->GetTextureParameterValue(FName(N), T) && T)
+			UTexture* Tx = nullptr;
+			if (Own->GetTextureParameterValue(FName(N), Tx) && Tx)
 			{
-				D->SetTextureParameterValue(FName(N), T);
+				D->SetTextureParameterValue(FName(N), Tx);
 			}
 		}
 		FLinearColor C;

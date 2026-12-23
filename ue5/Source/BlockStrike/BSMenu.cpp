@@ -209,6 +209,10 @@ void SBSMenu::Construct(const FArguments& Args)
 		Tb(TEXT("Challenges"), Challenges);
 		Tb(TEXT("Profile"), Profile);
 	}
+	if (bIn)
+	{
+		Tb(TEXT("Market"), Market);
+	}
 	Tb(TEXT("Settings"), Settings);
 	Nav->AddSlot().AutoHeight().Padding(0.f, 26.f, 0.f, 4.f)
 	[
@@ -294,7 +298,7 @@ void SBSMenu::Go(int32 T)
 	{
 		As->MenuTab = As->bInMatch ? As->MenuTab : T;
 	}
-	Page->SetContent(T == Play ? PagePlay() : T == Loadout ? PageLoadout() : T == Store ? PageStore() : T == Challenges ? PageChallenges() : T == Profile ? PageProfile() : PageSettings());
+	Page->SetContent(T == Play ? PagePlay() : T == Loadout ? PageLoadout() : T == Store ? PageStore() : T == Challenges ? PageChallenges() : T == Profile ? PageProfile() : T == Market ? PageMarket() : PageSettings());
 }
 
 // ---------------------------------------------------------------- play
@@ -597,6 +601,10 @@ void SBSMenu::OpenCase()
 void SBSMenu::Tick(const FGeometry& G, const double Now, const float Dt)
 {
 	SCompoundWidget::Tick(G, Now, Dt);
+	if (Tab == Market && Owner.IsValid() && Owner->MarketN != MarketSeen)
+	{
+		Go(Market);
+	}
 	if (Won.IsEmpty())
 	{
 		return;
@@ -651,6 +659,78 @@ SBSMenu::W SBSMenu::PageChallenges()
 		];
 	}
 	return SNew(SBox).WidthOverride(1240.f)[SNew(SScrollBox) + SScrollBox::Slot()[Grid]];
+}
+
+/** What everyone here has put up for sale, and your own finishes to add. */
+SBSMenu::W SBSMenu::PageMarket()
+{
+	UBSProfile* P = UBSProfile::Get(Owner.Get());
+	TSharedRef<SVerticalBox> Col = SNew(SVerticalBox);
+	if (!P || !Owner.IsValid())
+	{
+		return Col;
+	}
+	MarketSeen = Owner->MarketN;
+	TSharedRef<SWrapBox> Shop = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10.f, 10.f));
+	for (const FBSListing& L : Owner->Market)
+	{
+		const FBSSkin* S = UBSProfile::Find(L.Skin);
+		if (!S)
+		{
+			continue;
+		}
+		const bool bOwn = L.Seller == P->Pid, bCan = bOwn || P->Coins >= L.Price;
+		Shop->AddSlot()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Card(S->Id, S->Name, bOwn ? TEXT("Yours") : L.Name, UBSProfile::RarityColour(S->Rarity), false, 1.f, []() {}, 232.f)]
+			+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(38.f).IsEnabled(bCan)[Button(bOwn ? FString::Printf(TEXT("Take back  (%d)"), L.Price) : FString::Printf(TEXT("Buy  %d"), L.Price), [this, Id = L.Id]() { if (Owner.IsValid()) { Owner->ServerBuy(Id); } }, bCan && !bOwn, 232.f)]]
+		];
+	}
+	if (!Owner->Market.Num())
+	{
+		Shop->AddSlot()[Label(TEXT("Nothing for sale yet."), 24.f, Dim)];
+	}
+	TSharedRef<SWrapBox> Mine = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(10.f, 10.f));
+	for (const FBSOwned& O : P->Items)
+	{
+		const FBSSkin* S = UBSProfile::Find(O.Skin);
+		if (S && S->Rarity != TEXT("ch"))
+		{
+			Mine->AddSlot()[Card(S->Id, S->Name, FString(), UBSProfile::RarityColour(S->Rarity), Selling == O.Uid, 1.f, [this, Uid = O.Uid, Sk = O.Skin]() { Selling = Uid; Asking = FMath::Max(10.f, UBSProfile::SellPrice(Sk) * 2.f); Go(Market); }, 180.f)];
+		}
+	}
+	Col->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 12.f)[Label(TEXT("For sale"), 30.f, Ink)];
+	Col->AddSlot().FillHeight(1.2f)[SNew(SScrollBox) + SScrollBox::Slot()[Shop]];
+	Col->AddSlot().AutoHeight().Padding(0.f, 14.f, 0.f, 12.f)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 30.f, 0.f)[Label(TEXT("Yours"), 30.f, Ink)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 20.f, 0.f)[SNew(SBox).Visibility(Selling.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)[Slide(TEXT("Price"), [this]() { return Asking; }, [this](float V) { Asking = FMath::RoundToFloat(V / 5.f) * 5.f; }, 5.f, 3000.f)]]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).Visibility(Selling.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible)[Button(TEXT("Put up for sale"), [this]()
+		{
+			UBSProfile* Q = UBSProfile::Get(Owner.Get());
+			const int32 I = Q ? Q->Items.IndexOfByPredicate([this](const FBSOwned& X) { return X.Uid == Selling; }) : INDEX_NONE;
+			if (I != INDEX_NONE)
+			{
+				// it leaves the locker first; the host holds it until somebody takes it
+				const FString Sk = Q->Items[I].Skin;
+				Q->Items.RemoveAt(I);
+				const FBSSkin* S = UBSProfile::Find(Sk);
+				if (S && Q->Worn(S->Weapon) == Sk && !Q->Items.ContainsByPredicate([&Sk](const FBSOwned& X) { return X.Skin == Sk; }))
+				{
+					Q->Equipped.Remove(S->Weapon);
+				}
+				Q->Save();
+				Owner->ServerSell(Sk, FMath::RoundToInt32(Asking));
+				Owner->SendWorn();
+			}
+			Selling.Empty();
+			Go(Market);
+		}, true, 220.f)]]
+	];
+	Col->AddSlot().FillHeight(1.f)[SNew(SScrollBox) + SScrollBox::Slot()[Mine]];
+	return SNew(SBox).WidthOverride(1230.f)[Col];
 }
 
 SBSMenu::W SBSMenu::PageProfile()

@@ -7,6 +7,7 @@
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "BSMarket.h"
 #include "BSGame.generated.h"
 
 class ABSBomb;
@@ -157,6 +158,7 @@ private:
 	ABSGameState* Gs() const;
 	class ABSBot* SpawnBot(uint8 Team, int32 N);
 	bool bOpen = false;
+	bool Soak() const;
 };
 
 UCLASS()
@@ -220,6 +222,18 @@ public:
 	/** Tells the host which finishes are equipped. */
 	void SendWorn();
 	int32 RoundKills = 0;
+	// the host's market
+	UFUNCTION(Server, Reliable) void ServerMarket(const FString& Who);
+	UFUNCTION(Server, Reliable) void ServerSell(const FString& Skin, int32 Price);
+	UFUNCTION(Server, Reliable) void ServerBuy(int32 Id);
+	UFUNCTION(Server, Reliable) void ServerHave(int32 N);
+	UFUNCTION(Client, Reliable) void ClientMarket(const TArray<FBSListing>& List);
+	UFUNCTION(Client, Reliable) void ClientReceipt(const FString& Host, int32 N, int32 Coins, const FString& Skin);
+	TArray<FBSListing> Market;
+	/** Changes whenever the list does, so an open menu can redraw. */
+	int32 MarketN = 0;
+	FString Pid;
+	static void TellMarket(UWorld* W);
 	float KillT = 0.f;
 
 private:
@@ -230,6 +244,7 @@ private:
 	float ShotT = 0.f;
 	int32 ShotN = 0, Frames = 0, Doing = -1;
 	bool bBoom = false;
+	void TickSoak(float Dt);
 	void Spectate(float Dt);
 	TSharedPtr<SBSMenu> Menu;
 	TWeakObjectPtr<ABSCharacter> Known, Watched;

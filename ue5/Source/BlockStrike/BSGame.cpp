@@ -178,6 +178,12 @@ ABSGameMode::ABSGameMode()
 	HUDClass = ABSHUD::StaticClass();
 }
 
+bool ABSGameMode::Soak() const
+{
+	const UBSAssets* As = UBSAssets::Get(this);
+	return As && As->bSoak;
+}
+
 ABSGameState* ABSGameMode::Gs() const
 {
 	return GetGameState<ABSGameState>();
@@ -479,6 +485,10 @@ void ABSGameMode::RestartPlayer(AController* NewPlayer)
 	{
 		return;
 	}
+	if (Soak() && NewPlayer->IsPlayerController())
+	{
+		return;
+	}
 	ABSPlayerState* S = NewPlayer->GetPlayerState<ABSPlayerState>();
 	const bool bNew = S && S->Team == 255;
 	if (bNew)
@@ -658,6 +668,7 @@ void ABSGameMode::EndRound(uint8 Winner, const FString& Why)
 	{
 		return;
 	}
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: round %d to %s, %s, %.0f s in, alive %d v %d"), S->Round, Winner == 1 ? TEXT("CT") : TEXT("T"), *Why, S->Clock() - LiveAt, Alive(0), Alive(1));
 	uint8& Sc = Winner == 1 ? S->ScoreCT : S->ScoreT;
 	++Sc;
 	S->Phase = EBSPhase::Over;
@@ -745,6 +756,7 @@ void ABSGameMode::TickUse(float Dt)
 				if (S->Bomb)
 				{
 					S->Phase = EBSPhase::Planted;
+					UE_LOG(LogTemp, Display, TEXT("Block Strike: planted %.0f s in"), Now - LiveAt);
 					S->EndsAt = Now + FuseT;
 					S->Bomb->bPlanted = true;
 					S->Bomb->BlowsAt = Now + FuseT;
@@ -1036,6 +1048,7 @@ void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead, int
 			Pc->ClientKill(bHead, uint8(Gun), Flags, float(FVector::Dist(By->GetActorLocation(), Victim->GetActorLocation())) / 100.f, !Vs || Vs->IsABot());
 		}
 	}
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: kill %s > %s, gun %d%s, flags %d, %.0f m"), Ks ? *Ks->GetPlayerName() : TEXT("-"), Vs ? *Vs->GetPlayerName() : TEXT("-"), Gun, bHead ? TEXT(" head") : TEXT(""), Flags, By ? float(FVector::Dist(By->GetActorLocation(), Victim->GetActorLocation())) / 100.f : 0.f);
 	FBSFeed F;
 	F.Killer = Ks && Ks != Vs ? Ks->GetPlayerName() : FString();
 	F.Victim = Vs ? Vs->GetPlayerName() : FString();
@@ -1190,7 +1203,8 @@ void ABSPlayerController::BeginPlay()
 				if (FParse::Value(FCommandLine::Get(), TEXT("BSMaps="), Line, false))
 				{
 					One = Line.Split(TEXT(","), &One, &Rest) ? One : Line;
-					if (One != As->MapId)
+					As->bSoak = One.RemoveFromEnd(TEXT("+"));
+					if (One != As->MapId || As->bSoak)
 					{
 						As->MapId = One;
 						UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + One);
@@ -1338,6 +1352,75 @@ void ABSPlayerController::SendWorn()
 			L.Add(E.Key + TEXT("=") + E.Value);
 		}
 		ServerWear(L, P->Name);
+		ServerMarket(P->Pid);
+	}
+}
+
+void ABSPlayerController::TellMarket(UWorld* W)
+{
+	FBSMarket& M = FBSMarket::Get();
+	const UBSProfile* Host = UBSProfile::Get(W->GetFirstPlayerController());
+	for (FConstPlayerControllerIterator It = W->GetPlayerControllerIterator(); It; ++It)
+	{
+		ABSPlayerController* Pc = Cast<ABSPlayerController>(It->Get());
+		if (!Pc || Pc->Pid.IsEmpty())
+		{
+			continue;
+		}
+		// the newest hundred are plenty for one screen
+		TArray<FBSListing> L;
+		for (int32 I = FMath::Max(0, M.List.Num() - 100); I < M.List.Num(); ++I)
+		{
+			L.Add(M.List[I]);
+		}
+		Pc->ClientMarket(L);
+		for (const FBSMarket::FOwed& O : TArray<FBSMarket::FOwed>(M.Owed))
+		{
+			if (O.Who == Pc->Pid)
+			{
+				Pc->ClientReceipt(Host ? Host->Pid : FString(), O.N, O.Coins, O.Skin);
+			}
+		}
+	}
+}
+
+void ABSPlayerController::ServerMarket_Implementation(const FString& Who)
+{
+	Pid = Who.Left(40);
+	TellMarket(GetWorld());
+}
+
+void ABSPlayerController::ServerSell_Implementation(const FString& Skin, int32 Price)
+{
+	const APlayerState* S = GetPlayerState<APlayerState>();
+	FBSMarket::Get().Sell(Pid, S ? S->GetPlayerName() : FString(), Skin, Price);
+	TellMarket(GetWorld());
+}
+
+void ABSPlayerController::ServerBuy_Implementation(int32 Id)
+{
+	FBSMarket::Get().Buy(Pid, Id);
+	TellMarket(GetWorld());
+}
+
+void ABSPlayerController::ServerHave_Implementation(int32 N)
+{
+	FBSMarket::Get().Have(Pid, N);
+}
+
+void ABSPlayerController::ClientMarket_Implementation(const TArray<FBSListing>& List)
+{
+	Market = List;
+	++MarketN;
+}
+
+void ABSPlayerController::ClientReceipt_Implementation(const FString& Host, int32 N, int32 Coins, const FString& Skin)
+{
+	if (UBSProfile* P = UBSProfile::Get(this))
+	{
+		P->TakeReceipt(Host, N, Coins, Skin);
+		ServerHave(N);
+		++MarketN;
 	}
 }
 
@@ -1494,7 +1577,8 @@ void ABSPlayerController::PlayerTick(float Dt)
 	KillT = FMath::Max(0.f, KillT - Dt);
 	if (bShots)
 	{
-		TickShots(Dt);
+		const UBSAssets* X = UBSAssets::Get(this);
+		X && X->bSoak ? TickSoak(Dt) : TickShots(Dt);
 		return;
 	}
 	const UBSAssets* As = UBSAssets::Get(this);
@@ -1663,6 +1747,62 @@ void ABSPlayerController::PlayerTick(float Dt)
 	}
 }
 
+/** Bots play each other at three times the speed; we look over their shoulders and take a picture now and then. */
+void ABSPlayerController::TickSoak(float Dt)
+{
+	UBSAssets* As = UBSAssets::Get(this);
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	if (!Gs || !As || ShotT < -1.f)
+	{
+		return;
+	}
+	UGameplayStatics::SetGlobalTimeDilation(this, 3.f);
+	ShotT += Dt / 3.f;
+	const ABSKillCam* Cam = ABSKillCam::Get(this);
+	if (!(Cam && Cam->IsOn()))
+	{
+		const ABSCharacter* Now = Cast<ABSCharacter>(GetViewTarget());
+		if (!Now || Now->bDead)
+		{
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+			{
+				if (!It->bDead)
+				{
+					SetViewTarget(*It);
+					break;
+				}
+			}
+		}
+	}
+	const int32 K = FMath::FloorToInt32(ShotT / 9.f);
+	if (K > ShotN || (Cam && Cam->IsOn() && Doing == -1 && ShotT > 20.f))
+	{
+		const bool bCam = Cam && Cam->IsOn();
+		Doing = bCam ? 1 : Doing;
+		ShotN = K;
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / (bCam ? FString(TEXT("soak_killcam.png")) : FString::Printf(TEXT("soak_%s_%d.png"), *As->MapId, K)), true, false);
+	}
+	if (ShotT > 100.f)
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+		TArray<FString> List;
+		FString Line;
+		if (FParse::Value(FCommandLine::Get(), TEXT("BSMaps="), Line, false)) { Line.ParseIntoArray(List, TEXT(",")); }
+		++As->Tour;
+		ShotT = -1000.f;
+		if (List.IsValidIndex(As->Tour))
+		{
+			As->MapId = List[As->Tour];
+			As->bSoak = As->MapId.RemoveFromEnd(TEXT("+"));
+			UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
+		}
+		else
+		{
+			ConsoleCommand(TEXT("quit"));
+		}
+	}
+}
+
 /** Pictures of single things, taken on the first map of a tour. */
 static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("ak"), TEXT("karambit"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("menu"), TEXT("menu_0"), TEXT("menu_1"), TEXT("menu_2"), TEXT("menu_3"), TEXT("menu_4") };
 
@@ -1720,6 +1860,7 @@ void ABSPlayerController::TickShots(float Dt)
 		if (List.IsValidIndex(As->Tour))
 		{
 			As->MapId = List[As->Tour];
+			As->bSoak = As->MapId.RemoveFromEnd(TEXT("+"));
 			ShotT = -1000.f;
 			UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
 		}

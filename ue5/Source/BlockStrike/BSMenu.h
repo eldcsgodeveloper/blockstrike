@@ -21,7 +21,7 @@ public:
 	virtual void Tick(const FGeometry& G, const double Now, const float Dt) override;
 
 private:
-	enum ETab { Play, Loadout, Store, Challenges, Profile, Settings };
+	enum ETab { Play, Loadout, Store, Challenges, Profile, Settings, Market };
 	typedef TSharedRef<SWidget> W;
 	void Go(int32 Tab);
 	W PagePlay();
@@ -30,6 +30,7 @@ private:
 	W PageChallenges();
 	W PageProfile();
 	W PageSettings();
+	W PageMarket();
 	W Button(const FString& Text, TFunction<void()> Do, bool bStrong = false, float Width = 220.f);
 	W Label(const FString& Text, float Px, const FLinearColor& C, bool bBold = true);
 	W Slide(const FString& Text, TFunction<float()> Get, TFunction<void(float)> Set, float Min, float Max);
@@ -51,6 +52,10 @@ private:
 	TSharedPtr<SBox> Over;
 	int32 Tab = Play;
 	FString Slot = TEXT("ak"), Case;
+	/** The finish about to be put on the market, and its price. */
+	FString Selling;
+	float Asking = 100.f;
+	int32 MarketSeen = 0;
 	/** Opening a case: what was won, how far the show has got, and the light climbing through the rarities. */
 	FString Won;
 	float ShowT = 0.f, EndT = 0.f;
