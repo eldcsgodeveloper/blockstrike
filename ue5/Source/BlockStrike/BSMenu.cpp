@@ -341,7 +341,7 @@ void SBSMenu::Construct(const FArguments& Args)
 		SNew(SDPIScaler).DPIScale_Lambda([]() { FVector2D V(1920.f, 1080.f); if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(V); } return float(FMath::Clamp(FMath::Min(V.Y / 1080.0, V.X / 1720.0), 0.4, 3.0)); })
 		[
 			SNew(SOverlay)
-			+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, bIn ? 0.5f : 0.3f))]
+			+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity_Lambda([this, bIn]() { return FSlateColor(FLinearColor(0.004f, 0.0045f, 0.005f, Tab == Play ? 0.3f : bIn ? 0.72f : 0.86f)); })]
 			+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Fill)
 			[
 				SNew(SBorder).BorderImage(White()).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.45f)).Padding(FMargin(56.f, 70.f, 40.f, 40.f))[Nav]
@@ -580,7 +580,7 @@ SBSMenu::W SBSMenu::PageStore()
 	{
 		const FBSSkin& S = UBSProfile::Skins()[Id];
 		const int32 N = P->CountOf(Id);
-		Grid->AddSlot()[Card(Id, S.Name, N > 1 ? FString::Printf(TEXT("x%d"), N) : N ? TEXT("Owned") : FString(), UBSProfile::RarityColour(S.Rarity), false, N ? 1.f : 0.45f, [this, Id]() { Inspect(Id); }, 196.f)];
+		Grid->AddSlot()[Card(Id, S.Name, N > 1 ? FString::Printf(TEXT("x%d"), N) : N ? TEXT("Owned") : FString(), UBSProfile::RarityColour(S.Rarity), false, N ? 1.f : 0.75f, [this, Id]() { Inspect(Id); }, 196.f)];
 	}
 	const bool bCan = P->Coins >= 100;
 	return SNew(SBox).WidthOverride(1250.f)
@@ -700,7 +700,7 @@ void SBSMenu::OpenCase(const FString& Pretend)
 	}
 	auto Shown = [this]() { return ShowT >= EndT ? EVisibility::Visible : EVisibility::Collapsed; };
 	Over->SetContent(SNew(SOverlay)
-		+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0.004f, 0.004f, 0.004f, 0.97f))]
+		+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 1.f))]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
 			// a soft light behind it, brighter with every step
@@ -801,11 +801,11 @@ SBSMenu::W SBSMenu::PageChallenges()
 		Grid->AddSlot()
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Card(C.Skin, S ? S->Name : C.Name, FString::Printf(TEXT("%d / %d"), N, C.Goal), FLinearColor(1.f, 1.f, 1.f, 0.08f), N >= C.Goal, N >= C.Goal ? 1.f : 0.5f, []() {}, 290.f)]
+			+ SVerticalBox::Slot().AutoHeight()[Card(C.Skin, S ? S->Name : C.Name, FString::Printf(TEXT("%d / %d"), N, C.Goal), FLinearColor(1.f, 1.f, 1.f, 0.08f), N >= C.Goal, N >= C.Goal ? 1.f : 0.75f, [this, Id = C.Skin]() { Inspect(Id); }, 290.f)]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				Panel(SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Label(C.How, 17.f, Dim, false)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[SNew(SBox).WidthOverride(270.f).HeightOverride(24.f)[SNew(STextBlock).Text(FText::FromString(C.How)).Font(Font(16.f, false)).ColorAndOpacity(Dim).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]]
 					+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).WidthOverride(270.f).HeightOverride(4.f)[SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot().FillWidth(FMath::Max(0.001f, float(N) / C.Goal))[SNew(SImage).Image(White()).ColorAndOpacity(Sand)]
 						+ SHorizontalBox::Slot().FillWidth(FMath::Max(0.001f, 1.f - float(N) / C.Goal))[SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.08f))]]], 10.f)

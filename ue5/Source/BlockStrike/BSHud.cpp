@@ -210,7 +210,7 @@ void ABSHUD::DrawHUD()
 			DrawRect(Side(Me->Team), Cx - W * 0.5f, Cy + 133.f * U, W * K, 8.f * U);
 		}
 	}
-	if (Other)
+	if (Other && !Other->bDead)
 	{
 		const APlayerState* Ps = Other->GetPlayerState();
 		Plate(Cx - 170.f * U, Ht - 150.f * U, 340.f * U, 66.f * U);
