@@ -7,3 +7,9 @@ A separate game from the browser one. The owner's copy lives in `D:\Games\BlockS
 - `Setup/build_map.py`: runs inside Unreal, imports `Import/` and builds the level. Writes `Saved/import_report.json`.
 - `Setup/2 Build Game.bat` compiles, builds the map once (`map` as an argument builds it again) and takes test pictures into `Saved/Shots`. `4 Make File For Friend.bat` packages it.
 - `Content/Online/EpicKeys.ini` holds the owner's Epic keys on his PC. Never commit the filled-in file.
+
+Notes from the first builds:
+- `Setup/rebuild_map.txt` (stage names: `level`, `skins`, `harbor`, `guns`, `all`...) makes the next build run just those parts of `build_map.py`; the build deletes it.
+- Items of an Unreal list are copies in Python: change them, then set the whole list again.
+- The boxes that stop feet are hollow to overlap tests. `BuildGrid` reads their bounds instead (873 open squares on Harbor, the same as the browser game).
+- Don't take a picture of the desktop while `-BSShots` runs: it hides the game's window and nothing is saved.

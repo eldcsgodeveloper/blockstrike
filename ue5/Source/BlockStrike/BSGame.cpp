@@ -11,6 +11,8 @@
 #include "Engine/Font.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerStart.h"
@@ -24,9 +26,9 @@
 
 static const TCHAR* BotNames[] = { TEXT("Karim"), TEXT("Hayes"), TEXT("Yuri"), TEXT("Walker"), TEXT("Mason"), TEXT("Orlov"), TEXT("Reyes"), TEXT("Novak"), TEXT("Bishop"), TEXT("Tariq") };
 
-void ABSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void ABSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	Super::GetLifetimeReplicatedProps(Out);
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ABSPlayerState, Team);
 	DOREPLIFETIME(ABSPlayerState, Kills);
 	DOREPLIFETIME(ABSPlayerState, Deaths);
@@ -57,6 +59,11 @@ void ABSGameMode::BeginPlay()
 	Super::BeginPlay();
 	BuildGrid();
 	FillBots();
+	if (FParse::Param(FCommandLine::Get(), TEXT("BSShots")))
+	{
+		FTimerHandle Th;
+		GetWorldTimerManager().SetTimer(Th, FTimerDelegate::CreateWeakLambda(this, [this]() { BuildGrid(); }), 5.f, false);
+	}
 }
 
 int32 ABSGameMode::Count(uint8 Team, bool bBots) const
@@ -175,6 +182,12 @@ void ABSGameMode::RestartPlayer(AController* NewPlayer)
 	ABSPlayerState* S = NewPlayer->GetPlayerState<ABSPlayerState>();
 	if (S && S->Team == 255)
 	{
+		// the sign-in name is the PC's name and a long number
+		FString Short, Rest;
+		if (S->GetPlayerName().Split(TEXT("-"), &Short, &Rest) && Short.Len() > 1)
+		{
+			S->SetPlayerName(Short.Left(16));
+		}
 		GiveTeam(S);
 	}
 	const uint8 Team = S ? S->Team : 0;
@@ -239,19 +252,44 @@ void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead)
 
 void ABSGameMode::BuildGrid()
 {
-	Open.Init(false, W * H);
-	const FCollisionShape Shape = FCollisionShape::MakeCapsule(38.f, 86.f);
-	int32 N = 0;
-	for (int32 Y = 0; Y < H; ++Y)
+	// the plain boxes that stop feet say which squares are taken
+	Open.Init(true, W * H);
+	const float Room = 36.f;
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
 	{
-		for (int32 X = 0; X < W; ++X)
+		if (!It->ActorHasTag(TEXT("Block")))
 		{
-			const bool bFree = !GetWorld()->OverlapAnyTestByChannel(FVector(X * 200.f + 100.f, Y * 200.f + 100.f, 96.f), FQuat::Identity, ECC_Pawn, Shape);
-			Open[Y * W + X] = bFree;
-			N += bFree;
+			continue;
+		}
+		const FBox B = It->GetStaticMeshComponent()->Bounds.GetBox();
+		if (B.Max.Z < 25.f)
+		{
+			continue; // the ground, and things low enough to step over
+		}
+		for (int32 K = 0; K < W * H; ++K)
+		{
+			const float X = (K % W) * 200.f + 100.f, Y = (K / W) * 200.f + 100.f;
+			if (X + Room > B.Min.X && X - Room < B.Max.X && Y + Room > B.Min.Y && Y - Room < B.Max.Y)
+			{
+				Open[K] = false;
+			}
 		}
 	}
-	UE_LOG(LogTemp, Display, TEXT("Block Strike: %d of %d squares are open"), N, W * H);
+	int32 N = 0;
+	for (const bool bFree : Open)
+	{
+		N += bFree;
+	}
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: %d of %d squares are open at %.1f s"), N, W * H, GetWorld()->GetTimeSeconds());
+	for (int32 Y = 0; Y < H; ++Y)
+	{
+		FString Row;
+		for (int32 X = 0; X < W; ++X)
+		{
+			Row.AppendChar(Open[Y * W + X] ? TEXT('.') : TEXT('#'));
+		}
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: grid %s"), *Row);
+	}
 }
 
 FVector ABSGameMode::RandomSpot() const
@@ -317,7 +355,15 @@ bool ABSGameMode::FindPath(const FVector& From, const FVector& To, TArray<FVecto
 ABSBot::ABSBot()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	bWantsPlayerState = true;
+}
+
+void ABSBot::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+	if (GetNetMode() != NM_Client)
+	{
+		InitPlayerState();
+	}
 }
 
 ABSCharacter* ABSBot::Look() const
@@ -669,7 +715,7 @@ void ABSPlayerController::TickShots(float Dt)
 	if (ShotN <= K && In > Each - 0.7f)
 	{
 		UE_LOG(LogTemp, Display, TEXT("Block Strike: picture %d, %.1f frames a second"), K, Frames / FMath::Max(In - 1.f, 0.01f));
-		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("shot_%d.png"), K), true, false);
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("shot_%d.png"), K), false, false);
 		ShotN = K + 1;
 	}
 	if (In < 1.f)

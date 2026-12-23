@@ -81,6 +81,7 @@ class ABSBot : public AController
 
 public:
 	ABSBot();
+	virtual void PostInitializeComponents() override;
 	virtual void Tick(float Dt) override;
 
 private:

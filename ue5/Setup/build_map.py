@@ -140,7 +140,7 @@ def materials():
         if not d.get('gun') and not soldier and not d.get('skin'):
             MEL.set_material_instance_scalar_parameter_value(mi, 'VC', 1.0 if d['vc'] else 0.0)
             e = d.get('em')
-            if e and max(e) > 1 and not d.get('emap'): MEL.set_material_instance_vector_parameter_value(mi, 'Glow', unreal.LinearColor(e[0] / max(e), e[1] / max(e) * 0.82, e[2] / max(e) * 0.6, 1)); MEL.set_material_instance_scalar_parameter_value(mi, 'GlowK', 30.0)
+            if e and max(e) > 1 and not d.get('emap'): MEL.set_material_instance_vector_parameter_value(mi, 'Glow', unreal.LinearColor(e[0] / max(e), e[1] / max(e) * 0.82, e[2] / max(e) * 0.6, 1)); MEL.set_material_instance_scalar_parameter_value(mi, 'GlowK', 9.0)
         MEL.update_material_instance(mi); EAL.save_loaded_asset(mi, False); INST[name] = mi
     note('materials %d' % len(INST))
 
@@ -195,12 +195,14 @@ def guns():
     note('gun parts %d' % n)
 
 @stage('soldiers')
-def soldiers():
+def soldiers(fresh=True):
     clips = ['idle', 'walk', 'back', 'left', 'right', 'run', 'cidle', 'cwalk', 'reload', 'dieF', 'dieB', 'pidle', 'pwalk', 'prun', 'pleft', 'pright', 'throw', 'air']
     for t in ('CT', 'T'):
-        d = '/Game/BS/Soldiers/' + t; glb(IMP + 'Meshes/Soldier_%s.glb' % t, d)
-        for m in assets(d, unreal.SkeletalMesh):
-            ms = m.get_editor_property('materials')
+        d = '/Game/BS/Soldiers/' + t
+        if fresh: glb(IMP + 'Meshes/Soldier_%s.glb' % t, d)
+        if fresh and EAL.does_asset_exist(d + '/SK_' + t) and EAL.does_asset_exist(d + '/Soldier_' + t): EAL.delete_asset(d + '/SK_' + t)
+        for m in assets(d, unreal.SkeletalMesh) if fresh or 'skins' in only else []:
+            ms = [x.copy() for x in m.get_editor_property('materials')]
             for s in ms:
                 n = 'S_%s_%s' % (t, str(s.get_editor_property('imported_material_slot_name')))
                 if n not in INST: n = 'S_%s_%s' % (t, str(s.get_editor_property('material_slot_name')))
@@ -211,7 +213,7 @@ def soldiers():
             if m.get_name() != 'SK_' + t: EAL.rename_asset(m.get_path_name().split('.')[0], d + '/SK_' + t)
         got = []
         for a in assets(d, unreal.AnimSequence):
-            n = a.get_name(); tail = n.split('_')[-1] if n not in clips else n
+            n = a.get_name(); tail = n[len('Soldier_' + t):].lstrip('_') if n.startswith('Soldier_' + t) else n.split('_')[-1]
             if n.startswith('A_%s_' % t): got.append(tail); continue
             if tail in clips:
                 to = '%s/A_%s_%s' % (d, t, tail)
@@ -240,20 +242,20 @@ def level():
         if 'plain_5_' in n: a.set_actor_location(V(0, 0, -2), False, False); c.set_cast_shadow(False)
     cube = EAL.load_asset('/Engine/BasicShapes/Cube'); W, H = MAN['size']
     for i, (x0, y0, z0, x1, y1, z1) in enumerate(MAN['boxes'] + [[-20, -2, -20, W + 20, 0, H + 20]]):
-        a = spawn(unreal.StaticMeshActor, ((x0 + x1) * 50, (z0 + z1) * 50, (y0 + y1) * 50), label='Block_%03d' % i, folder='Collision'); a.set_actor_scale3d(V(x1 - x0, z1 - z0, y1 - y0)); c = a.static_mesh_component; c.set_static_mesh(cube); a.set_actor_hidden_in_game(True); c.set_visibility(False); c.set_cast_shadow(False)
+        a = spawn(unreal.StaticMeshActor, ((x0 + x1) * 50, (z0 + z1) * 50, (y0 + y1) * 50), label='Block_%03d' % i, folder='Collision'); a.tags = ['Block']; a.set_actor_scale3d(V(x1 - x0, z1 - z0, y1 - y0)); c = a.static_mesh_component; c.set_static_mesh(cube); a.set_actor_hidden_in_game(True); c.set_visibility(False); c.set_cast_shadow(False)
         c.set_collision_enabled(unreal.CollisionEnabled.QUERY_AND_PHYSICS); c.set_collision_response_to_all_channels(Cr.ECR_BLOCK); c.set_collision_response_to_channel(Cc.ECC_VISIBILITY, Cr.ECR_IGNORE); c.set_collision_response_to_channel(Cc.ECC_CAMERA, Cr.ECR_IGNORE)
     for i, (x, y, z) in enumerate(MAN['lamps']):
-        a = spawn(unreal.PointLight, (x * 100, z * 100, y * 100 - 28), label='Lamp_%03d' % i, folder='Lamps'); c = a.point_light_component; c.set_mobility(unreal.ComponentMobility.MOVABLE)
-        for k, v in (('intensity_units', unreal.LightUnits.LUMENS), ('intensity', 2600.0), ('attenuation_radius', 1500.0), ('source_radius', 9.0), ('light_color', unreal.Color(r=255, g=209, b=150, a=255)), ('cast_shadows', True), ('volumetric_scattering_intensity', 1.4)): c.set_editor_property(k, v)
+        a = spawn(unreal.PointLight, (x * 100, z * 100, y * 100 - 45), label='Lamp_%03d' % i, folder='Lamps'); c = a.point_light_component; c.set_mobility(unreal.ComponentMobility.MOVABLE); roof = y > 5
+        for k, v in (('intensity_units', unreal.LightUnits.LUMENS), ('intensity', 750.0 if roof else 640.0), ('attenuation_radius', 1700.0 if roof else 1300.0), ('source_radius', 22.0 if roof else 12.0), ('light_color', unreal.Color(r=255, g=238, b=214, a=255) if roof else unreal.Color(r=255, g=216, b=170, a=255)), ('cast_shadows', True), ('volumetric_scattering_intensity', 1.4)): c.set_editor_property(k, v)
     moon = spawn(unreal.DirectionalLight, (0, 0, 3000), (-38, -118, 0), 'Moon'); c = moon.light_component if hasattr(moon, 'light_component') else moon.get_component_by_class(unreal.DirectionalLightComponent); c.set_mobility(unreal.ComponentMobility.MOVABLE)
-    for k, v in (('intensity', 0.55), ('light_color', unreal.Color(r=150, g=184, b=255, a=255)), ('atmosphere_sun_light', True), ('light_source_angle', 0.6), ('volumetric_scattering_intensity', 1.2)): c.set_editor_property(k, v)
-    spawn(unreal.SkyAtmosphere, label='Sky'); s = spawn(unreal.SkyLight, (0, 0, 1500), label='SkyLight').get_component_by_class(unreal.SkyLightComponent); s.set_mobility(unreal.ComponentMobility.MOVABLE); s.set_editor_property('real_time_capture', True); s.set_editor_property('intensity', 2.2)
+    for k, v in (('intensity', 3.2), ('light_color', unreal.Color(r=150, g=184, b=255, a=255)), ('atmosphere_sun_light', True), ('light_source_angle', 0.6), ('volumetric_scattering_intensity', 1.2)): c.set_editor_property(k, v)
+    spawn(unreal.SkyAtmosphere, label='Sky'); s = spawn(unreal.SkyLight, (0, 0, 1500), label='SkyLight').get_component_by_class(unreal.SkyLightComponent); s.set_mobility(unreal.ComponentMobility.MOVABLE); s.set_editor_property('real_time_capture', True); s.set_editor_property('intensity', 4.5)
     f = spawn(unreal.ExponentialHeightFog, (0, 0, 0), label='Fog').get_component_by_class(unreal.ExponentialHeightFogComponent)
     for k, v in (('fog_density', 0.022), ('fog_height_falloff', 0.12), ('enable_volumetric_fog', True), ('volumetric_fog_scattering_distribution', 0.35), ('volumetric_fog_extinction_scale', 1.3), ('volumetric_fog_distance', 7000.0)):
         try: f.set_editor_property(k, v)
         except Exception: note('fog option ' + k)
     pp = spawn(unreal.PostProcessVolume, label='Look'); pp.set_editor_property('unbound', True); st = pp.get_editor_property('settings')
-    for k, v in (('auto_exposure_min_brightness', 0.5), ('auto_exposure_max_brightness', 3.2), ('auto_exposure_bias', 0.3), ('bloom_intensity', 0.5), ('vignette_intensity', 0.45), ('motion_blur_amount', 0.0), ('film_grain_intensity', 0.12), ('ambient_occlusion_intensity', 0.6)):
+    for k, v in (('auto_exposure_min_brightness', -0.6), ('auto_exposure_max_brightness', 2.6), ('auto_exposure_bias', 0.1), ('auto_exposure_speed_up', 4.0), ('auto_exposure_speed_down', 2.5), ('bloom_intensity', 0.35), ('vignette_intensity', 0.3), ('motion_blur_amount', 0.0), ('film_grain_intensity', 0.12), ('ambient_occlusion_intensity', 0.6)):
         try: st.set_editor_property('override_' + k, True); st.set_editor_property(k, v)
         except Exception: note('look option ' + k)
     pp.set_editor_property('settings', st); n = {}
@@ -263,7 +265,19 @@ def level():
     note('actors %d spawns %s lamps %d' % (len(EAS.get_all_level_actors()), n, len(MAN['lamps']))); LES.save_current_level()
 
 os.makedirs(ROOT + 'Saved', exist_ok=True)
-textures(); sounds(); materials(); harbor(); guns(); soldiers(); level()
+flag = ROOT + 'Setup/rebuild_map.txt'; only = open(flag).read().split() if os.path.exists(flag) else []
+if 'all' in only: only = []
+def want(n): return not only or n in only
+if want('textures'): textures()
+if want('sounds'): sounds()
+if want('materials') or want('harbor') or want('guns') or want('soldiers') or 'skins' in only: materials()
+if want('harbor'): harbor()
+if want('guns'): guns()
+if want('soldiers'): soldiers()
+elif 'clips' in only or 'skins' in only: soldiers(False)
+if want('level'):
+    if not HARBOR: HARBOR.extend(assets('/Game/BS/Mesh/Harbor', unreal.StaticMesh))
+    level()
 try: EAL.save_directory('/Game/BS', True, True)
 except Exception: REP['errors'].append(traceback.format_exc())
 REP['finished'] = True; json.dump(REP, open(ROOT + 'Saved/import_report.json', 'w'), indent=1)

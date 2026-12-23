@@ -16,6 +16,8 @@
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "TimerManager.h"
 
 namespace
@@ -92,9 +94,9 @@ ABSCharacter::ABSCharacter(const FObjectInitializer& Init)
 	BodyGun->bCastHiddenShadow = true;
 }
 
-void ABSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void ABSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	Super::GetLifetimeReplicatedProps(Out);
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ABSCharacter, Team);
 	DOREPLIFETIME(ABSCharacter, Health);
 	DOREPLIFETIME(ABSCharacter, bDead);
@@ -507,7 +509,8 @@ void ABSCharacter::MultiFire_Implementation(FVector_NetQuantize End, FVector_Net
 
 void ABSCharacter::Hurt(float Amount, ABSCharacter* From, bool bHead)
 {
-	if (!HasAuthority() || bDead)
+	static const bool bPictures = FParse::Param(FCommandLine::Get(), TEXT("BSShots"));
+	if (!HasAuthority() || bDead || (bPictures && IsPlayerControlled()))
 	{
 		return;
 	}

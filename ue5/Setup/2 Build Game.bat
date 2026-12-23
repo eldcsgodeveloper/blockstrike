@@ -13,15 +13,19 @@ if errorlevel 1 (
   echo compile failed> "%PROJ%\Saved\build_result.txt"
   echo.
   echo It didn't compile. Tell Claude "build failed": the log is saved where Claude can read it.
-  pause & exit /b 1
+  timeout /t 6
+  exit /b 1
 )
-if exist "%PROJ%\Content\BS\Maps\Harbor.umap" if not "%~1"=="map" goto shots
+if exist "%PROJ%\Setup\rebuild_map.txt" goto map
+if exist "%PROJ%\Content\BS\Maps\Harbor.umap" goto shots
+:map
 echo [2/3] Building the map. Unreal opens, works for a while and closes by itself.
 "%UE%\Engine\Binaries\Win64\UnrealEditor.exe" "%PROJ%\BlockStrikeUE.uproject" -ExecutePythonScript="%PROJ%\Setup\build_map.py" -nosplash -unattended -log -abslog="%PROJ%\Saved\import_log.txt"
+del "%PROJ%\Setup\rebuild_map.txt" 2>nul
 :shots
 echo [3/3] Taking test pictures for Claude. The game opens and closes by itself.
 "%UE%\Engine\Binaries\Win64\UnrealEditor.exe" "%PROJ%\BlockStrikeUE.uproject" -game -windowed -ResX=1600 -ResY=900 -BSShots -nosplash -abslog="%PROJ%\Saved\shots_log.txt"
 echo done> "%PROJ%\Saved\build_result.txt"
 echo.
 echo Done. Tell Claude "built". To play, use 3 Play.
-pause
+timeout /t 8

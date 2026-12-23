@@ -59,7 +59,7 @@ public:
 	UFUNCTION(Server, Reliable) void ServerFire(FVector_NetQuantize Start, FVector_NetQuantize End, ABSCharacter* Victim, uint8 Part);
 	UFUNCTION(NetMulticast, Unreliable) void MultiFire(FVector_NetQuantize End, FVector_NetQuantizeNormal Normal, bool bSolid);
 	UFUNCTION(Server, Reliable) void ServerReload();
-	UFUNCTION(Server, Reliable) void ServerEquip(uint8 Gun);
+	UFUNCTION(Server, Reliable) void ServerEquip(uint8 Index);
 	UFUNCTION(NetMulticast, Unreliable) void MultiSwing();
 	UFUNCTION(Client, Reliable) void ClientHurt(bool bHead);
 
