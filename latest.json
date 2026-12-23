@@ -1,15 +1,15 @@
 {
- "version": "1.29.1",
+ "version": "1.30.0",
  "launcher": 2,
- "notes": "Fixes from a check of every map: dust no longer floats past as white balls, real log ends and lit rooms on Alpine.",
+ "notes": "Much smoother: no more freezes on first shots, kills and dropped guns, and a faster menu. Rebuilt desert towns, rooms behind windows, and soldiers that lean, brake and land.",
  "files": {
   "game": {
-   "path": "releases/1.29.1/index.html",
-   "sha256": "2f6a677158c2da56c5d848289fc97063a581bec2b629940308c214e2b63d5fe7"
+   "path": "releases/1.30.0/index.html",
+   "sha256": "1b1830efc78b32a3bf4bf632925a7181a4e4e7a37375673221871ecab462fc4f"
   },
   "core": {
-   "path": "releases/1.29.1/core.js",
-   "sha256": "225769e02452bdaf09c6519e11cf75ab49129e93c5adc3a69852dd422a40b8a5"
+   "path": "releases/1.30.0/core.js",
+   "sha256": "64940868426933fc5daa1fb1ef017155cc63e1f578ffb86ece7f781fa8b1948f"
   }
  },
  "zip": ""
