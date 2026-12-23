@@ -103,7 +103,10 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	void ToggleMenu(bool bOpen);
 	bool bMenu = false, bScores = false;
-	float Sens = 0.07f;
+	/** Mouse speed as in the browser game (1 = 0.126 degrees a count), and how much of it is left in a scope. */
+	float Sens = 1.f, ScopeSens = 1.f;
+	void LoadMouse();
+	void SaveMouse() const;
 	/** The list for choosing a rifle and a knife is open. */
 	bool bPick = false;
 	int32 Rifle = 0, Knife = 4;

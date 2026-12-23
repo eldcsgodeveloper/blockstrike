@@ -12,6 +12,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -31,6 +32,40 @@ TSharedRef<SWidget> SBSMenu::Item(const FText& Label, TFunction<void()> Do)
 		.OnClicked_Lambda([Do]() { Do(); return FReply::Handled(); })
 		[
 			SNew(STextBlock).Text(Label).Font(FCoreStyle::GetDefaultFontStyle("Bold", 18)).ColorAndOpacity(FLinearColor(0.93f, 0.9f, 0.82f))
+		]
+	];
+}
+
+TSharedRef<SWidget> SBSMenu::Slide(const FText& Label, TFunction<float&(ABSPlayerController&)> Value, float Min, float Max)
+{
+	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", 13);
+	const FLinearColor Ink(0.93f, 0.9f, 0.82f);
+	return SNew(SBox).WidthOverride(320.f)
+	[
+		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox")).BorderBackgroundColor(FLinearColor(0.004f, 0.005f, 0.006f, 0.85f)).Padding(FMargin(18.f, 8.f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f)
+				[
+					SNew(STextBlock).Text(Label).Font(Font).ColorAndOpacity(Ink)
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(STextBlock).Font(Font).ColorAndOpacity(Ink)
+					.Text_Lambda([this, Value]() { return FText::FromString(Owner.IsValid() ? FString::Printf(TEXT("%.2f"), Value(*Owner)) : FString()); })
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+			[
+				SNew(SSlider).MinValue(Min).MaxValue(Max).StepSize(0.05f).MouseUsesStep(true)
+				.SliderBarColor(FLinearColor(0.35f, 0.34f, 0.3f)).SliderHandleColor(FLinearColor(0.95f, 0.75f, 0.3f))
+				.Value_Lambda([this, Value]() { return Owner.IsValid() ? Value(*Owner) : 1.f; })
+				.OnValueChanged_Lambda([this, Value](float V) { if (Owner.IsValid()) { Value(*Owner) = V; } })
+				.OnMouseCaptureEnd_Lambda([this]() { if (Owner.IsValid()) { Owner->SaveMouse(); } })
+			]
 		]
 	];
 }
@@ -80,6 +115,8 @@ void SBSMenu::Construct(const FArguments& Args)
 		];
 		Add(Item(T_("Join"), [this]() { Join(); }));
 	}
+	Add(Slide(T_("Mouse sensitivity"), [](ABSPlayerController& C) -> float& { return C.Sens; }, 0.05f, 4.f));
+	Add(Slide(T_("In a scope"), [](ABSPlayerController& C) -> float& { return C.ScopeSens; }, 0.1f, 2.f));
 	Add(Item(T_("Quit"), [this]() { UKismetSystemLibrary::QuitGame(Owner.Get(), Owner.Get(), EQuitPreference::Quit, false); }));
 	List->AddSlot().AutoHeight().Padding(2.f, 12.f)
 	[

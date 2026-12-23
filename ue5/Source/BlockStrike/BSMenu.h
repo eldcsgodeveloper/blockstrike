@@ -19,6 +19,7 @@ public:
 
 private:
 	TSharedRef<SWidget> Item(const FText& Label, TFunction<void()> Do);
+	TSharedRef<SWidget> Slide(const FText& Label, TFunction<float&(ABSPlayerController&)> Value, float Min, float Max);
 	void Start(bool bHost);
 	void Join();
 	void FindMyAddress();

@@ -17,7 +17,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerStart.h"
 #include "Net/UnrealNetwork.h"
+#include "GameFramework/PlayerInput.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
@@ -498,6 +500,7 @@ void ABSPlayerController::BeginPlay()
 	Super::BeginPlay();
 	if (IsLocalController())
 	{
+		LoadMouse();
 		UBSAssets* As = UBSAssets::Get(this);
 		bShots = FParse::Param(FCommandLine::Get(), TEXT("BSShots"));
 		if (bShots && As)
@@ -511,6 +514,27 @@ void ABSPlayerController::BeginPlay()
 			On->Announce();
 		}
 	}
+}
+
+void ABSPlayerController::LoadMouse()
+{
+	// the engine scales mouse counts to 7% on its own; take them as they are and scale once, below
+	if (PlayerInput)
+	{
+		PlayerInput->SetMouseSensitivity(1.f, 1.f);
+	}
+	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Mouse"), Sens, GGameUserSettingsIni);
+	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("MouseScope"), ScopeSens, GGameUserSettingsIni);
+	Sens = FMath::Clamp(Sens, 0.05f, 5.f);
+	ScopeSens = FMath::Clamp(ScopeSens, 0.1f, 2.f);
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: mouse %.2f, scope %.2f, engine scale %.3f"), Sens, ScopeSens, PlayerInput ? PlayerInput->GetMouseSensitivityX() : -1.f);
+}
+
+void ABSPlayerController::SaveMouse() const
+{
+	GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Mouse"), Sens, GGameUserSettingsIni);
+	GConfig->SetFloat(TEXT("BlockStrike"), TEXT("MouseScope"), ScopeSens, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
 void ABSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
@@ -586,11 +610,10 @@ void ABSPlayerController::PlayerTick(float Dt)
 	float Dx = 0.f, Dy = 0.f;
 	GetInputMouseDelta(Dx, Dy);
 	FRotator R = GetControlRotation();
-	const float Slow = Me->Scope == 1 ? 0.45f : Me->Scope == 2 ? 0.18f : 1.f;
-	Dx *= Slow;
-	Dy *= Slow;
-	R.Yaw += Dx * Sens;
-	R.Pitch = FMath::Clamp(FRotator::NormalizeAxis(R.Pitch) + Dy * Sens, -88.0, 88.0);
+	const float Slow = Me->Scope == 1 ? 0.45f * ScopeSens : Me->Scope == 2 ? 0.18f * ScopeSens : 1.f;
+	const float Turn = 0.126f * Sens * Slow; // degrees for one mouse count
+	R.Yaw += Dx * Turn;
+	R.Pitch = FMath::Clamp(FRotator::NormalizeAxis(R.Pitch) + Dy * Turn, -88.0, 88.0);
 	R.Roll = 0.f;
 	SetControlRotation(R);
 
@@ -685,7 +708,7 @@ void ABSPlayerController::TickShots(float Dt)
 		Me->Health = 100.f;
 		return;
 	}
-	if (K >= Num + 1)
+	if (K >= Num + 2)
 	{
 		ConsoleCommand(TEXT("quit"));
 		return;
@@ -697,9 +720,18 @@ void ABSPlayerController::TickShots(float Dt)
 		Me->SetActorLocation(FVector(Views[K].X * 100.f, Views[K].Y * 100.f, 95.f));
 		SetControlRotation(FRotator(Views[K].Pitch, Views[K].Yaw, 0.f));
 	}
+	else if (K == Num + 1)
+	{
+		// the menu
+		Me->WantFire(false);
+		if (!bMenu)
+		{
+			ToggleMenu(true);
+		}
+	}
 	else
 	{
-		// the last one: next to a team mate, firing
+		// next to a team mate, firing
 		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 		{
 			if (*It != Me && !It->bDead)
@@ -715,7 +747,7 @@ void ABSPlayerController::TickShots(float Dt)
 	if (ShotN <= K && In > Each - 0.7f)
 	{
 		UE_LOG(LogTemp, Display, TEXT("Block Strike: picture %d, %.1f frames a second"), K, Frames / FMath::Max(In - 1.f, 0.01f));
-		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("shot_%d.png"), K), false, false);
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("shot_%d.png"), K), K == Num + 1, false);
 		ShotN = K + 1;
 	}
 	if (In < 1.f)
