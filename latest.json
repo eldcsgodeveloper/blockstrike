@@ -1,15 +1,15 @@
 {
- "version": "1.33.1",
+ "version": "1.33.2",
  "launcher": 2,
- "notes": "Invite links: when Cloudflare is slow or down, a backup link starts by itself and you get whichever works first",
+ "notes": "Real full screen: on by default, F11 or Settings > Video to switch. Esc pauses without leaving it",
  "files": {
   "game": {
-   "path": "releases/1.33.1/index.html",
-   "sha256": "4ec8d3332cc8faeef05bc825aef339bb76a24d4e043ea323ffa86f7a241194e6"
+   "path": "releases/1.33.2/index.html",
+   "sha256": "31fc6b6c0c6530e50dd8b0cf5f8c3fe918eb8724b980b10ec72b3feb61d2a9b6"
   },
   "core": {
-   "path": "releases/1.33.1/core.js",
-   "sha256": "d36d6a56bf2bb10fe08ffabbc2a86a819905dc70b448c026d38a99a24d131d54"
+   "path": "releases/1.33.2/core.js",
+   "sha256": "d99732179059087838b78af6155e1222c7b2062cfb78128b2b68a4cb6d9ab71b"
   }
  },
  "zip": ""

@@ -258,7 +258,7 @@ button:focus-visible,.side:focus-visible,#sens:focus-visible{outline:3px solid #
       <section id="setControls">
       <div class="setRow">
         <div><div class="lbl">Mouse sensitivity <span id="sensVal">1.0</span></div><input type="range" id="sens" min="0.3" max="3" step="0.1" value="1"></div>
-        <div><div class="lbl">Crouch key</div><div class="seg" id="crouchSeg"><button data-c="c" class="on">C</button><button data-c="ctrl">Ctrl</button></div><p class="sub" style="margin:6px 0 0;font-size:14px">Ctrl also turns on fullscreen.</p></div>
+        <div><div class="lbl">Crouch key</div><div class="seg" id="crouchSeg"><button data-c="c" class="on">C</button><button data-c="ctrl">Ctrl</button></div><p class="sub" style="margin:6px 0 0;font-size:14px">Ctrl always plays in full screen.</p></div>
         <div><div class="lbl">Mouse acceleration</div><div class="seg" id="rawSeg"><button data-r="raw" class="on">Off (raw input)</button><button data-r="os">Use Windows setting</button></div></div>
         <div><div class="lbl">Mouse wheel</div><div class="seg" id="wheelSeg"><button data-w="switch" class="on">Switch weapon</button><button data-w="jump">Jump (for bhop)</button></div></div>
       </div>
@@ -285,6 +285,7 @@ button:focus-visible,.side:focus-visible,#sens:focus-visible{outline:3px solid #
       <section id="setVideo" hidden>
       <div class="setRow">
         <div><div class="lbl">Frame rate limit</div><select class="sel" id="vFps"><option value="vsync">VSync (your screen's refresh rate)</option><option value="60">60 FPS</option><option value="144">144 FPS</option><option value="240">240 FPS</option><option value="0">Unlimited</option></select></div>
+        <div><div class="lbl">Full screen (F11)</div><div class="seg" id="vFull"><button data-v="1" class="on">On</button><button data-v="0">Off</button></div></div>
         <div><div class="lbl">Show FPS and ping</div><div class="seg" id="vCounter"><button data-v="1">On</button><button data-v="0" class="on">Off</button></div></div>
         <div><div class="lbl">Smooth edges</div><div class="seg" id="vTaa"><button data-v="1" class="on">On</button><button data-v="0">Off</button></div></div>
         <div><div class="lbl">Resolution scale <span id="vScaleVal">100%</span></div><input type="range" id="vScale" min="0.5" max="1" step="0.05" value="1" class="rng"></div>
@@ -7999,7 +8000,7 @@ const DIFF = {
 const NAMES = { T: ['Karim', 'Yuri', 'Danko'], CT: ['Hayes', 'Walker', 'Mercer'] };
 const DM_NAMES = ['Karim', 'Hayes', 'Yuri', 'Walker', 'Danko', 'Mercer', 'Reyes', 'Novak'];
 const XH_DEF = { style: 'classic', len: 8, thick: 2, gap: 4, outline: true, oThick: 1, color: '#7cff6b', alpha: 100, dot: false, t: false, dyn: false };
-const VID_DEF = { fps: 'vsync', scale: 1, fov: 70, shadows: 'high', counter: false };
+const VID_DEF = { fps: 'vsync', scale: 1, fov: 70, shadows: 'high', counter: false, full: true };
 const settings = { vid: { ...VID_DEF }, team: 'T', diff: 'normal', sens: 1, knife: 'karambit', wheel: 'switch', crouch: 'c', rawInput: true, mode: 'comp', ranked: true, map: 'dunes', gfx: 'high', xh: { ...XH_DEF }, aud: { ...AUD_DEF } };
 try { const sv = JSON.parse(localStorage.getItem('blockstrike.settings') || '{}'); Object.assign(settings, sv, { team: 'T', xh: { ...XH_DEF, ...(sv.xh || {}) } }); } catch (e) {}
 if (!MAPS[settings.map]) settings.map = 'dunes'; if (settings.mode !== 'dm' && settings.mode !== 'kh') settings.mode = 'comp';
@@ -9750,38 +9751,53 @@ function drawNetStat() {
 // ======================================================================
 // INPUT + MENUS
 // ======================================================================
-// With Ctrl as crouch, browser shortcuts like Ctrl+W (close tab) are a hazard: go fullscreen and use the Keyboard Lock API
-// (Chrome / Edge) so the game receives those keys instead. Esc still leaves as normal.
-function lockKeys() {
-  if (settings.crouch !== 'ctrl') return;
-  const keys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyB', 'KeyT', 'KeyN', 'KeyM', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'];
-  try {
-    const go = () => navigator.keyboard && navigator.keyboard.lock && navigator.keyboard.lock(keys).catch(() => {});
-    if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(go).catch(() => {}); else go();
-  } catch (e) {}
+// Full screen. A browser only allows it right after a click or a key, so the game window takes it on the first click anywhere and a
+// browser tab when a match starts. While it is on, the Keyboard Lock API (Chrome / Edge) hands the game its keys: Esc opens the pause
+// menu without leaving full screen (hold Esc to leave), and Ctrl+W can't close the tab. Ctrl as crouch needs that, so it always asks.
+const FS = { win: /[?&]win=1/.test(location.search) || matchMedia('(display-mode: standalone)').matches, left: false, off: navigator.webdriver && !window.__BS_FS };
+const FS_KEYS = ['Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyB', 'KeyT', 'KeyN', 'KeyM', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7'];
+const holdKeys = () => { try { if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(FS_KEYS).catch(() => {}); } catch (e) {} };
+function goFull() { // a promise that always settles: true when the screen is ours
+  const el = document.documentElement; if (document.fullscreenElement) { holdKeys(); return Promise.resolve(true); }
+  if (FS.off || FS.busy || !el.requestFullscreen) return Promise.resolve(false);
+  try { FS.busy = true; return Promise.resolve(el.requestFullscreen({ navigationUI: 'hide' })).then(() => { FS.busy = FS.left = false; holdKeys(); return true; }, () => FS.busy = false); } catch (e) { FS.busy = false; return Promise.resolve(false); }
 }
+function setFull(on) {
+  settings.vid.full = on; FS.left = !on; syncSettingsUI(); snap();
+  if (on) goFull(); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) { FS.left = true; try { navigator.keyboard.unlock(); } catch (e) {} } });
+addEventListener('click', () => { if (FS.win && settings.vid.full !== false && !FS.left && !document.fullscreenElement && game.state === 'menu') goFull(); }, true);
+addEventListener('keydown', e => {
+  if (e.code === 'F11' && !e.repeat) { e.preventDefault(); setFull(!document.fullscreenElement); }
+  else if (e.code === 'Escape' && document.fullscreenElement && document.pointerLockElement) document.exitPointerLock(); // the browser leaves this one to us
+}, true);
 // Mouse capture. The game only takes mouse input while the pointer is locked (hidden cursor, unlimited turning).
 // If the browser refuses or drops the lock (Alt-Tab, Esc, Chrome's 1-second cool-down after Esc), the game shows
 // 'Click to play' instead of falling back to a visible cursor that stops at the screen edge.
-let rawOK = true, lockT = 0;
+let rawOK = !/linux/i.test(navigator.platform || ''), lockT = 0;
 function showRelock(msg) {
   if (!player || !['freeze', 'live', 'planted', 'roundEnd'].includes(game.state)) return;
   game.paused = true; $('pause').hidden = false; for (const k in keys) keys[k] = false; mouseDown = rightDown = false;
   $('pauseMsg').textContent = msg || (NET.started ? 'The match is still running. Click Resume to get back in.' : 'Click Resume to lock the mouse and keep playing.');
 }
-function lock() {
-  lockKeys();
+function lock() { // the mouse first: going full screen uses up the click that allows both
+  grabMouse(); if (document.fullscreenElement) holdKeys(); else if (settings.vid.full !== false || settings.crouch === 'ctrl') goFull();
+}
+let grabbing = false;
+function grabMouse() {
   if (!canvas.requestPointerLock) { fallbackLook = true; return; } // no pointer lock at all (very old browser)
+  if (grabbing || document.pointerLockElement === canvas) return;
   lockT = performance.now();
   const raw = settings.rawInput !== false && rawOK;
   let r;
   try { r = raw ? canvas.requestPointerLock({ unadjustedMovement: true }) : canvas.requestPointerLock(); } catch (e) { r = null; if (raw) rawOK = false; }
   const fail = err => {
-    if (window.__BS_TEST) { fallbackLook = true; game.paused = false; $('pause').hidden = true; return; }
-    if (raw && err && err.name === 'NotSupportedError') { rawOK = false; showRelock('This browser can\'t switch off mouse acceleration. Click Resume to play with normal mouse input.'); return; }
+    grabbing = false; if (window.__BS_TEST) { fallbackLook = true; game.paused = false; $('pause').hidden = true; return; }
+    if (raw && err && err.name === 'NotSupportedError') { rawOK = false; if (navigator.userActivation && navigator.userActivation.isActive) return grabMouse(); showRelock('This browser can\'t switch off mouse acceleration. Click Resume to play with normal mouse input.'); return; }
     showRelock('The browser didn\'t capture the mouse that time (it needs a moment after Esc). Click Resume.');
   };
-  if (r && r.catch) r.catch(fail); else if (!r && !document.pointerLockElement) setTimeout(() => { if (document.pointerLockElement !== canvas) fail(); }, 400);
+  if (r && r.then) { grabbing = true; r.then(() => { grabbing = false; }, fail); } else if (!r && !document.pointerLockElement) setTimeout(() => { if (document.pointerLockElement !== canvas) fail(); }, 400);
 }
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
@@ -9965,7 +9981,7 @@ function coinToss(side, lead) {
 function goSide(t) {
   initAudio(); settings.team = t;
   $('sidePick').hidden = true; $('hud').hidden = false;
-  startMatch(); lock(); canvas.focus();
+  lock(); startMatch(); lock(); canvas.focus(); // asked for twice: the browser only listens for a few seconds after the click, and loading can take longer
 }
 function playOffline() {
   if (game.state !== 'menu') toMenu();
@@ -10028,7 +10044,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.33.1';
+const GAME_VERSION = '1.33.2';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -10384,7 +10400,7 @@ function netStartMatch(roster) {
   settings.team = me ? me.team : 'T';
   initAudio();
   $('menu').hidden = true; $('sidePick').hidden = true; $('end').hidden = true; $('hud').hidden = false;
-  startMatch(roster);
+  lock(); startMatch(roster);
   lock(); canvas.focus();
 }
 function clientStep(dt) {
@@ -11185,6 +11201,7 @@ function syncSettingsUI() {
   for (const [k] of AUD) { const e = $('aud_' + k); if (e) { e.value = settings.aud[k]; $('audV_' + k).textContent = Math.round(settings.aud[k] * 100) + '%'; } }
   for (const x of $('vShadow').children) x.classList.toggle('on', x.dataset.v === V.shadows);
   for (const x of $('vLight').children) x.classList.toggle('on', x.dataset.v === lightQ());
+  for (const x of $('vFull').children) x.classList.toggle('on', x.dataset.v === (V.full === false ? '0' : '1'));
   for (const x of $('vTaa').children) x.classList.toggle('on', x.dataset.v === (V.taa === false ? '0' : '1'));
   for (const x of $('vCounter').children) x.classList.toggle('on', x.dataset.v === (V.counter ? '1' : '0'));
 }
@@ -11207,6 +11224,7 @@ $('vScale').oninput = e => { settings.vid.scale = clamp(+e.target.value, 0.5, 1)
 $('vFov').oninput = e => { settings.vid.fov = clamp(+e.target.value | 0, 60, 90); syncSettingsUI(); snap(); };
 $('vShadow').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.vid.shadows = b.dataset.v; syncSettingsUI(); applyGfx(); snap(); };
 $('vLight').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.vid.light = b.dataset.v; syncSettingsUI(); snap(); };
+$('vFull').onclick = e => { const b = e.target.closest('button'); if (b) setFull(b.dataset.v === '1'); };
 $('vTaa').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.vid.taa = b.dataset.v === '1'; syncSettingsUI(); snap(); };
 $('vCounter').onclick = e => { const b = e.target.closest('button'); if (!b) return; settings.vid.counter = b.dataset.v === '1'; syncSettingsUI(); snap(); };
 function applyGfx() {
@@ -11528,6 +11546,7 @@ h1,h2,h3,button,.lil{font-family:'Barlow Condensed',Impact,sans-serif;font-weigh
 .ladder .bdg{width:100%;max-width:104px;aspect-ratio:1;height:auto}.ladder b{display:block;font:600 17px/1.1 'Barlow Condensed','Arial Narrow',sans-serif;color:var(--ink)}.ladder small{font:400 13px Barlow,'Segoe UI',Arial,sans-serif;color:#a09d92}
 .rkHow summary{cursor:pointer;font:400 14.5px Barlow,'Segoe UI',Arial,sans-serif;color:#a9a69b;padding:6px 0}.rkHow summary:hover{color:var(--ink)}
 .ruBadge{width:auto!important;height:auto!important;background:none!important;box-shadow:none!important;border:0!important}.ruBadge .bdg{width:120px;height:120px;margin:-14px 0}.ruBadge .bdg.pop{animation:bdgPop .9s cubic-bezier(.2,1.6,.4,1)}@keyframes bdgPop{0%{transform:scale(2.4) rotate(-9deg);opacity:0;filter:brightness(4)}55%{opacity:1}100%{transform:none;filter:none}}
+@media (max-width:1360px){#tabPlay:not([hidden]){flex-wrap:wrap;row-gap:30px}#mapRow{flex-basis:200px}}
 @media (max-width:1180px){#tabPlay:not([hidden]){gap:16px;left:28px;right:28px}#menu .top{left:28px;right:28px}#menu .tabs{left:28px}#menu .stage{left:238px!important;right:20px!important}#tabPlay .modeGrid button{min-width:0;padding:0 12px!important}#mapRow{flex-basis:200px}.ddBtn img{width:74px!important}.prHero{grid-template-columns:auto 1fr}.prForm{grid-column:1/-1}#mapList:not([hidden]){left:28px!important;right:28px!important}}
 @media (max-height:680px){#menu .top{top:18px}#menu .tabs{top:84px}#menu .tabs button,#menu .tabs button.gear{font-size:21px!important;padding:6px 0 6px 14px!important}#tabPlay:not([hidden]){bottom:18px}#tabPlay .modeGrid button,.ddBtn,.botsRow .seg,#play{height:60px!important}#menu .stage{top:80px!important}#mapList:not([hidden]){bottom:100px!important}#modeTag{display:none}#tabPlay>.lbl{bottom:60px}}
 @media (max-width:860px){#menu .tabs{position:fixed;top:84px;left:20px;width:auto;right:20px;flex-direction:row!important;overflow:auto;gap:6px!important}#menu .tabs button,#menu .tabs button.gear{font-size:18px!important;padding:6px 10px!important}#menu .stage{left:20px!important;top:130px!important}#tabPlay:not([hidden]){flex-wrap:wrap;left:20px;right:20px}#play{max-width:none}#modeTag{display:none}#menu h1{font-size:20px!important}}

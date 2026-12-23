@@ -28,7 +28,7 @@ function fatal(msg, err) {
 }
 process.on('uncaughtException', err => { if (BS.onCrash) BS.onCrash(err); fatal('unexpected error', err); });
 
-const CORE_VERSION = '1.33.1';
+const CORE_VERSION = '1.33.2';
 const VERSION = BS.version || CORE_VERSION;
 const START_PORT = Number(process.env.BS_PORT || process.env.PORT || process.argv[2] || 27015);
 const PORTS = [START_PORT, 27016, 27017, 27018, 27019, 27020, 28015, 28960, 29015, 31415, 37015, 41015, 0];
@@ -371,7 +371,7 @@ function findBrowser() {
 }
 function openGameWindow(url) {
   const b = findBrowser(); if (!b) return false;
-  const args = ['--app=' + url, '--user-data-dir=' + path.join(DATA_DIR, 'game-window'), '--disable-gpu-vsync', '--disable-frame-rate-limit', '--start-maximized', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required'];
+  const args = ['--app=' + url + '/?win=1', '--user-data-dir=' + path.join(DATA_DIR, 'game-window'), '--disable-gpu-vsync', '--disable-frame-rate-limit', '--start-maximized', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required'];
   try { const p = spawn(b.exe, args, { detached: true, stdio: 'ignore' }); p.on('error', () => {}); p.unref(); log('  Opened the game window (' + b.name + ', no frame cap).'); return true; } catch (e) { return false; }
 }
 
