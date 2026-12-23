@@ -1,15 +1,15 @@
 {
- "version": "1.28.0",
+ "version": "1.29.0",
  "launcher": 2,
- "notes": "Every gun has its own pull-out animation. Two new gun models: the G3A3 for the AK-47 and the G36C for the M4. Pick them in the Loadout; your finishes fit both.",
+ "notes": "Two new maps: Hanok, an old Korean quarter below a palace at dusk, and Citadel, a border castle under siege. Shorter, cleaner menus throughout, tidier scoreboard and settings, better crates and drinks machines.",
  "files": {
   "game": {
-   "path": "releases/1.28.0/index.html",
-   "sha256": "d1eeaae9f2ad4353d3f500c9ed8a4351884254af371aa83dae597178dd077f91"
+   "path": "releases/1.29.0/index.html",
+   "sha256": "d213d0e3e72f194c30b2aba30ff454c61a06231bde4822ac9c2702f5dcc4d345"
   },
   "core": {
-   "path": "releases/1.28.0/core.js",
-   "sha256": "fc9f302a2f43d69a523577be4353bb022be205b628367271b77d3d33ea91e273"
+   "path": "releases/1.29.0/core.js",
+   "sha256": "0b9c1c3f75e50e958530c37e7ca81464015d00a15a064f6972f0d022fa865888"
   }
  },
  "zip": ""
