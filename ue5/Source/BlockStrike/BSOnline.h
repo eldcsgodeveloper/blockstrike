@@ -1,0 +1,40 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "BSOnline.generated.h"
+
+/**
+ * Hosting through Epic Online Services: no open ports and no account to sign in to.
+ * The host gets a six-letter code; a friend types it in. Players connect to each other
+ * directly, or through Epic's relay when their routers won't allow that.
+ */
+UCLASS()
+class UBSOnline : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static UBSOnline* Get(const UObject* Context);
+	virtual void Deinitialize() override;
+
+	/** Whether the keys from dev.epicgames.com are filled in. */
+	bool HasKeys();
+	/** Signs in, then opens the map for friends and makes a code. Then runs with false when it can't. */
+	void Host(TFunction<void(bool)> Then);
+	void Join(const FString& Code, TFunction<void(bool, FString)> Then);
+	/** Call once the hosted map is up. */
+	void Announce();
+	void StopHosting();
+
+	FString Code;
+	FString Status;
+
+private:
+	void SignIn(TFunction<void(bool)> Then);
+	void Login(TFunction<void(bool)> Then, bool bRetry);
+	void Find(const FString& Id, TFunction<void(bool, FString)> Then);
+	bool Start();
+	struct FImpl;
+	TSharedPtr<FImpl> Impl;
+};

@@ -1,0 +1,391 @@
+#include "BSOnline.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+#include "EOSShared.h"
+#include "EOSSharedTypes.h"
+#include "IEOSSDKManager.h"
+#include "SocketSubsystemEOS.h"
+#include "SocketSubsystemEOSUtils.h"
+
+#include "eos_sdk.h"
+#include "eos_common.h"
+#include "eos_connect.h"
+#include "eos_lobby.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogBSOnline, Log, All);
+
+/** Tells Unreal's Epic sockets who is playing. */
+class FBSSocketUtils : public ISocketSubsystemEOSUtils
+{
+public:
+	virtual EOS_ProductUserId GetLocalUserId() override { return User; }
+	virtual FString GetSessionId() override { return FString(); }
+	virtual FName GetSubsystemInstanceName() override { return NAME_None; }
+	virtual bool IsLoggedIn() override { return User != nullptr; }
+	EOS_ProductUserId User = nullptr;
+};
+
+struct UBSOnline::FImpl
+{
+	IEOSPlatformHandlePtr Platform;
+	TSharedPtr<FBSSocketUtils, ESPMode::ThreadSafe> Utils;
+	TSharedPtr<FSocketSubsystemEOS> Sockets;
+	EOS_HConnect Connect = nullptr;
+	EOS_HLobby Lobby = nullptr;
+	FString LobbyId;
+	bool bWatching = false;
+};
+
+namespace
+{
+	/** Carries a C++ function through the kit's C callbacks. */
+	template <typename Info>
+	struct TCall
+	{
+		TWeakObjectPtr<UBSOnline> Owner;
+		TFunction<void(const Info*)> Do;
+		static void EOS_CALL Run(const Info* Data)
+		{
+			TCall* C = static_cast<TCall*>(Data->ClientData);
+			if (C->Owner.IsValid())
+			{
+				C->Do(Data);
+			}
+			delete C;
+		}
+	};
+
+	FString Words(EOS_EResult R) { return FString(UTF8_TO_TCHAR(EOS_EResult_ToString(R))); }
+}
+
+UBSOnline* UBSOnline::Get(const UObject* Context)
+{
+	const UWorld* W = Context ? Context->GetWorld() : nullptr;
+	const UGameInstance* GI = W ? W->GetGameInstance() : nullptr;
+	return GI ? GI->GetSubsystem<UBSOnline>() : nullptr;
+}
+
+static bool ReadKeys(TMap<FString, FString>& Out)
+{
+	TArray<FString> Lines;
+	FFileHelper::LoadFileToStringArray(Lines, *(FPaths::ProjectContentDir() / TEXT("Online/EpicKeys.ini")));
+	for (const FString& L : Lines)
+	{
+		FString K, V;
+		if (!L.StartsWith(TEXT(";")) && L.Split(TEXT("="), &K, &V))
+		{
+			Out.Add(K.TrimStartAndEnd(), V.TrimStartAndEnd());
+		}
+	}
+	for (const TCHAR* K : { TEXT("ProductId"), TEXT("SandboxId"), TEXT("DeploymentId"), TEXT("ClientId"), TEXT("ClientSecret") })
+	{
+		const FString* V = Out.Find(K);
+		if (!V || V->IsEmpty())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool UBSOnline::HasKeys()
+{
+	TMap<FString, FString> K;
+	return ReadKeys(K);
+}
+
+bool UBSOnline::Start()
+{
+	if (Impl.IsValid())
+	{
+		return Impl->Platform.IsValid();
+	}
+	TMap<FString, FString> K;
+	IEOSSDKManager* Kit = IEOSSDKManager::Get();
+	if (!ReadKeys(K) || !Kit || !Kit->IsInitialized())
+	{
+		UE_LOG(LogBSOnline, Warning, TEXT("Epic's kit isn't available: keys %d, kit %d"), HasKeys() ? 1 : 0, Kit && Kit->IsInitialized() ? 1 : 0);
+		return false;
+	}
+	FEOSSDKPlatformConfig C;
+	C.Name = TEXT("BlockStrike");
+	C.ProductId = K[TEXT("ProductId")];
+	C.SandboxId = K[TEXT("SandboxId")];
+	C.DeploymentId = K[TEXT("DeploymentId")];
+	C.ClientId = K[TEXT("ClientId")];
+	C.ClientSecret = K[TEXT("ClientSecret")];
+	C.bDisableOverlay = true;
+	C.bDisableSocialOverlay = true;
+	C.bEnableRTC = false;
+	Kit->AddPlatformConfig(C, true);
+	Impl = MakeShared<FImpl>();
+	Impl->Platform = Kit->CreatePlatform(C.Name);
+	if (!Impl->Platform.IsValid())
+	{
+		UE_LOG(LogBSOnline, Warning, TEXT("Epic's kit refused the keys"));
+		return false;
+	}
+	const EOS_HPlatform H = *Impl->Platform;
+	Impl->Connect = EOS_Platform_GetConnectInterface(H);
+	Impl->Lobby = EOS_Platform_GetLobbyInterface(H);
+	Impl->Utils = MakeShared<FBSSocketUtils, ESPMode::ThreadSafe>();
+	Impl->Sockets = MakeShared<FSocketSubsystemEOS>(Impl->Platform, Impl->Utils);
+	// called through the base class, because the derived ones are not exported
+	ISocketSubsystem* Base = Impl->Sockets.Get();
+	FString Err;
+	Base->Init(Err);
+	return true;
+}
+
+void UBSOnline::Deinitialize()
+{
+	StopHosting();
+	if (Impl.IsValid() && Impl->Sockets.IsValid())
+	{
+		ISocketSubsystem* Base = Impl->Sockets.Get();
+		Base->Shutdown();
+	}
+	Impl.Reset();
+	Super::Deinitialize();
+}
+
+void UBSOnline::SignIn(TFunction<void(bool)> Then)
+{
+	if (!Start())
+	{
+		Then(false);
+		return;
+	}
+	if (Impl->Utils->User)
+	{
+		Then(true);
+		return;
+	}
+	// an anonymous identity kept on this PC
+	EOS_Connect_CreateDeviceIdOptions O = {};
+	O.ApiVersion = 1;
+	O.DeviceModel = "PC";
+	using FCall = TCall<EOS_Connect_CreateDeviceIdCallbackInfo>;
+	FCall* C = new FCall{ this, [this, Then](const EOS_Connect_CreateDeviceIdCallbackInfo* D)
+	{
+		if (D->ResultCode == EOS_EResult::EOS_Success || D->ResultCode == EOS_EResult::EOS_DuplicateNotAllowed)
+		{
+			Login(Then, true);
+		}
+		else
+		{
+			Status = FString::Printf(TEXT("Epic sign-in failed: %s"), *Words(D->ResultCode));
+			UE_LOG(LogBSOnline, Warning, TEXT("%s"), *Status);
+			Then(false);
+		}
+	} };
+	EOS_Connect_CreateDeviceId(Impl->Connect, &O, C, &FCall::Run);
+}
+
+void UBSOnline::Login(TFunction<void(bool)> Then, bool bRetry)
+{
+	EOS_Connect_Credentials Cr = {};
+	Cr.ApiVersion = 1;
+	Cr.Token = nullptr;
+	Cr.Type = EOS_EExternalCredentialType::EOS_ECT_DEVICEID_ACCESS_TOKEN;
+	const FTCHARToUTF8 Name(*FString(FPlatformProcess::UserName()).Left(32));
+	EOS_Connect_UserLoginInfo Us = {};
+	Us.ApiVersion = 2;
+	Us.DisplayName = Name.Length() ? Name.Get() : "Player";
+	Us.NsaIdToken = nullptr;
+	EOS_Connect_LoginOptions O = {};
+	O.ApiVersion = 2;
+	O.Credentials = &Cr;
+	O.UserLoginInfo = &Us;
+	using FCall = TCall<EOS_Connect_LoginCallbackInfo>;
+	FCall* C = new FCall{ this, [this, Then, bRetry](const EOS_Connect_LoginCallbackInfo* D)
+	{
+		if (D->ResultCode == EOS_EResult::EOS_Success)
+		{
+			Impl->Utils->User = D->LocalUserId;
+			if (!Impl->bWatching)
+			{
+				// Epic asks for a fresh sign-in about every hour
+				Impl->bWatching = true;
+				EOS_Connect_AddNotifyAuthExpirationOptions N = {};
+				N.ApiVersion = 1;
+				EOS_Connect_AddNotifyAuthExpiration(Impl->Connect, &N, this, [](const EOS_Connect_AuthExpirationCallbackInfo* E)
+				{
+					UBSOnline* Me = static_cast<UBSOnline*>(E->ClientData);
+					if (IsValid(Me) && Me->Impl.IsValid())
+					{
+						Me->Login([](bool) {}, false);
+					}
+				});
+			}
+			Then(true);
+		}
+		else if (D->ResultCode == EOS_EResult::EOS_InvalidUser && D->ContinuanceToken && bRetry)
+		{
+			EOS_Connect_CreateUserOptions U = {};
+			U.ApiVersion = 1;
+			U.ContinuanceToken = D->ContinuanceToken;
+			using FMake = TCall<EOS_Connect_CreateUserCallbackInfo>;
+			FMake* M = new FMake{ this, [this, Then](const EOS_Connect_CreateUserCallbackInfo* X)
+			{
+				if (X->ResultCode == EOS_EResult::EOS_Success)
+				{
+					Login(Then, false);
+				}
+				else
+				{
+					Status = FString::Printf(TEXT("Epic sign-in failed: %s"), *Words(X->ResultCode));
+					Then(false);
+				}
+			} };
+			EOS_Connect_CreateUser(Impl->Connect, &U, M, &FMake::Run);
+		}
+		else
+		{
+			Status = FString::Printf(TEXT("Epic sign-in failed: %s"), *Words(D->ResultCode));
+			UE_LOG(LogBSOnline, Warning, TEXT("%s"), *Status);
+			Then(false);
+		}
+	} };
+	EOS_Connect_Login(Impl->Connect, &O, C, &FCall::Run);
+}
+
+void UBSOnline::Host(TFunction<void(bool)> Then)
+{
+	Status = TEXT("Connecting to Epic...");
+	SignIn(MoveTemp(Then));
+}
+
+void UBSOnline::Announce()
+{
+	if (!Impl.IsValid() || !Impl->Utils.IsValid() || !Impl->Utils->User || !Impl->LobbyId.IsEmpty())
+	{
+		return;
+	}
+	static const TCHAR Letters[] = TEXT("23456789ABCDEFGHJKMNPQRSTUVWXYZ"); // nothing that looks like something else
+	FString Mine;
+	for (int32 I = 0; I < 6; ++I)
+	{
+		Mine.AppendChar(Letters[FMath::RandHelper(UE_ARRAY_COUNT(Letters) - 1)]);
+	}
+	Impl->LobbyId = TEXT("BSUE-") + Mine;
+	const FTCHARToUTF8 Id(*Impl->LobbyId);
+	EOS_Lobby_CreateLobbyOptions O = {};
+	O.ApiVersion = 10;
+	O.LocalUserId = Impl->Utils->User;
+	O.MaxLobbyMembers = 10;
+	O.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED;
+	O.bPresenceEnabled = EOS_FALSE;
+	O.bAllowInvites = EOS_FALSE;
+	O.BucketId = "BlockStrike";
+	O.bDisableHostMigration = EOS_TRUE;
+	O.bEnableRTCRoom = EOS_FALSE;
+	O.LobbyId = Id.Get();
+	O.bEnableJoinById = EOS_TRUE;
+	using FCall = TCall<EOS_Lobby_CreateLobbyCallbackInfo>;
+	FCall* C = new FCall{ this, [this, Mine](const EOS_Lobby_CreateLobbyCallbackInfo* D)
+	{
+		if (D->ResultCode == EOS_EResult::EOS_Success)
+		{
+			Code = Mine;
+			Status.Empty();
+			UE_LOG(LogBSOnline, Display, TEXT("Hosting, code %s"), *Code);
+		}
+		else
+		{
+			Impl->LobbyId.Empty();
+			Status = FString::Printf(TEXT("Epic wouldn't make a code: %s"), *Words(D->ResultCode));
+			UE_LOG(LogBSOnline, Warning, TEXT("%s"), *Status);
+		}
+	} };
+	EOS_Lobby_CreateLobby(Impl->Lobby, &O, C, &FCall::Run);
+}
+
+void UBSOnline::StopHosting()
+{
+	Code.Empty();
+	if (!Impl.IsValid() || Impl->LobbyId.IsEmpty() || !Impl->Utils->User)
+	{
+		return;
+	}
+	const FTCHARToUTF8 Id(*Impl->LobbyId);
+	EOS_Lobby_DestroyLobbyOptions O = {};
+	O.ApiVersion = 1;
+	O.LocalUserId = Impl->Utils->User;
+	O.LobbyId = Id.Get();
+	EOS_Lobby_DestroyLobby(Impl->Lobby, &O, nullptr, [](const EOS_Lobby_DestroyLobbyCallbackInfo*) {});
+	Impl->LobbyId.Empty();
+}
+
+void UBSOnline::Join(const FString& Typed, TFunction<void(bool, FString)> Then)
+{
+	const FString Id = TEXT("BSUE-") + Typed.TrimStartAndEnd().ToUpper();
+	Status = TEXT("Connecting to Epic...");
+	SignIn([this, Id, Then](bool bOk)
+	{
+		if (!bOk)
+		{
+			Then(false, Status);
+			return;
+		}
+		Find(Id, Then);
+	});
+}
+
+void UBSOnline::Find(const FString& Id, TFunction<void(bool, FString)> Then)
+{
+	EOS_Lobby_CreateLobbySearchOptions So = {};
+	So.ApiVersion = 1;
+	So.MaxResults = 1;
+	EOS_HLobbySearch Search = nullptr;
+	if (EOS_Lobby_CreateLobbySearch(Impl->Lobby, &So, &Search) != EOS_EResult::EOS_Success)
+	{
+		Then(false, TEXT("Epic's search didn't start"));
+		return;
+	}
+	const FTCHARToUTF8 Text(*Id);
+	EOS_LobbySearch_SetLobbyIdOptions Io = {};
+	Io.ApiVersion = 1;
+	Io.LobbyId = Text.Get();
+	EOS_LobbySearch_SetLobbyId(Search, &Io);
+	EOS_LobbySearch_FindOptions Fo = {};
+	Fo.ApiVersion = 1;
+	Fo.LocalUserId = Impl->Utils->User;
+	using FCall = TCall<EOS_LobbySearch_FindCallbackInfo>;
+	FCall* C = new FCall{ this, [this, Search, Then](const EOS_LobbySearch_FindCallbackInfo* D)
+	{
+		FString Where;
+		if (D->ResultCode == EOS_EResult::EOS_Success)
+		{
+			EOS_LobbySearch_CopySearchResultByIndexOptions Co = {};
+			Co.ApiVersion = 1;
+			Co.LobbyIndex = 0;
+			EOS_HLobbyDetails Det = nullptr;
+			if (EOS_LobbySearch_CopySearchResultByIndex(Search, &Co, &Det) == EOS_EResult::EOS_Success)
+			{
+				EOS_LobbyDetails_GetLobbyOwnerOptions Oo = {};
+				Oo.ApiVersion = 1;
+				const EOS_ProductUserId HostId = EOS_LobbyDetails_GetLobbyOwner(Det, &Oo);
+				char Buf[EOS_PRODUCTUSERID_MAX_LENGTH + 1] = {};
+				int32_t Len = sizeof(Buf);
+				if (EOS_ProductUserId_ToString(HostId, Buf, &Len) == EOS_EResult::EOS_Success)
+				{
+					Where = FString(TEXT("EOS:")) + UTF8_TO_TCHAR(Buf);
+				}
+				EOS_LobbyDetails_Release(Det);
+			}
+		}
+		else
+		{
+			UE_LOG(LogBSOnline, Warning, TEXT("Search: %s"), *Words(D->ResultCode));
+		}
+		EOS_LobbySearch_Release(Search);
+		Status.Empty();
+		Then(!Where.IsEmpty(), Where.IsEmpty() ? FString(TEXT("No game with that code.")) : Where);
+	} };
+	EOS_LobbySearch_Find(Search, &Fo, C, &FCall::Run);
+}
