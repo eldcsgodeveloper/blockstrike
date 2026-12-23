@@ -423,6 +423,16 @@ void ABSWorld::Light()
 			D->SetScalarParameterValue(TEXT("Yaw"), FMath::DegreesToRadians(Num(TEXT("skyYaw"), 0.0)));
 			D->SetScalarParameterValue(TEXT("Gain"), Num(TEXT("skyK"), 1.0));
 			D->SetVectorParameterValue(TEXT("Tint"), Colour(L, TEXT("skyTint"), FLinearColor::White));
+			FString Far;
+			if (L->TryGetStringField(TEXT("pano"), Far))
+			{
+				if (UTexture* T = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/BS/Tex/%s.%s"), *Far, *Far)))
+				{
+					D->SetTextureParameterValue(TEXT("Pano"), T);
+					D->SetScalarParameterValue(TEXT("PanoTop"), FMath::DegreesToRadians(Num(TEXT("panoTop"), 20.0)));
+					D->SetScalarParameterValue(TEXT("PanoK"), Num(TEXT("panoK"), 1.0));
+				}
+			}
 			Dome->SetMaterial(0, D);
 		}
 		Dome->RegisterComponent();

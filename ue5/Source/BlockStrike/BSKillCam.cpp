@@ -112,6 +112,7 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 	float Rate = 1.f;
 	const FName Clip = ABSCharacter::Pose(V, FRotator(0.f, M.Look.Yaw, 0.f), M.bGround, M.bCrouch, M.bReload, G.Slot, Rate);
 	An->Play(As->Clip(M.Team == 1, Clip), Rate, true);
+	An->Move(float(FRotator::NormalizeAxis(M.Look.Pitch)), FRotator(0.f, M.Look.Yaw, 0.f).UnrotateVector(V) / 100.f, M.bGround, Dt);
 }
 
 // ---------------------------------------------------------------- the tape

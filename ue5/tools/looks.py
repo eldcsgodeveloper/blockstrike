@@ -29,6 +29,8 @@ for k,q,b in (('dunes',2.6,.45),('souk',2.6,.45),('storm',1.8,.3),('villa',2.4,.
 for k in ('dunes','souk','villa','castle','foundry'): L[k]['sun']=round(L[k]['sun']*.62,2); L[k]['skyLight']=3.2; L[k]['evMin']-=.6
 for k,e,b,q in (('alpine',1.2,.5,2.4),('alpine_snow',.5,.6,2.4),('harbor',.2,.5,2.2),('tramline',.2,.5,2.2),('tramline_rain',-.6,.6,2.4),('storm',.6,.45,2.4)): L[k].update(evMin=e,bias=b,skyLight=q)
 L['hanok'].update(evMin=-1.0,bias=.7,lamp=600,skyLight=2.2)
+L['alpine'].update(pano='pano_alpine',panoTop=20,panoK=1.5)
+L['villa'].update(pano='pano_villa',panoTop=11,panoK=1.0)
 L['duel']=dict(L['dunes'])
 for k,v in L.items():
     d=D(SH.get(k,k))

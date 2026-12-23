@@ -2161,7 +2161,7 @@ void ABSPlayerController::TickSoak(float Dt)
 }
 
 /** Pictures of single things, taken on the first map of a tour. */
-static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("ak"), TEXT("karambit"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("menu"), TEXT("menu_0"), TEXT("menu_1"), TEXT("menu_2"), TEXT("menu_3"), TEXT("menu_4"), TEXT("menu_50"), TEXT("menu_51"), TEXT("menu_52"), TEXT("menu_53"), TEXT("look"), TEXT("t_store:eclipse"), TEXT("t_case:kar_fade"), TEXT("t_case2"), TEXT("t_case3"), TEXT("t_look:awp_dragon"), TEXT("t_market"), TEXT("coin") };
+static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("pose_0"), TEXT("pose_1"), TEXT("pose_2"), TEXT("pose_3"), TEXT("ak"), TEXT("karambit"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("menu"), TEXT("menu_0"), TEXT("menu_1"), TEXT("menu_2"), TEXT("menu_3"), TEXT("menu_4"), TEXT("menu_50"), TEXT("menu_51"), TEXT("menu_52"), TEXT("menu_53"), TEXT("look"), TEXT("t_store:eclipse"), TEXT("t_case:kar_fade"), TEXT("t_case2"), TEXT("t_case3"), TEXT("t_look:awp_dragon"), TEXT("t_market"), TEXT("coin") };
 
 void ABSPlayerController::TickShots(float Dt)
 {
@@ -2221,6 +2221,10 @@ void ABSPlayerController::TickShots(float Dt)
 	else
 	{
 		const FString Do = TourExtra[K - Views.Num()];
+		if (Lens && !Do.StartsWith(TEXT("pose")) && GetViewTarget() == Lens.Get())
+		{
+			SetViewTarget(Me);
+		}
 		const bool bNew = Doing != K;
 		Doing = K;
 		Me->WantFire(false);
@@ -2243,6 +2247,32 @@ void ABSPlayerController::TickShots(float Dt)
 					SetControlRotation((-Side).Rotation());
 					break;
 				}
+			}
+		}
+		else if (Do.StartsWith(TEXT("pose")))
+		{
+			// one of the others from the side, close enough to see how he holds himself
+			ABSCharacter* Who = nullptr;
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+			{
+				if (*It != Me && !It->bDead && (!Who || It->GetVelocity().Size2D() > Who->GetVelocity().Size2D()))
+				{
+					Who = *It;
+				}
+			}
+			if (!Lens)
+			{
+				Lens = GetWorld()->SpawnActor<ACameraActor>();
+				Lens->GetCameraComponent()->SetFieldOfView(60.f);
+				Lens->GetCameraComponent()->bConstrainAspectRatio = false;
+			}
+			if (Who)
+			{
+				const int32 N = FCString::Atoi(*Do.Mid(5));
+				const FRotator Turn(0.f, Who->GetActorRotation().Yaw + (N % 2 ? -70.f : 60.f) + (N > 1 ? 90.f : 0.f), 0.f);
+				const FVector Eye = Who->GetActorLocation() + Turn.Vector() * 300.f + FVector(0.f, 0.f, 35.f);
+				Lens->SetActorLocationAndRotation(Eye, (Who->GetActorLocation() - Eye).Rotation());
+				SetViewTarget(Lens);
 			}
 		}
 		else if (Do.StartsWith(TEXT("menu")))

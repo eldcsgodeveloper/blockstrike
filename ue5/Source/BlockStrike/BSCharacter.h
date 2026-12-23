@@ -56,6 +56,7 @@ public:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Team) uint8 Team = 255;
 	UPROPERTY(Replicated) float Health = 100.f;
+	float SeenHealth = 100.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Dead) bool bDead = false;
 	UPROPERTY(Replicated) bool bReloading = false;
 	/** What is in his hands: an index into BSGuns::List. */

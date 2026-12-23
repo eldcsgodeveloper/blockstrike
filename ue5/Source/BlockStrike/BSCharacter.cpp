@@ -1236,4 +1236,10 @@ void ABSCharacter::TickBody(float Dt)
 	float Rate = 1.f;
 	const FName Clip = Pose(V, GetActorRotation(), bGround, IsCrouched(), bReloading, Def().Slot, Rate);
 	An->Play(As->Clip(IsCT(), Clip), Rate, true);
+	An->Move(float(FRotator::NormalizeAxis(LookRot().Pitch)), GetActorRotation().UnrotateVector(V) / 100.f, bGround, Dt);
+	if (Health < SeenHealth - 0.5f)
+	{
+		An->Flinch(SeenHealth - Health > 60.f);
+	}
+	SeenHealth = Health;
 }
