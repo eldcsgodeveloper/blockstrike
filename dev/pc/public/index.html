@@ -970,6 +970,19 @@ const MAPS = {
   killhouse: { name: 'Kill House', blurb: 'Co-op waves through a new plywood kill house each wave', grid: killhouseGrid, theme: 'killhouse', bomb: false, teamSize: 2, dmBots: 0, comp: 'co-op waves', hidden: true },
   duel: { name: 'Duel', blurb: 'A small mirrored arena for 1v1 aim duels', grid: duelGrid, wall: [4, 2], theme: 'dunes', bomb: false, teamSize: 1, dmBots: 3, comp: '1v1 elimination' },
 };
+// SPAWN SAFETY (1.27.0): walls that break every line of sight into a spawn, laid over the original layouts. [x0, z0, x1, z1, cell].
+// Checked by the spawnaudit test: from the start of a round nobody can reach a spot that sees more than a sliver of the enemy spawn for about five seconds.
+const SAFE = {
+  dunes: [[20, 13, 20, 13, 'D']],
+  alpine: [[16, 13, 18, 13, '#'], [23, 13, 25, 13, '#'], [16, 14, 25, 18, '.'], [18, 15, 23, 17, '#'], [26, 22, 30, 22, '#'], [9, 5, 10, 5, 'k']], // the gully bends round a hut; the last one is the CTs' second way into B, a door from the lodge terrace
+  foundry: [[8, 15, 8, 19, '#'], [38, 14, 38, 18, '#']],
+  tramline: [[18, 9, 22, 10, '#'], [20, 29, 24, 30, '#'], [20, 35, 21, 37, ';']],
+  souk: [[18, 14, 22, 15, '#'], [24, 13, 24, 17, ';']],
+  tube: [[19, 23, 23, 23, '#'], [14, 14, 16, 16, '#'], [13, 22, 13, 27, '#']],
+  harbor: [[31, 5, 36, 5, '#']], villa: [[27, 12, 30, 13, '#']], storm: [[25, 4, 27, 4, '#']],
+  duel: [[13, 8, 14, 11, '#'], [12, 6, 12, 7, '#'], [15, 6, 15, 7, '#'], [12, 12, 12, 13, '#'], [15, 12, 15, 13, '#']],
+};
+for (const id in SAFE) { const g0 = MAPS[id].grid; MAPS[id].grid = () => { const g = g0(); for (const [x0, z0, x1, z1, c] of SAFE[id]) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) g[z][x] = c; return g; }; }
 let curMap = 'dunes', W = 0, H = 0, GR = [], HM = null, MAT = null, SITES = [];
 function setGrid(id) {
   curMap = id; GR = MAPS[id].grid(); H = GR.length; W = GR[0].length;
@@ -2337,7 +2350,7 @@ function ruinDecor(theme, T, K) {
   }
   const rails = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0); K.at((x0 + x1) / 2, (z0 + z1) / 2, x1 === x0 ? Math.PI / 2 : 0); for (const s of [-1, 1]) { K.box('railS', L, 0.03, 0.07, 0, 0.008, s * 0.72); K.box('steelDark', L, 0.012, 0.2, 0, 0.004, s * 0.72); } };
   if (fo) {
-    rails(2 * CELL, 17.5 * CELL, 26 * CELL, 17.5 * CELL); rails(31 * CELL, 16 * CELL, 38 * CELL, 16 * CELL);
+    rails(9 * CELL, 17.5 * CELL, 26 * CELL, 17.5 * CELL); rails(31 * CELL, 16 * CELL, 38 * CELL, 16 * CELL);
     { K.at(29 * CELL + 1, 16 * CELL, 0); K.geo(new THREE.TorusGeometry(3.6, 0.05, 4, 48).rotateX(Math.PI / 2).scale(1, 0.4, 1), 'railS', 0, 0.006, 0); for (const s of [-1, 1]) K.box('railS', 7, 0.03, 0.07, 0, 0.01, s * 0.72, 0.6); }
     // casting hall: crane bridge with a hanging ladle, the furnace mouth, lintels over the doorways
     const hx = 25 * CELL, zc = 7 * CELL; K.at(hx, zc, 0); for (const s of [-0.7, 0.7]) { const g = K.box('yellow', 0.35, 0.7, 15.6, s, 6.35, 0); uvScale(g, 1, 6); } K.box('steelDark', 1.9, 0.5, 1.6, 0, 6.6, -1); K.cyl('cableU', 0.03, 0.03, 1.6, -0.2, 5.6, -1, 6); K.cyl('cableU', 0.03, 0.03, 1.6, 0.2, 5.6, -1, 6); K.box('steelDark', 0.5, 0.5, 0.3, 0, 4.8, -1); K.box('steelDark', 2.1, 0.16, 0.2, 0, 4.55, -1); for (const s of [-0.98, 0.98]) K.box('steelDark', 0.08, 1.1, 0.12, s, 4.05, -1); K.model('ladle', 0, 2.55, -1, 0.0, 0.9);
@@ -2355,7 +2368,7 @@ function ruinDecor(theme, T, K) {
     { const [X, Z] = far(0.35, 90), p = []; for (let j = 0; j <= 14; j++) { const t = j / 14; p.push(new THREE.Vector2(17 * (1 - 0.42 * Math.sin(t * 2.1)) + (t > 0.75 ? (t - 0.75) * 9 : 0), t * 62)); } K.at(X, Z, 0); const g = new THREE.LatheGeometry(p, 40); uvScale(g, 30, 20); K.geo(g, 'conc', 0, 0, 0); }
     for (let i = 0; i < 90; i++) { const R = mulberry(i * 31 + 5), a = R() * TAU, d = 10 + R() * 70, [X, Z] = far(a, d); if (X > -6 && X < W * CELL + 6 && Z > -6 && Z < H * CELL + 6) continue; tree(['t_broad', 't_tree', 't_pine'][i % 3], X, -0.5, Z, 9 + R() * 6, [1.25, 0.79, 0.39][i % 3], i % 6, 0xe8d8a8); }
   } else {
-    rails(21 * CELL, 5 * CELL, 21 * CELL, 38 * CELL);
+    rails(21 * CELL, 11 * CELL, 21 * CELL, 29 * CELL); rails(21 * CELL, 31 * CELL, 21 * CELL, 38 * CELL);
     const X = 21 * CELL; for (const s of [-0.9, 0.9]) { wire([X + s, 4 * CELL], [X + s, 17 * CELL], 6.2, 6.2, 0.35); wire([X + s, 27 * CELL], [X + s, 38 * CELL], 6.2, 6.2, 0.35); wire([X + s, 17 * CELL], [X + s * 2.2, 19.5 * CELL], 6.2, 0.05, 0.6); }
     // broken buildings: rubble spilling over the torn storeys, bare floor slabs and bent bars
     for (const b of B.L) if (b.broken) for (let z = b.z; z < b.z + b.d; z++) for (let x = b.x; x < b.x + b.w; x++) { const h = hAt(x, z), k = hsh(x * 5, z * 3 + 1) >>> 2; if (h > b.h - 0.5) continue; K.at(cw(x), cw(z), k % 7); debris(K, T, h, k, 9, 0.85); if (k % 2) K.box('conc', 1.8, 0.24, 1.3, 0.2, h + 1.1, 0.1, k, 0.35, 0.3); for (let j = 0; j < 4; j++) K.cyl('rebar', 0.014, 0.014, 1.2, -0.7 + j * 0.4, h + 0.7, 0.7, 5, 0.4 - j * 0.15, j * 0.2 - 0.3); }
@@ -4362,7 +4375,7 @@ function ik2(A, T, l1, l2, pole, out) {
 const DOWN = new THREE.Vector3(0, -1, 0);
 function aimSeg(g, from, to) { g.position.copy(from); IKd.copy(to).sub(from).normalize(); g.quaternion.setFromUnitVectors(DOWN, IKd); }
 // where the weapon is gripped, in mm along the gun from the butt and up from the bore; SUPPORT is the left hand
-const GRIP = { r700: [296, -78], ak: [303, -92], m4: [285, -88], awp: [300, -100], deagle: [36, 2] };
+const GRIP = { r700: [296, -78], ak: [303, -92], m4: [285, -88], awp: [300, -100], deagle: [66, 4] };
 const SUPPORT = { r700: [640, -46], ak: [612, -31], m4: [616, -37], awp: [640, -40] };
 function setHold(e) {
   if (e.model && e.model.real) return setHoldReal(e);
@@ -5617,7 +5630,7 @@ const GUNSPEC = {
 const modelKey = (type, sk) => (sk && sk.model) || type;
 // The guns are modelled in Blender (dev/guns): one detailed mesh for your own hands, a light one for other players, and a baked
 // picture per gun whose red is contact shadow, green worn edges and blue grime. Until they arrive, or if they can't, the drawn guns below stand in.
-const GUN_REF = '00dcda0ffa4dda91950190d93cda4ec86efb8ff6', GUNM = {};
+const GUN_REF = 'd25acc397c766063be3b6720df7c7d7e4d123730', GUNM = {};
 const EDGE = { steel: [0x8d9095, 0.75], blued: [0x7d8188, 0.7], worn: [0xa2a5a8, 0.7], anod: [0x85857f, 0.55], scopeb: [0x6c6c6a, 0.4], dsteel: [0x90949a, 0.7], stainless: [0xe2e1dc, 0.45], bright: [0xd8d6cf, 0.4], poly: [0x5a5955, 0.35], rubber: [0x3c3c3e, 0.3], kevlar: [0x5b5e5c, 0.4], green: [0x7d8a62, 0.4], satin: [0xf0f2f3, 0.35], edge: [0xffffff, 0], g10: [0x6a6b6c, 0.4], leather: [0xa87a4c, 0.5], leatherb: [0x8f6238, 0.5], horn: [0xb98a58, 0.25], brass: [0xf0d79a, 0.5], akwood: [0xc98a4c, 0.45], bake: [0x8a5238, 0.4], glass: [0, 0], hole: [0, 0] };
 async function loadGuns(L) {
   const bases = lookBases('guns').map(b => b.replace(LOOK_REF, GUN_REF));
@@ -5964,7 +5977,7 @@ function buildVM(type, team, sk) {
     const flash = vmFlash('deagle');
     const procHands = g.children.slice(n0, n0 + 4);
     flash.position.set(0, 0.03, muzzle); flash.visible = false; g.add(flash);
-    g.userData = { ...mv, mk, procHands, mag, flash, base: Object.assign(window.__REALVM !== 0 && REAL.arms ? { x: 0.13, y: -0.105, z: -0.42, rx: 0.07, ry: 0.16, rz: 0.04 } : { x: 0.115, y: -0.1, z: -0.28, rx: 0.12, ry: 0.32, rz: 0.12 }, (window.__VMB || {}).deagle || {}) };
+    g.userData = { ...mv, mk, procHands, mag, flash, base: Object.assign(window.__REALVM !== 0 && REAL.arms ? { x: 0.125, y: -0.097, z: -0.41, rx: 0.07, ry: 0.16, rz: 0.04 } : { x: 0.115, y: -0.1, z: -0.28, rx: 0.12, ry: 0.32, rz: 0.12 }, (window.__VMB || {}).deagle || {}) };
     return g;
   }
   const gm = fabric(L.glove, 0.7), sm2 = kitOf(team).uni, n0 = g.children.length;
@@ -7183,6 +7196,35 @@ function hitboxes(v) {
   };
 }
 
+// THE HITBOXES (1.27.0): capsules along the bones, sized by measuring the drawn soldiers (the hitfit test), so what you see is what you can hit:
+// an outstretched arm or a running leg counts, the air beside it doesn't. [from bone, to bone, radius, part, stretch past the start, stretch past the end]
+const HBC = [['Head', 'HeadTop_End', 0.106, 'head', -0.03, -0.05], ['Neck', 'Head', 0.078, 'body', 0, -0.05], ['Spine1', 'Spine2', 0.168, 'body', 0, 0.03], ['Hips', 'Spine1', 0.152, 'body', 0, 0], ['LeftUpLeg', 'RightUpLeg', 0.115, 'body', 0, 0], ['LeftArm', 'RightArm', 0.108, 'body', 0, 0],
+  ['LeftArm', 'LeftForeArm', 0.07, 'body', 0, 0], ['LeftForeArm', 'LeftHand', 0.058, 'body', 0, 0.08], ['RightArm', 'RightForeArm', 0.07, 'body', 0, 0], ['RightForeArm', 'RightHand', 0.058, 'body', 0, 0.08],
+  ['LeftUpLeg', 'LeftLeg', 0.1, 'leg', 0, 0], ['LeftLeg', 'LeftFoot', 0.082, 'leg', 0, 0], ['LeftFoot', 'LeftToeBase', 0.056, 'leg', 0, 0.06], ['RightUpLeg', 'RightLeg', 0.1, 'leg', 0, 0], ['RightLeg', 'RightFoot', 0.082, 'leg', 0, 0], ['RightFoot', 'RightToeBase', 0.056, 'leg', 0, 0.06]];
+const _h1 = new THREE.Vector3(), _h2 = new THREE.Vector3(), _h3 = new THREE.Vector3();
+// where a ray enters a capsule (a to b, radius r), or null
+function rayCap(o, d, a, b, r) {
+  const bx = b.x - a.x, by = b.y - a.y, bz = b.z - a.z, ox = o.x - a.x, oy = o.y - a.y, oz = o.z - a.z, bb = bx * bx + by * by + bz * bz, bd = bx * d.x + by * d.y + bz * d.z, bo = bx * ox + by * oy + bz * oz, od = ox * d.x + oy * d.y + oz * d.z, oo = ox * ox + oy * oy + oz * oz;
+  const A = bb - bd * bd; let y = -1;
+  if (A > 1e-7) { const B = bb * od - bo * bd, C = bb * oo - bo * bo - r * r * bb, h = B * B - A * C; if (h < 0) return null; const t = (-B - Math.sqrt(h)) / A; y = bo + t * bd; if (y > 0 && y < bb) return t > 0 ? t : null; } else y = bd > 0 ? 0 : bb;
+  const e = y <= 0 ? 0 : 1, cx = ox - bx * e, cy = oy - by * e, cz = oz - bz * e, m = cx * d.x + cy * d.y + cz * d.z, k = m * m - (cx * cx + cy * cy + cz * cz - r * r); if (k < 0) return null; const t = -m - Math.sqrt(k); return t > 0 ? t : null;
+}
+function capsOf(v) {
+  const m = v.model; if (!m || !m.real || m.fp || !m.root || m.root.visible === false) return null;
+  let C = m.hbc; if (!C) { const by = {}; m.root.traverse(o => { if (o.isBone) { const n = o.name.replace(/^.*mixamorig:?/, ''); if (!by[n]) by[n] = o; } }); if (HBC.some(c => !by[c[0]] || !by[c[1]])) { m.hbc = []; return null; } C = m.hbc = HBC.map(c => ({ a: by[c[0]], b: by[c[1]], r: c[2], part: c[3], s: c[4], e: c[5], A: new THREE.Vector3(), B: new THREE.Vector3() })); }
+  if (!C.length) return null; m.root.updateMatrixWorld(true); const D = _h3.copy(v.pos).sub(m.root.position);
+  for (const c of C) { c.A.setFromMatrixPosition(c.a.matrixWorld).add(D); c.B.setFromMatrixPosition(c.b.matrixWorld).add(D); _h1.copy(c.B).sub(c.A).normalize(); if (c.s) c.A.addScaledVector(_h1, -c.s); if (c.e) c.B.addScaledVector(_h1, c.e); }
+  return C;
+}
+// what a bullet hits on a man: { t, part } or null
+function rayMan(v, o, d, max) {
+  const lx = v.pos.x - o.x, ly = v.pos.y + 0.9 - o.y, lz = v.pos.z - o.z, k = lx * d.x + ly * d.y + lz * d.z; if (k < -1.6 || k - 1.6 > max || lx * lx + ly * ly + lz * lz - k * k > 2.56) return null;
+  const C = capsOf(v); let best = null;
+  if (C) { for (const c of C) { const t = rayCap(o, d, c.A, c.B, c.r); if (t !== null && t < max && (!best || t < best.t)) best = { t, part: c.part }; } return best; }
+  const hb = hitboxes(v), a = rayBox(o, d, hb.hmin, hb.hmax), b = rayBox(o, d, hb.bmin, hb.bmax);
+  if (a !== null && a < max) best = { t: a, part: 'head' }; if (b !== null && b < max && (!best || b < best.t)) best = { t: b, part: o.y + d.y * b < v.pos.y + 0.75 ? 'leg' : 'body' }; return best;
+}
+
 // ---------- match / rounds ----------
 const WIN_ROUNDS = 8, HALF_ROUNDS = 7;
 const BOT_MMR = { easy: 800, normal: 1050, hard: 1300 };
@@ -7556,14 +7598,12 @@ function fire(e) {
   const o = eyePos(e), d = dirFrom(yaw, pitch);
   // hitscan
   // the bullet can punch through up to one cell of wood or sheet metal (two with the AWP), losing damage each time
-  let so = o, left = 160, mult = 1, segs = 0, tot = 0, mh, bt, victim = null, head = false, lastPen = -1; const pens = [];
+  let so = o, left = 160, mult = 1, segs = 0, tot = 0, mh, bt, victim = null, head = false, legs = false, lastPen = -1; const pens = [];
   for (;;) {
     mh = castRay(so, d, left); bt = mh ? mh.t : left;
     for (const v of ents) {
       if (v === e || !v.alive || v.team === e.team) continue;
-      const hb = hitboxes(v);
-      let t = rayBox(so, d, hb.hmin, hb.hmax); if (t !== null && t < bt) { bt = t; victim = v; head = true; }
-      t = rayBox(so, d, hb.bmin, hb.bmax); if (t !== null && t < bt) { bt = t; victim = v; head = false; }
+      const q = rayMan(v, so, d, bt); if (q) { bt = q.t; victim = v; head = q.part === 'head'; legs = q.part === 'leg'; }
     }
     if (victim || !mh || mh.n[1] !== 0) break;
     const ent = so.clone().addScaledVector(d, mh.t), ecx = Math.floor((ent.x + d.x * 0.03) / CELL), ecz = Math.floor((ent.z + d.z * 0.03) / CELL), pe = penAt(ecx, ecz);
@@ -7584,7 +7624,7 @@ function fire(e) {
   if (smokes.length) smokeCarve(o, hp, def.sniper ? 1.1 : 0.8);
   if (victim) {
     let dmg = def.dmg * mult * Math.pow(def.falloff || 0.98, (tot + bt) / 12);
-    if (head) dmg *= 4; else if (hp.y < victim.pos.y + 0.75) dmg *= 0.75;
+    if (head) dmg *= 4; else if (legs) dmg *= 0.75;
     strike(victim, hp, d, head, def.sniper ? 1.7 : def.pistol ? 1.25 : 1);
     if (!victim.isPlayer) bloodFx(hp, d, head);
     if (isClient()) { toHost({ t: 'hit', v: victim.nid, dmg: Math.round(dmg), head: head ? 1 : 0, wn: def.name, kf }); if (!pens.length) { hitMark(head); SFX.hit(head); } }
@@ -8312,7 +8352,7 @@ const HANDCFG = {
 const SPOT = {
   ak: { mag: [490, -125, 0, 'mag', 'mag'], act: [462, 20, -36, 'hook', 'slide'] },
   m4: { mag: [402, -142, 0, 'mag', 'mag'], act: [350, -12, -20, 'slap'] },
-  deagle: { mag: [30, -62, 0, 'mag', 'mag'], act: [40, 112, 0, 'over', 'slide'] },
+  deagle: { mag: [58, -52, 0, 'mag', 'mag'], act: [70, 112, 0, 'over', 'slide'] },
   awp: { mag: [454, -74, 0, 'mag', 'mag'], knob: [333, -28, 54, 'knob', 'bolt'] },
   r700: { knob: [334, -36, 55, 'knob', 'bolt'], load: [436, 14, 16, 'load', 'round'] },
 };
@@ -9080,7 +9120,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.26.0';
+const GAME_VERSION = '1.27.0';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -10273,7 +10313,7 @@ if (!window.__BS_TEST && !window.__BS_NOREAL) { // the backdrop fades in when it
   const go = () => { if (!REAL.ready && !REAL.failed && performance.now() - t0 < 30000) return setTimeout(go, 100); pb.disabled = false; pb.textContent = 'PLAY'; setTimeout(() => { canvas.style.transition = 'opacity .7s'; canvas.style.opacity = 1; setTimeout(() => { canvas.style.transition = canvas.style.opacity = ''; }, 900); }, 250); }; go();
 }
  $('menu').dataset.tab = 'play'; chGrant(true); refreshSaveUI(); renderMP(); netConnect(); profAutoLogin();
-window.__bs = { LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, casePic, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
+window.__bs = { rayMan, capsOf, HBC, rayBox, LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, casePic, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8d99a6); sc.environment = envFor('office');
     sc.add(new THREE.HemisphereLight(0xffffff, 0x666055, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(2, 3, 2); sc.add(d);
     const sk = skin ? SKIN[skin] : null, m = KNIVES[type] ? knifeModelOf(type, sk) : gunModel(type, sk);

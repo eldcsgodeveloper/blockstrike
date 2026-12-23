@@ -1,15 +1,15 @@
 {
- "version": "1.26.0",
+ "version": "1.27.0",
  "launcher": 2,
- "notes": "New lighting engine: light now bounces around every map in 3D, so walls, soldiers and guns are lit by the place they are in. Haze and sun shafts in the air, contact shadows, and a Lighting setting under Video.",
+ "notes": "Desert Eagle rebuilt from the real one. Hitboxes now follow the body, arms and legs. No more spawn kills: ten maps reshaped, and CTs have a second way into B on Alpine.",
  "files": {
   "game": {
-   "path": "releases/1.26.0/index.html",
-   "sha256": "7ca8543bbbaafe80c796cafe8e4d22c807bbfa4501fb528a783d9e8f6940d47a"
+   "path": "releases/1.27.0/index.html",
+   "sha256": "fae2d2318ddea782c76f8dd5458db30597ca8d7bac1a48675b98ea86971190e8"
   },
   "core": {
-   "path": "releases/1.26.0/core.js",
-   "sha256": "0c1ab2da48fe6e82f97f1fd1d11e653548698f199ba0159f004d979be9657aa2"
+   "path": "releases/1.27.0/core.js",
+   "sha256": "e1a5946120470c1736ae3c72b86cd3c7cd8a8cceb96612aeafaa92c0bc3b42cf"
   }
  },
  "zip": ""

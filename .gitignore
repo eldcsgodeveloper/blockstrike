@@ -6,3 +6,4 @@ dev/pc/BlockStrike-log.txt
 dev/pc/dist/
 __pycache__/
 dev/out/
+dev/tests/_*.mjs

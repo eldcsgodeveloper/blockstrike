@@ -31,6 +31,7 @@ Tests use installed Chrome. `SOFTWARE_GL=1` for no GPU, `CHROME_PATH` for a spec
 - `shot-effects out.jpg map '["hit9","blood14","vm_ak","boom1","smoke"]'` and `shot-arms out.jpg map '["CT ak","T k_karambit"]'`: effects and first-person holds.
 - `shot-finishes out.jpg all`, `shot-case out.jpg skinId caseKey 1,3,-0.6` (negative = seconds after the lid opens), `shot-shop`, `shot-settings`: finishes, a case opening, the shop screens, settings.
 - `shot-deaths out.jpg map '["chest front","head side","blast front"]' 0.12,0.3,0.55,0.9,2.5` and `shot-hud out.jpg map`: falls over time, and every in-match screen.
+- `spawnaudit [maps] [draw]`: how soon each spawn can be seen. `hitfit [pose]`: hitboxes against the drawn soldiers.
 - `market-trades`: trades against a real server, with lost replies, a killed server and double buys. Run it after any change to `core.js`.
 - `online`, `online-killhouse`, `online-plant-defuse`, `market-online`: two players; need `npm run dev`.
 
@@ -48,7 +49,8 @@ There is also a claude.ai artifact copy of the game. It doesn't update from this
 - Maps are character grids with 2 m cells (`CELL`). `HM` holds heights. Props collide with the boxes of their drawn pieces (`buildPB`, `maxH`, `rayPB`), not the whole cell.
 - `fire()` handles hitscan and wallbangs (`penAt`). Kill-feed flag 8 means through a wall.
 - Scenery (the block marked THE LOOK): `P.model()` places a scan, `P.fb()` draws the hand-built stand-in until it loads, `P.col()` sets its collision, which must never depend on loading. `streetLife` adds litter, plants and decals that nothing collides with. `weather()` adds wear to walls and ground. Each map's mood is in its theme's `light`.
-- `hitboxes()` follows the soldiers' head and hip bones.
+- Hitboxes: `HBC` lists capsules along the bones, `capsOf` places them, `rayMan` is what a bullet tests (parts head, body, leg). They were sized with `hitfit`, which compares them with the drawn soldiers in every pose. `hitboxes()` gives the older two boxes and is only for aiming, sight, blasts and the knife.
+- Spawn safety: `SAFE` lays extra walls over the original layouts so nobody sees into a spawn early in a round. `spawnaudit` measures every map; run it after any layout change, and on every new map.
 - First-person arms: `attachVMArms` / `gripHand` / `HOLD` for guns, `attachKnifeArms` / `fitFist` / `karFit` for knives. `untwist` moves hand roll into the forearm. Fingers start from the straight bind pose and are curled by `curlHand`.
 - Guns: `gunGroup` builds from `GUNM`; `gunMat` adds the baked shadow, edge wear and grime to any finish. The drawn guns in `gunModel` are only the fallback. In first person the AK is mirrored so the bolt faces the player, as in Counter-Strike. The R700 is a look for the AWP: a finish id ending in `~r7`, chosen by `SAVE.awpm`, with its own `GUNSPEC`, `GRIP` and `SUPPORT`.
 - Gun animations (`GUN ANIMATIONS` block): `RLD` holds each gun's timeline in seconds, `SPOT` where a hand goes in gun millimetres, `HANDCFG` the hand shapes. `animGun` moves the `mag`, `slide` and `bolt` groups (named by flags in the GLB) and hands `handAt` poses to `gripHand`; with no animation running the tuned grips are used untouched. `SFX.reload` clicks are timed to `RLD`, so change both together.
