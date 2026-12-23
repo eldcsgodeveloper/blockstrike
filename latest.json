@@ -1,15 +1,15 @@
 {
- "version": "1.29.0",
+ "version": "1.29.1",
  "launcher": 2,
- "notes": "Two new maps: Hanok, an old Korean quarter below a palace at dusk, and Citadel, a border castle under siege. Shorter, cleaner menus throughout, tidier scoreboard and settings, better crates and drinks machines.",
+ "notes": "Fixes from a check of every map: dust no longer floats past as white balls, real log ends and lit rooms on Alpine.",
  "files": {
   "game": {
-   "path": "releases/1.29.0/index.html",
-   "sha256": "d213d0e3e72f194c30b2aba30ff454c61a06231bde4822ac9c2702f5dcc4d345"
+   "path": "releases/1.29.1/index.html",
+   "sha256": "2f6a677158c2da56c5d848289fc97063a581bec2b629940308c214e2b63d5fe7"
   },
   "core": {
-   "path": "releases/1.29.0/core.js",
-   "sha256": "0b9c1c3f75e50e958530c37e7ca81464015d00a15a064f6972f0d022fa865888"
+   "path": "releases/1.29.1/core.js",
+   "sha256": "225769e02452bdaf09c6519e11cf75ab49129e93c5adc3a69852dd422a40b8a5"
   }
  },
  "zip": ""

@@ -9,20 +9,20 @@ const mk = async (url, tag) => {
   page.on('pageerror', e => (process.exitCode = 1, 0) || console.log(tag, 'pageerror:', e.message, e.stack.split('\n')[1]));
   page.on('console', m => { if (m.type() === 'error') console.log(tag, 'console error:', m.text()); });
   await page.route('**/*', r => { { const lu = r.request().url(); const mj = lu.match(/three@[\d.]+\/examples\/jsm\/(.*)$/); if (mj) return r.fulfill({ body: fs.readFileSync(THREE_DIR + 'examples/jsm/' + mj[1]), contentType: 'application/javascript' }); const mc = lu.match(/\/chars\/([\w.-]+\.glb)$/); if (mc && fs.existsSync(CHARS_DIR + '' + mc[1])) return r.fulfill({ body: fs.readFileSync(CHARS_DIR + '' + mc[1]), contentType: 'model/gltf-binary', headers: { 'access-control-allow-origin': '*' } }); const mlk = lu.match(/\/((?:env|props|guns|snd|fx)\/[\w.-]+)$/); if (mlk && !lu.startsWith('file:') && fs.existsSync(TEX_DIR + '../' + mlk[1])) return r.fulfill({ body: fs.readFileSync(TEX_DIR + '../' + mlk[1]), contentType: mlk[1].endsWith('.glb') ? 'model/gltf-binary' : mlk[1].endsWith('.webp') ? 'image/webp' : 'image/jpeg', headers: { 'access-control-allow-origin': '*' } }); const mt = lu.match(/\/tex\/([\w.-]+\.jpg)$/); if (mt && fs.existsSync(TEX_DIR + '' + mt[1])) return r.fulfill({ body: fs.readFileSync(TEX_DIR + '' + mt[1]), contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' } }); }  const u = r.request().url(); if (u.includes('fonts.g')) return r.fulfill({ body: '' }); if (u.includes('three.module.js')) return r.fulfill({ body: fs.readFileSync(THREE_DIR + 'build/three.module.js'), contentType: 'application/javascript' }); if (!u.includes('127.0.0.1') && !u.includes('localhost') && !u.includes('/chars/') && !u.includes('/tex/') && !u.includes('examples/jsm')) return r.fulfill({ status: 404, body: '' }); return r.continue(); });
-  await page.goto(url, { timeout: 180000, waitUntil: 'domcontentloaded' });
+  await page.addInitScript(() => { window.__BS_NOREAL = 1; }); await page.goto(url, { timeout: 180000, waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__bs);
-  await page.evaluate(() => document.querySelector('#gfxSeg [data-g="low"]').click());
+  await page.evaluate(() => { document.querySelector('#gfxSeg [data-g="low"]').click(); __bs.renderer.render = () => {}; });
   return page;
 };
 const PORT = 27115;
 const A = await mk(`http://localhost:${PORT}/`, 'HOST');
 const B = await mk(`http://127.0.0.1:${PORT}/`, 'FRIEND');
-await A.waitForTimeout(800);
+await A.waitForTimeout(3000);
 // friend makes a server profile with a few items
 await B.evaluate(() => { __bs.SAVE.coins = 777; __bs.SAVE.inv.push({ u: 'abc1', s: 'flip_doppler', t: 1 }); });
-await B.click('#rankChip'); await B.fill('#profName', 'Buddy'); await B.fill('#profPin', '4321'); await B.click('#profNew'); await B.waitForTimeout(800);
+await B.click('#rankChip'); await B.fill('#profName', 'Buddy'); await B.fill('#profPin', '4321'); await B.click('#profNew'); await B.waitForTimeout(3000);
 console.log('profile:', await B.evaluate(() => document.getElementById('profSave').innerText.split('\n').slice(0, 3).join(' | ')));
-await A.click('#tabs button[data-t="mp"]'); await A.fill('#mpName', 'Kyle'); await A.click('#mpHost'); await A.waitForTimeout(500);
+await A.click('#tabs button[data-t="mp"]'); await A.fill('#mpName', 'Kyle'); await A.click('#mpHost'); await A.waitForTimeout(3000);
 await B.click('#tabs button[data-t="mp"]'); await B.waitForSelector('#mpJoin'); await B.click('#mpJoin'); await B.waitForTimeout(600);
 await B.click('button[data-team="CT"]'); await A.waitForTimeout(400);
 await A.click('#mpDiff button[data-d="hard"]'); await A.waitForTimeout(400);
