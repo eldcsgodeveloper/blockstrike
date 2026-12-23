@@ -1,15 +1,15 @@
 {
- "version": "1.30.0",
+ "version": "1.31.0",
  "launcher": 2,
- "notes": "Much smoother: no more freezes on first shots, kills and dropped guns, and a faster menu. Rebuilt desert towns, rooms behind windows, and soldiers that lean, brake and land.",
+ "notes": "Things break: windows shatter, lamps go out, crates splinter. New Kill House with real plywood walls, targets and doors you can breach.",
  "files": {
   "game": {
-   "path": "releases/1.30.0/index.html",
-   "sha256": "1b1830efc78b32a3bf4bf632925a7181a4e4e7a37375673221871ecab462fc4f"
+   "path": "releases/1.31.0/index.html",
+   "sha256": "425fbadb0db4f2c05f04d801927eabb66642b66c6709c9cf10725992471ff405"
   },
   "core": {
-   "path": "releases/1.30.0/core.js",
-   "sha256": "64940868426933fc5daa1fb1ef017155cc63e1f578ffb86ece7f781fa8b1948f"
+   "path": "releases/1.31.0/core.js",
+   "sha256": "d68940f0d7fbafea455c7208f30809d204177478fc1b2034a23f736af8d9edfe"
   }
  },
  "zip": ""

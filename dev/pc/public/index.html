@@ -867,11 +867,11 @@ function killhouseGrid() {
   for (let z = 0; z < H; z++) G.push(new Array(W).fill('#'));
   const C = (x0, z0, x1, z1, ch = '.') => { for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) G[z][x] = ch; };
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) C(c * S + 1, r * S + 1, c * S + S - 1, r * S + S - 1);
-  const doors = new Set(), mark = (x, z) => doors.add(x + ',' + z);
+  KH.doors = []; const doors = new Set(), mark = (x, z) => doors.add(x + ',' + z);
   // joins two neighbouring slots: a 2-cell doorway, or (sometimes) the whole wall knocked out
   const join = (c, r, dc, dr, big) => {
-    if (dc) { const x = (c + 1) * S, z0 = r * S + 1; if (big) { C(x, z0, x, z0 + S - 2); for (let k = 0; k < S - 1; k++) mark(x, z0 + k); } else { const o = ri(0, S - 3); C(x, z0 + o, x, z0 + o + 1); mark(x, z0 + o); mark(x, z0 + o + 1); } }
-    else { const z = (r + 1) * S, x0 = c * S + 1; if (big) { C(x0, z, x0 + S - 2, z); for (let k = 0; k < S - 1; k++) mark(x0 + k, z); } else { const o = ri(0, S - 3); C(x0 + o, z, x0 + o + 1, z); mark(x0 + o, z); mark(x0 + o + 1, z); } }
+    if (dc) { const x = (c + 1) * S, z0 = r * S + 1; if (big) { C(x, z0, x, z0 + S - 2); for (let k = 0; k < S - 1; k++) mark(x, z0 + k); } else if (Rr() < 0.82) { const o = ri(0, S - 2); C(x, z0 + o, x, z0 + o); mark(x, z0 + o); KH.doors.push([x, z0 + o, 0]); } else { const o = ri(0, S - 3); C(x, z0 + o, x, z0 + o + 1); mark(x, z0 + o); mark(x, z0 + o + 1); } }
+    else { const z = (r + 1) * S, x0 = c * S + 1; if (big) { C(x0, z, x0 + S - 2, z); for (let k = 0; k < S - 1; k++) mark(x0 + k, z); } else if (Rr() < 0.82) { const o = ri(0, S - 2); C(x0 + o, z, x0 + o, z); mark(x0 + o, z); KH.doors.push([x0 + o, z, 1]); } else { const o = ri(0, S - 3); C(x0 + o, z, x0 + o + 1, z); mark(x0 + o, z); mark(x0 + o + 1, z); } }
   };
   // random spanning tree over the room slots (depth first), so every room can be reached
   const seen = new Set(), st = [[ri(0, cols - 1), rows - 1]]; seen.add(st[0] + '');
@@ -881,7 +881,7 @@ function killhouseGrid() {
     if (!nb.length) { st.pop(); continue; }
     const [u, v, a, b] = nb[Math.floor(Rr() * nb.length)];
     seen.add(u + ',' + v); st.push([u, v]);
-    const big = Rr() < 0.22; if (a > 0 || b > 0) join(c, r, a, b, big); else join(u, v, -a, -b, big);
+    const big = Rr() < 0.16; if (a > 0 || b > 0) join(c, r, a, b, big); else join(u, v, -a, -b, big);
     linked.add([Math.min(c, u), Math.min(r, v), a ? 1 : 0].join());
   }
   // a few extra doorways make loops, so there's more than one way round
@@ -895,12 +895,15 @@ function killhouseGrid() {
   const nearDoor = (x, z) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (doors.has((x + a) + ',' + (z + b))) return true; return false; };
   const put = (x, z, ch) => { if (G[z] && G[z][x] === '.' && !nearDoor(x, z)) G[z][x] = ch; };
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const x0 = c * S + 1, z0 = r * S + 1, t = Math.floor(Rr() * 6);
+    const x0 = c * S + 1, z0 = r * S + 1, t = Math.floor(Rr() * 9);
     if (t === 0) continue; // empty room
     if (t === 1) for (const [a, b] of [[1, 1], [4, 1], [1, 4], [4, 4]]) if (Rr() < 0.75) put(x0 + a, z0 + b, Rr() < 0.3 ? 'C' : 'c');
     if (t === 2) { const z = z0 + ri(1, 4); for (let k = 1; k <= 4; k++) if (k !== 2 + (Rr() < 0.5 ? 1 : 0)) put(x0 + k, z, 'C'); } // partition with a gap
     if (t === 3) { put(x0 + 2, z0 + 2, 'c'); put(x0 + 3, z0 + 2, 'c'); put(x0 + 2, z0 + 3, 'c'); put(x0 + 3, z0 + 3, 'c'); } // big table
     if (t === 4) for (let k = 0; k < 4; k++) put(x0 + ri(0, 5), z0 + ri(0, 5), Rr() < 0.5 ? 'c' : 'C'); // clutter
+    if (t === 6) { const a = ri(0, 1) * 5, b = ri(1, 4); put(x0 + a, z0 + b, 'c'); put(x0 + 5 - a, z0 + ri(1, 4), 'c'); put(x0 + ri(2, 3), z0 + ri(2, 3), 'C'); } // a sitting room
+    if (t === 7) for (const k of [1, 2, 4]) put(x0 + (r % 2 ? k : 3), z0 + (r % 2 ? 3 : k), k === 2 ? 'C' : 'c'); // a firing line
+    if (t === 8) for (const [a, b] of [[0, 0], [5, 0], [0, 5], [5, 5], [2, 3]]) if (Rr() < 0.8) put(x0 + a, z0 + b, 'c'); // corners
     if (t === 5) { put(x0 + 1, z0 + 2, 'C'); put(x0 + 4, z0 + 3, 'C'); put(x0 + 2, z0 + 4, 'c'); put(x0 + 3, z0 + 1, 'c'); } // staggered cover
   }
   // connectivity: flood from the yard; remove cover that leaves floor unreachable
@@ -912,6 +915,7 @@ function killhouseGrid() {
     for (let z = 1; z < H - 1; z++) for (let x = 1; x < W - 1; x++) if (walk(x, z) && !R0.has(x + ',' + z)) { bad++; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if ('cC'.includes(G[z + b][x + a])) G[z + b][x + a] = '.'; }
     if (!bad) break;
   }
+  KH.doors = KH.doors.filter(([x, z, a]) => G[z][x] === '.' && (a ? G[z][x - 1] === '#' && G[z][x + 1] === '#' : G[z - 1][x] === '#' && G[z + 1][x] === '#')); // knocked wide open by another opening next to it: no door
   return G;
 }
 // where this wave's enemies wait: spread through the house, the deeper rooms first, facing the way the players will come
@@ -1386,7 +1390,7 @@ function groundTex(kind, seed) {
   });
 }
 // ---- photo-scanned materials (CC0, Poly Haven), streamed from the game's GitHub repo; the painted textures stay as the fallback ----
-const PHOTO_REF = '8149efd9516f7ca9b5b4d362f2a831326c58b01c';
+const PHOTO_REF = '4d5150777b71487608fcb7f675b13213cb2c5f9a';
 const PHOTO_BASES = () => ['tex/', `https://cdn.jsdelivr.net/gh/eldcsgodeveloper/blockstrike@${PHOTO_REF}/tex/`, `https://raw.githubusercontent.com/eldcsgodeveloper/blockstrike/${PHOTO_REF}/tex/`];
 const photoCache = {}, texLoader = new THREE.TextureLoader(); texLoader.setCrossOrigin('anonymous');
 function photoTex(file, srgb) {
@@ -1420,7 +1424,7 @@ function usePhoto(mat, id, o = {}) {
 // Models, skies and trees are CC0 from Poly Haven, cut down for the game (dev/look has the recipes). They stream in after the map
 // is built; until then, or with photo materials off, the hand-built props stand in. Collision never depends on what has loaded.
 // ======================================================================
-const LOOK_REF = '14c5e3d6192636bc2b1184b9a711f62e79210800';
+const LOOK_REF = '4d5150777b71487608fcb7f675b13213cb2c5f9a';
 const lookBases = d => [d + '/', `https://cdn.jsdelivr.net/gh/eldcsgodeveloper/blockstrike@${LOOK_REF}/${d}/`, `https://raw.githubusercontent.com/eldcsgodeveloper/blockstrike/${LOOK_REF}/${d}/`];
 const propsOn = () => !(settings.vid && settings.vid.photo === false) && !window.__BS_NOREAL;
 const envTexCache = {};
@@ -1432,11 +1436,11 @@ function envTex(file, srgb = true, mips = true) {
     go(0);
   }));
 }
-const PROP_FILES = ['mashra', 'adoor', 'louvwin', 'grilwin', 'balc', 'dish', 'cawn', 'lantern', 'pagoda', 'onggi', 'stall', 'brazier', 'well', 'haycart', 'cannon', 'mantlet', 'hcolumn', 'tomb', 'ammo_box', 'barrel_01', 'barrel_02', 'barrel_03', 'cardboard_box_01', 'cement_bag', 'concrete_road_barrier', 'concrete_road_barrier_02', 'covered_car', 'exterior_aircon_unit', 'grass_bermuda_01', 'grass_medium_02', 'industrial_wall_lamp', 'metal_jerrycan_green', 'metal_trash_can', 'namaqualand_stones_01', 'old_military_crate', 'old_tyre', 'planter_box_01', 'plastic_crate_02', 'potted_plant_04', 'rock_moss_set_01', 'rollershutter_window_02', 'shrub_02', 'trashbag', 'utility_box_01', 'utility_box_02', 'weed_plant_02', 'wine_barrel_01', 'wooden_crate_01', 'wooden_military_crate',
+const PROP_FILES = ['khdoor', 'khframe', 'target', 'popper', 'barric', 'tyrewall', 'khsofa', 'khtable', 'mashra', 'adoor', 'louvwin', 'grilwin', 'balc', 'dish', 'cawn', 'lantern', 'pagoda', 'onggi', 'stall', 'brazier', 'well', 'haycart', 'cannon', 'mantlet', 'hcolumn', 'tomb', 'ammo_box', 'barrel_01', 'barrel_02', 'barrel_03', 'cardboard_box_01', 'cement_bag', 'concrete_road_barrier', 'concrete_road_barrier_02', 'covered_car', 'exterior_aircon_unit', 'grass_bermuda_01', 'grass_medium_02', 'industrial_wall_lamp', 'metal_jerrycan_green', 'metal_trash_can', 'namaqualand_stones_01', 'old_military_crate', 'old_tyre', 'planter_box_01', 'plastic_crate_02', 'potted_plant_04', 'rock_moss_set_01', 'rollershutter_window_02', 'shrub_02', 'trashbag', 'utility_box_01', 'utility_box_02', 'weed_plant_02', 'wine_barrel_01', 'wooden_crate_01', 'wooden_military_crate',
   'korean_fire_extinguisher_01', 'modular_airduct_rectangular_01', 'multi_cleaner_5_litre', 'potted_plant_02', 'power_box_01', 'security_camera_01', 'vintage_suitcase', 'wall_clock',
   'beams', 'bench', 'boardtable', 'cab', 'cabinets', 'carburnt', 'carside', 'charge', 'coil', 'container', 'container_s', 'counter', 'deskpod', 'flash', 'fountain', 'genset', 'he', 'helppoint', 'kiosk', 'ladle', 'mill', 'rubble', 'sandwall', 'skip', 'smoke', 'srvrack', 'tank', 'ticketgate', 'ticketmachine', 'tram', 'vending', 'wallkit']; // the last row is ours, made in Blender by dev/props
 const PGAIN = { container: 1.7, container_s: 1.7, wooden_military_crate: 4.4, old_military_crate: 1.9, wooden_crate_01: 2, wooden_crate_02: 1.8, covered_car: 5, exterior_aircon_unit: 1.7, wine_barrel_01: 1.7, ammo_box: 2.2, old_tyre: 1.6, trashbag: 1.5, metal_jerrycan_green: 1.8, barrel_03: 1.25, planter_box_01: 1.8, grass_medium_02: 1.5, grass_bermuda_01: 1.5, weed_plant_02: 1.4, shrub_02: 1.6 };
-const WALLFIT = new Set(['mashra', 'adoor', 'louvwin', 'grilwin', 'balc', 'dish', 'cawn']); // built with their backs on the wall: placed as they are
+const WALLFIT = new Set(['khdoor', 'khframe', 'mashra', 'adoor', 'louvwin', 'grilwin', 'balc', 'dish', 'cawn']); // built with their backs on the wall: placed as they are
 const PM = {}; // name -> { node: [{ mat, pos, nor, uv }] }, each node standing on the ground at the origin
 const MODELS = []; MODELS.ready = false; let FBL = [], lookId = 0, propLoad = null;
 function loadProps() {
@@ -1473,8 +1477,10 @@ function softLeaf(m) {
   m.customProgramCacheKey = () => 'softLeaf'; return m;
 }
 function drawModels(grp, T) {
+  if (MODELS.ready) doorsDraw();
   const by = new Map(), v = new THREE.Vector3(), nm = new THREE.Matrix3(), c = new THREE.Color();
-  for (const [name, m4, o] of MODELS) {
+  const brk = new Map(); for (const [name, m4, o] of MODELS) {
+    const bk = BRK_PROP[name] && walkC(Math.floor(m4.elements[12] / CELL), Math.floor(m4.elements[14] / CELL)) ? name : ''; if (bk) brk.set(m4, { name: bk, parts: [], b: new THREE.Box3(), hp: BRK_PROP[bk][1] });
     const M = PM[name]; if (!M) continue;
     const ks = Object.keys(M), k = o.node === undefined ? ks[0] : typeof o.node === 'number' ? ks[o.node % ks.length] : o.node; if (!M[k]) continue;
     for (const s of M[k]) { const id = s.mat.uuid + (o.ns ? 'n' : '') + (o.ns ? (m4.elements[12] >> 5) + '_' + (m4.elements[14] >> 5) : (m4.elements[12] / 44 | 0) + '_' + (m4.elements[14] / 44 | 0)); let e = by.get(id); if (!e) by.set(id, e = { mat: s.mat, ns: o.ns, n: 0, L: [] }); e.n += s.pos.length / 3; e.L.push([s, m4, o]); }
@@ -1483,18 +1489,20 @@ function drawModels(grp, T) {
   for (const e of by.values()) {
     const pos = new Float32Array(e.n * 3), nor = new Float32Array(e.n * 3), uv = new Float32Array(e.n * 2), col = new Float32Array(e.n * 3); let q = 0;
     for (const [s, m4, o] of e.L) {
-      nm.getNormalMatrix(m4); c.set(o.tint ?? 0xffffff); const n = s.pos.length / 3; uv.set(s.uv, q * 2);
+      nm.getNormalMatrix(m4); c.set(o.tint ?? 0xffffff); const n = s.pos.length / 3, q0 = q; uv.set(s.uv, q * 2);
       for (let i = 0; i < n; i++, q++) { v.fromArray(s.pos, i * 3).applyMatrix4(m4).toArray(pos, q * 3); v.fromArray(s.nor, i * 3).applyMatrix3(nm).normalize().toArray(nor, q * 3); col[q * 3] = c.r; col[q * 3 + 1] = c.g; col[q * 3 + 2] = c.b; }
+      const K = brk.get(m4); if (K) { K.parts.push([e, q0, n]); for (let i = q0; i < q; i++) K.b.expandByPoint(v.fromArray(pos, i * 3)); }
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); addBakeUV(g);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', e.at = new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); addBakeUV(g);
     const mesh = new THREE.Mesh(g, e.mat); mesh.castShadow = !e.ns; mesh.receiveShadow = true; grp.add(mesh);
   }
+  for (const K of brk.values()) if (K.parts.length) { K.parts = K.parts.map(([e, a, n]) => [e.at, a * 3, n * 3]); BRK.props.push(K); }
   applyBake([grp], T);
 }
 function lookBegin() { lookId++; MODELS.length = 0; FBL = []; DECALS.length = 0; TREES.length = 0; }
 function lookEnd(theme, T) {
   const id = lookId, out = T.light.outdoor, G = new THREE.Group(), FB = new THREE.Group(); FB.userData.bake = true; mapGroup.add(G, FB);
-  if (FBL.length) { mergeList(FBL, FB); applyBake([FB], T); }
+  if (FBL.length) { mergeList(FBL, FB); applyBake([FB], T); } if (!(propsOn() && MODELS.ready)) doorsDraw();
   if (out || T.indoor) { WX.k.value.set(...(T.light.wear || [0.6, 0.6, 0.5, 1])); WX.dirt.value.set(T.light.dirt || '#b9a27c'); mapGroup.traverse(o => { if (o.isMesh && T.mats.includes(o.material)) weather(o.material); }); }
   if (!propsOn()) return;
   if (MODELS.length) { if (MODELS.ready) { drawModels(G, T); mapGroup.remove(FB); } else { const L = MODELS.slice(); loadProps().then(() => { if (id !== lookId) return; MODELS.length = 0; MODELS.push(...L); drawModels(G, T); mapGroup.remove(FB); FB.traverse(o => o.geometry && o.geometry.dispose()); }).catch(() => {}); } }
@@ -2039,7 +2047,7 @@ function themeOf(name) {
       if (ch === 'C') return [1.9, x <= 10 && z <= 10 ? 12 : 9];
       return [0, ch === ',' || ch === 'U' ? 7 : ch === ';' || ch === 'T' ? 8 : x <= 10 && z <= 10 ? 13 : 0];
     };
-    T.light = { sun: [12, 70, 8], sunCol: 0xfff3e2, sunInt: 0.45, sky: 0xf0f3ff, gnd: 0x8c877c, hemi: 0.75, exp: 1.05, fog: [0xb9bfc6, 45, 170], outdoor: false, bg: 0x9aa3ad, bloom: 0.5, bake: { ao: 0.75, pool: 3.2, poolCol: 0xf2f6ff, poolRad: 7, poolFall: 2.6 } };
+    T.light = { lamp: 14, lvR: 1.4, wear: [0.22, 0.25, 0.12, 0.7], dirt: '#8f887a', sun: [12, 70, 8], sunCol: 0xfff3e2, sunInt: 0.45, sky: 0xf0f3ff, gnd: 0x8c877c, hemi: 0.75, exp: 1.05, fog: [0xb9bfc6, 45, 170], outdoor: false, bg: 0x9aa3ad, bloom: 0.5, bake: { ao: 0.75, pool: 3.2, poolCol: 0xf2f6ff, poolRad: 7, poolFall: 2.6 } };
     indoorTheme(T, name);
   } else if (name === 'tube') {
     const platform = hqTex(256, 41, (g, s, R) => { tiles(g, s, R, 2, 2, [128, 128, 126], '#5d5d5a', 18, false, false); speck(g, s, 3000, ['#9a9a96', '#6c6c69', '#b5b5b0', '#55554f'], R, 1.5); blotches(g, s, 8, 'rgba(40,40,40,0.12)', R, 10, 40); });
@@ -2263,7 +2271,7 @@ function themeOf(name) {
       tramline: { 0: ['concrete_pavers', 0.5, 0xd8d8d4, 1], 7: ['asphalt_02', 0.38], 8: ['cobblestone_05', 0.46, 0xd4d4d0, 0.8], 1: ['painted_plaster_wall', 0.64, 0xe6d4b4, 0.6], 2: ['damaged_plaster', 0.56, 0xd4dccf], 3: ['brick_wall_006', 0.4, 0xe0d0c4, 1], 6: ['concrete_layers_02', 0.44], 10: ['worn_plaster_wall', 0.55, 0xd8d4c8], 11: ['cracked_concrete_wall', 0.46, 0xd4cfc4] },
       hanok: { 0: ['stone_tiles_02', 0.5, 0xe8e2da, 0.7], 7: ['grey_stone_path', 0.46, 0xe4dfda, 0.7], 8: ['herringbone_pavement_03', 0.42, 0xd8d0cc, 1], 13: ['brown_planks_03', 0.4, 0xe0c0a0, 0.6], 1: ['white_plaster_02', 0.74, 0xf6efe2], 2: ['rustic_stone_wall_02', 0.46, 0xc8d0dc, 0.7], 3: ['mixed_brick_wall', 0.42, 0xd8d4d4, 0.9], 6: ['concrete_layers_02', 0.42], 11: ['rustic_stone_wall_02', 0.44, 0xc4ccd8, 0.9], 18: ['dark_wooden_planks', 0.3, 0xe8c8a4, 1] },
       castle: { 0: ['cobblestone_floor_04', 0.44, 0xf0e8dc, 0.8], 7: ['stone_tiles_02', 0.46, 0xf0e6d4, 0.7], 8: ['brown_mud_leaves_01', 0.4], 13: ['cobblestone_floor_08', 0.42, 0xf0e4d4, 0.7], 1: ['castle_wall_varriation', 0.5, 0xf6ecdc, 0.6], 2: ['medieval_blocks_03', 0.52, 0xf4ead6, 0.6], 3: ['plastered_wall_02', 0.64, 0xf4e6cc], 6: ['medieval_blocks_03', 0.46, 0xf0e6d4, 0.6], 10: ['medieval_wood', 0.34, 0xf0d8b8, 0.6], 18: ['weathered_planks', 0.32, 0xd8b890, 1] },
-      killhouse: { 0: ['concrete_floor_02', 0.45], 7: ['dirty_concrete', 0.45] },
+      killhouse: { 0: ['concrete_floor_worn_001', 0.52, 0xe8eaec], 7: ['concrete_floor_worn_001', 0.6, 0xf0ead8], 1: ['plywood', 0.3], 2: ['osb', 0.32], 3: ['plywood', 0.26, 0xaeb8c0], 6: ['plywood', 0.42], 10: ['box_profile_grey', 0.6, 0xa9b4bc, 1] },
     }[name];
     if (PHM) for (const k in PHM) usePhoto(T.mats[k], PHM[k][0], { rep: PHM[k][3] || 0.5, lum: PHM[k][1], tint: PHM[k][2] });
   }
@@ -2307,7 +2315,16 @@ const containerTex = () => hqTex(256, 361, (g, s, R) => {
 });
 const sandbagTex = () => hqTex(128, 362, (g, s, R) => { g.fillStyle = '#8a8466'; g.fillRect(0, 0, s, s); for (let y = 0; y < s; y += 3) { g.fillStyle = `rgba(60,55,40,${0.15 + R() * 0.1})`; g.fillRect(0, y, s, 1); } for (let x = 0; x < s; x += 3) { g.fillStyle = 'rgba(200,195,160,0.08)'; g.fillRect(x, 0, 1, s); } blotches(g, s, 8, 'rgba(60,50,30,0.2)', R); grain(g, s, 14, R); });
 const awningTex = () => hqTex(128, 363, (g, s, R) => { for (let x = 0; x < s; x += 32) { g.fillStyle = (x / 32) % 2 ? '#f1ece0' : '#b73a32'; g.fillRect(x, 0, 32, s); } blotches(g, s, 8, 'rgba(80,60,40,0.15)', R); grain(g, s, 10, R); });
+const PHS = (m, ...a) => { usePhoto(m, ...a); return m; }, KHQ = (g, s) => { // what gets sprayed on training walls: sixteen marks
+  g.clearRect(0, 0, s, s); const q = s / 4, col = ['#b3261c', '#1d3f8f', '#1b1b1b', '#e8e4d8']; g.lineCap = 'round'; g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < 16; i++) { g.save(); g.translate((i % 4 + 0.5) * q, ((i >> 2) + 0.5) * q); g.strokeStyle = g.fillStyle = col[i % 3]; g.lineWidth = q * 0.07; g.globalAlpha = 0.86; g.beginPath(); const u = q * 0.3;
+    if (i < 8) { g.font = `bold ${q * 0.62 | 0}px Impact, "Arial Narrow", sans-serif`; g.fillText(['1', '2', '3', '4', '5', '6', 'A', 'B'][i], 0, 0); } else if (i < 10) { g.moveTo(-u, -u); g.lineTo(u, u); g.moveTo(u, -u); g.lineTo(-u, u); } else if (i < 12) { g.arc(0, 0, u, 0, 7); g.moveTo(-u * 1.35, 0); g.lineTo(u * 1.35, 0); g.moveTo(0, -u * 1.35); g.lineTo(0, u * 1.35); } else if (i < 14) { const k = i === 12 ? 1 : -1; g.moveTo(-u * k, 0); g.lineTo(u * k, 0); g.moveTo(u * 0.3 * k, -u * 0.7); g.lineTo(u * k, 0); g.lineTo(u * 0.3 * k, u * 0.7); } else { g.font = `bold ${q * 0.165 | 0}px Impact, "Arial Narrow", sans-serif`; g.fillText(i === 14 ? 'BREACH' : 'NO SHOOT', 0, 0); }
+    g.stroke(); g.restore(); }
+  const im = g.getImageData(0, 0, s, s), d = im.data; for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) { const w = vnoise(x / 5, y / 5, 128, 71) * 0.6 + vnoise(x / 30, y / 30, 16, 72) * 0.5; d[(y * s + x) * 4 + 3] *= clamp((0.98 - w) * 3, 0, 1); } g.putImageData(im, 0, 0);
+};
 const OUT_MATS = S => ({
+  khPly: () => PHS(S({ roughness: 0.85 }), 'plywood', { rep: 1, lum: 0.7, tint: 0xf4f2ea }), khOsb: () => PHS(S({ roughness: 0.9 }), 'osb', { rep: 1, lum: 0.68, tint: 0xfff6e6 }), khStud: () => PHS(S({ color: 0xc8a46a, roughness: 0.88 }), 'plywood', { rep: 0.5, lum: 0.72, tint: 0xfff0d2 }),
+  khSpray: () => { const t = hqTex(512, 388, KHQ); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return S({ map: t, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, envMapIntensity: 0.3 }); }, brassK: () => S({ color: 0xb98d40, roughness: 0.35, metalness: 0.9 }), grateK: () => S({ color: 0x4b5055, roughness: 0.55, metalness: 0.5 }),
   container: () => S({ map: containerTex(), roughness: 0.55, metalness: 0.35 }), containerRail: () => S({ color: 0xb0b0b0, roughness: 0.5, metalness: 0.4 }),
   steelDark: () => S({ color: 0x34383d, roughness: 0.45, metalness: 0.6 }), drum: () => S({ color: 0xffffff, roughness: 0.42, metalness: 0.45 }),
   pallet: () => S({ color: 0xa98457, roughness: 0.9 }), cardboard: () => S({ color: 0xb98d5a, roughness: 0.95 }), wrap: () => S({ color: 0xe8eef2, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.35, depthWrite: false }),
@@ -2709,15 +2726,25 @@ float rH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 437
     vec3 lamp = X - vec3(0., .85, dp * .5); rGlow += isLit * C * vec3(1., .72, .42) * (.32 + 1.1 / (1. + 2.4 * dot(lamp, lamp)));
     // curtains or a half-lowered blind just inside the glass
     vec3 K = P + D * (.1 / D.z); float fold = .72 + .28 * sin(K.x * 46. + sin(K.y * 3. + h1 * 9.) * .9), op = .12 + h3 * .5; vec3 cl = mix(vec3(.70, .64, .52), mix(vec3(.50, .26, .20), vec3(.42, .48, .42), step(.6, h1)), step(.45, h1)) * fold;
-    if (h2 > .25 && abs(K.x - (h1 - .5) * .3) > op) rGlow = cl * (uDay * .42 + isLit * vec3(.5, .33, .18)); else if (h2 <= .25 && K.y > .1 - h3 * .7) rGlow = vec3(.62, .58, .48) * (.6 + .4 * step(.25, fract(K.y * 14.))) * (uDay * .4 + isLit * vec3(.45, .3, .16));
+    float whole = 1.;
+    #ifdef USE_COLOR
+      whole = step(.5, vColor.r);
+    #endif
+    if (whole < .5) rGlow *= .55; else if (h2 > .25 && abs(K.x - (h1 - .5) * .3) > op) rGlow = cl * (uDay * .42 + isLit * vec3(.5, .33, .18)); else if (h2 <= .25 && K.y > .1 - h3 * .7) rGlow = vec3(.62, .58, .48) * (.6 + .4 * step(.25, fract(K.y * 14.))) * (uDay * .4 + isLit * vec3(.45, .3, .16));
     // broken panes: a jagged hole with cracks running from it
     float br = step(.91, rH(cell + 3.3)) * ${dust.toFixed(2)} * 3.4; if (br > .5) { vec2 q = vRU - vec2(.3 + h1 * .4, .35 + h2 * .3); float an = atan(q.y, q.x), k = floor(an * 2.1), rr = .10 + .16 * rH(vec3(k, h1, h2)), l = length(q * vec2(1., 1.2)); rHole = step(l, rr); float cr = smoothstep(.012, .0, abs(fract(an * 2.1 + sin(l * 23. + k * 2.) * .16 + h3) - .5) * l) * step(l, rr + .22) * (1. - rHole); rGlow += cr * smoothstep(rr + .22, rr, l) * uDay * .16; }
+    #ifdef USE_COLOR
+    if (vColor.r < .5) { // shot out: jagged teeth left in the frame, open room behind
+      vec2 q = (vRU - vColor.gb) * vec2(1., 1.2); float an = atan(q.y, q.x) * 1.75 + h1 * 6., k = floor(an), f = fract(an), l = length(q), ra = .34 + .5 * rH(vec3(k, h2, floor(vColor.g * 19.))), rb = .34 + .5 * rH(vec3(k + 1., h2, floor(vColor.g * 19.))), rr = mix(ra, rb, f) / (1. + .55 * f * (1. - f) * 4. * step(.5, rH(vec3(k, h1, 2.))));
+      rHole = step(l, rr); rGlow = mix(rGlow, uDay * .34, (1. - rHole) * .45); rGlow += (1. - rHole) * uDay * (.16 * smoothstep(rr + .035, rr, l) + .07 * smoothstep(.02, .0, abs(fract(an * 2. + sin(l * 19.) * .1) - .5) * l));
+    }
+    #endif
   }
   float rDust = ${dust.toFixed(2)} * (.35 + .65 * smoothstep(.62, .5, abs(vRU.y - .5) + .12) * 0. + .4 * smoothstep(.36, .5, max(abs(vRU.x - .5), abs(vRU.y - .5)))); rDust *= 1. - rHole; rGlow *= 1. - rDust * .5; diffuseColor.rgb = vec3(.52, .47, .38) * rDust;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 1., rHole);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += rGlow;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 1. - rHole; reflectedLight.indirectSpecular *= 1. - rHole;');
   };
-  m.customProgramCacheKey = () => 'room' + lit + dust; return m;
+  m.customProgramCacheKey = () => 'room2' + lit + dust; return m;
 }
 const PMATS = {};
 function pmat(name) {
@@ -2763,21 +2790,38 @@ function propKit(list0) {
     geo(geo, mat, x, y, z, ry, rx, rz) { return put(geo, mat, x, y, z, ry, rx, rz); },
   };
 }
+const BRK = { on: false, glass: new Map(), lamps: [], props: [], wood: new Map(), dark: new Set(), undo: [], dead: null, panel: null };
+const BRK_GLASS = new Set(['glassDark', 'glassWarm', 'homeG', 'winU']), BRK_LAMP = new Set(['lampOn', 'lampOnC']), BRK_PROP = { cardboard_box_01: ['box', 3], potted_plant_04: ['pot', 1], potted_plant_02: ['pot', 1], onggi: ['pot', 1], plastic_crate_02: ['box', 4], wall_clock: ['lamp', 1], security_camera_01: ['lamp', 1], target: ['wood', 7], popper: ['ding', 1e9] };
+function brkAdd(kind, g, a, n, b) {
+  const cell = Math.floor((b.min.z + b.max.z) / 2 / CELL) * W + Math.floor((b.min.x + b.max.x) / 2 / CELL), G = { g, a, n, b: b.clone(), cell, hit: false }; if (kind === 2) { G.b.expandByScalar(0.07); BRK.lamps.push(G); return; }
+  if (Math.max(b.max.x - b.min.x, b.max.z - b.min.z) > 4) return; const L = BRK.glass.get(cell); if (L) L.push(G); else BRK.glass.set(cell, [G]);
+}
+function brkBegin(T) { // a new map: forget the old one's pieces
+  BRK.on = true; BRK.glass.clear(); BRK.wood.clear(); BRK.lamps.length = BRK.props.length = BRK.undo.length = 0; BRK.dark.clear(); BRK.dead = BRK.panel = null; const c = T.ceil; if (!c || c.only || T.indoor === 'tube') return;
+  BRK.panel = (x, z) => !(T.indoor === 'office' && hallOf(x, z)) && GR[z] && hAt(x, z) < c.h - 0.01 && c.every(x, z);
+  const m = T.mats[24], M = BRK.dead = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ map: (m && m.map) || null, color: m && m.map ? 0xffffff : 0x4a4d4e, roughness: 0.8 }), 48); M.count = 0; M.frustumCulled = false; ceilGroup.add(M);
+}
+function brkReset() { // a new round: everything whole again
+  for (let i = BRK.undo.length - 1; i >= 0; i--) { const [at, a, L] = BRK.undo[i]; at.array.set(L, a); at.addUpdateRange(a, L.length); at.needsUpdate = true; } if (BRK.undo.length) STILL.dirty = true; BRK.undo.length = 0; BRK.wood.clear();
+  for (const L of BRK.glass.values()) for (const G of L) G.hit = false; for (const K of BRK.props) if (K.gone || K.hp !== BRK_PROP[K.name][1]) { K.gone = false; K.hp = BRK_PROP[K.name][1]; } if (BRK.dead) BRK.dead.count = 0;
+  if (BRK.dark.size) { const D = LV.D && LV.D.tC, lamp = LV.T && LV.T.light.lamp || 8.5; for (const i of BRK.dark) if (D && D.image.data.length > i * 4) D.image.data[i * 4 + 2] = lamp; if (D) D.needsUpdate = true; BRK.dark.clear(); if (LV.k > 5) LV.k = 5; }
+}
 function mergeList(list, grp, shadow = true) {
   const by = new Map();
   for (const [mat, g0] of list) { const g = g0.index ? g0.toNonIndexed() : g0; if (!by.has(mat)) by.set(mat, []); by.get(mat).push(g); }
   for (const [mat, geos] of by) {
     let n = 0; for (const g of geos) n += g.attributes.position.count;
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3).fill(1);
-    let o = 0;
+    let o = 0; const reg = BRK.on && typeof mat === 'string' ? (BRK_GLASS.has(mat) ? 1 : BRK_LAMP.has(mat) ? 2 : 0) : 0, R0 = [];
     for (const g of geos) {
-      const k = g.attributes.position.count;
+      const k = g.attributes.position.count; if (reg) { g.computeBoundingBox(); R0.push([o, k, g.boundingBox]); }
       pos.set(g.attributes.position.array, o * 3); if (g.attributes.normal) nor.set(g.attributes.normal.array, o * 3); if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
       if (g.attributes.color) col.set(g.attributes.color.array, o * 3);
       o += k;
     }
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); bg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); bg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); bg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    for (const [a, k, b] of R0) brkAdd(reg, bg, a, k, b);
     if (grp === mapGroup || grp === ceilGroup || grp.userData.bake) addBakeUV(bg);
     const mesh = new THREE.Mesh(bg, typeof mat === 'string' ? pmat(mat) : mat); mesh.castShadow = shadow && !(mesh.material.transparent && !mesh.material.depthWrite); mesh.receiveShadow = true; grp.add(mesh);
   }
@@ -3318,20 +3362,61 @@ P.model('fountain', 0, 0, 0, 0, [0.95, 0.97, 0.95]); P.col(1.9, 0.58, 1.9, 0, 0.
     return true;
   },
   killhouse(ch, x, z, P, open) {
-    if (ch === 'c') return PROPS.harbor(ch, x, z, P, open);
-    if (ch !== 'C') return false;
-    // a free-standing plywood barricade on a 2x4 frame, with a firing slot
-    P.at(cw(x), cw(z), open);
-    P.box('ply', 1.96, 1.9, 0.04, 0, 0.95, 0.12); P.box('ply', 1.96, 1.9, 0.04, 0, 0.95, -0.12);
-    for (const a of [-0.94, 0, 0.94]) P.box('stud', 0.09, 1.9, 0.2, a, 0.95, 0); P.box('stud', 1.96, 0.09, 0.2, 0, 1.86, 0); P.box('stud', 1.96, 0.09, 0.2, 0, 0.05, 0);
-    for (const a of [-0.7, 0.7]) P.box('stud', 0.09, 0.09, 1.2, a, 0.05, 0);
+    const v = hsh(x * 7 + 1, z * 11 + 3); P.at(cw(x), cw(z), open);
+    if (ch === 'C') { // a barricade with ports to shoot through (khPort)
+      KHB.set(z * W + x, open); P.model('barric', 0, 0, 0, 0, 1); P.col(1.96, 1.9, 0.14, 0, 0.95, 0);
+      P.fb(() => { P.box('khPly', 1.96, 1.86, 0.03, 0, 0.97, 0); for (const a of [-0.94, 0, 0.94]) P.box('khStud', 0.09, 1.86, 0.09, a, 0.97, 0.05); }); return true;
+    }
+    if (ch !== 'c') return false;
+    const k = v % 6, one = (n, w, h, d, fb = 'khStud') => { P.model(n, 0, 0, 0, 0, 1); P.col(w, h, d, 0, h / 2, 0); P.fb(() => P.box(fb, w, h, d, 0, h / 2, 0)); };
+    if (k < 2) { P.at(cw(x), cw(z), 0); one('tyrewall', 1.8, 0.93, 1.8, 'steelDark'); } else if (k === 2) one('khsofa', 1.94, 0.86, 0.84, 'cardboard'); else if (k === 3) one('khtable', 1.88, 0.93, 0.3);
+    else return PROPS.harbor(ch, x, z, P, open);
     return true;
   },
+
   office: (ch, x, z, P, open) => indoorProp('office', ch, x, z, P, open),
   tube: (ch, x, z, P, open) => indoorProp('tube', ch, x, z, P, open),
 };
 // map-wide details: coping and plinths on desert walls, skirting in the office, rails, sleepers and a rounded train roof in the tube
+// ---- the training house: walls of plywood and strand board on a timber frame, seen from the finished side or the frame side; numbers and
+// arrows sprayed on; targets, brass on the floor, and an instructors' walkway overhead ----
+const KHB = new Map(), KHPORT = [[-0.7, -0.34, 0.58, 0.84], [0.3, 0.66, 1, 1.36], [-0.76, -0.22, 1.36, 1.58], [0.34, 0.74, 0.22, 0.44]];
+// a bullet or a look that goes through one of a barricade's ports
+function khPort(cx, cz, o, d) {
+  const ry = KHB.get(cz * W + cx); if (ry === undefined) return false; const c = Math.cos(ry), s = Math.sin(ry), ox = o.x - cw(cx), oz = o.z - cw(cz), z0 = ox * s + oz * c, dz = d.x * s + d.z * c; if (Math.abs(dz) < 0.2) return false;
+  const t = -z0 / dz, u = (ox + d.x * t) * c - (oz + d.z * t) * s, y = o.y + d.y * t; return KHPORT.some(p => u > p[0] && u < p[1] && y > p[2] && y < p[3]);
+}
+function khSheet(P, mat, w, h, x, y, z, k) { const g = P.box(mat, w, h, 0.018, x, y, z), uv = g.attributes.uv, a = (k % 17) / 17, b = (k % 13) / 13, turn = k % 5 === 0; for (let i = 0; i < uv.count; i++) { const u = uv.getX(i) * w / 2 + a, v = uv.getY(i) * h / 2 + b; uv.setXY(i, turn ? v : u, turn ? u : v); } const q = 0.86 + (k % 7) * 0.035; g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(uv.count * 3).map((_, i) => q * (i % 3 === 2 ? 0.97 : 1)), 3)); return g; }
+function khWall(P, x, z, h, m, o, dx, dz) {
+  const k = hsh(x * 13 + dx * 5 + 1, z * 7 + dz * 11 + 9), edge = x === 0 || z === 0 || x === W - 1 || z === H - 1;
+  if (edge) { // the warehouse itself
+    if ((dx ? z : x) % 3 === 0) { P.box('steelDark', 0.22, h, 0.2, 0.89, h / 2, o * 0.1); P.box('steelDark', 0.3, 0.3, 0.26, 0.89, 0.15, o * 0.13); } P.box('steelDark', 2, 0.12, 0.08, 0, 4.4, o * 0.04); P.box('conc', 2, 0.5, 0.07, 0, 0.25, o * 0.035); return;
+  }
+  const run = dx ? Math.floor((z - 1) / 7) : Math.floor((x - 1) / 7), line = hsh((dx ? x * 3 + dx : z * 3 + dz) + 40, run * 7 + (dx ? 1 : 2)), frame = line % 5 < 2, mat = line % 7 < 3 ? 'khOsb' : 'khPly';
+  if (frame) {
+    khSheet(P, mat, 2, 2.44, 0, 1.22, o * 0.01, k); khSheet(P, mat, 2, h - 2.45, 0, (h + 2.45) / 2, o * 0.01, k >> 3); for (let i = 0; i < 4; i++) P.box('khStud', 0.045, h - 0.09, 0.09, -0.75 + i * 0.5, h / 2, o * 0.062); for (const y of [0.0225, h - 0.0225]) P.box('khStud', 2, 0.045, 0.09, 0, y, o * 0.062);
+    for (let i = 0; i < 3; i++) P.box('khStud', 0.455, 0.045, 0.09, -0.5 + i * 0.5, 1.2 + (i % 2) * 0.09, o * 0.062); P.box('khStud', 0.455, 0.045, 0.09, 1, 1.29, o * 0.062);
+  } else {
+    for (const i of [0, 1]) { khSheet(P, mat, 0.992, 2.43, i - 0.5, 1.235, o * (0.028 + ((k >> i) % 3) * 0.002), (k >> (i * 3)) + i * 5); khSheet(P, mat, 0.992, h - 2.47, i - 0.5, (h + 2.47) / 2, o * 0.028, (k >> (i * 3 + 1)) + 3); }
+    P.box('khStud', 2, 0.14, 0.02, 0, 0.07, o * 0.05); P.box('khStud', 2, 0.09, 0.03, 0, h - 0.045, o * 0.045); if (k % 6 === 0) P.box('khPly', 0.5, 0.38, 0.02, 0.2 - (k % 5) * 0.12, 1.1 + (k % 4) * 0.2, o * 0.05);
+    if (k % 4 === 0) { const t = (k >> 4) % 16, g = P.geo(new THREE.PlaneGeometry(0.95, 0.95), 'khSpray', (k % 5 - 2) * 0.14, 1.72, o * 0.0415, o > 0 ? 0 : Math.PI), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (t % 4 + uv.getX(i)) / 4, 1 - ((t >> 2) + 1 - uv.getY(i)) / 4); }
+  }
+  // targets stand against the walls of rooms, out of everyone's way
+  const nx = x + dx, nz = z + dz; if (!walkC(nx, nz) || GR[nz][nx] !== '.' || KH.doors.some(([a, b]) => Math.abs(a - nx) + Math.abs(b - nz) < 3)) return;
+  if (k % 11 === 0) P.model('target', ((k >> 3) % 5 - 2) * 0.2, 0, o * 0.27, o > 0 ? 0 : Math.PI, 1); else if (k % 37 === 5) P.model('popper', 0, 0, o * 0.29, o > 0 ? 0 : Math.PI, [1, 1, 0.85]); else if (k % 19 === 3) P.model('ammo_box', 0.3, 0, o * 0.24, 0, 1);
+}
+function khDress(P) {
+  const S = 7, HH = H - 6;
+  for (let z = 1; z < H - 1; z++) for (let x = 1; x < W - 1; x++) { if (!walkC(x, z)) continue; const k = hsh(x * 29 + 3, z * 31 + 7); if (k % 7 === 0) for (let i = 0; i < 6; i++) { const a = hsh(k + i, i * 7), b = hsh(i * 3, k + i * 5); P.at(cw(x) + (a % 37 - 18) * 0.045, cw(z) + (b % 37 - 18) * 0.045, a); P.cyl('brassK', 0.0055, 0.0055, 0.042, 0, 0.006, 0, 5, Math.PI / 2); } if (k % 29 === 4) gDecal(0, cw(x), cw(z), 2.2, 2, k, 0xffffff, 0.5); if (k % 31 === 2) gDecal(2, cw(x), cw(z), 2.6, 2.6, k, 0xffffff, 0.35); }
+  for (let c = S; c < W - 1; c += S * 2) { // the walkway: grating on posts that stand on the wall tops
+    const L = (HH - 1) * CELL, zc = (1 + HH - 1) * CELL / 2 + CELL / 2, X = cw(c); P.at(X, zc, 0);
+    for (let i = -4; i <= 4; i++) P.box('grateK', 0.05, 0.05, L, i * 0.13, 3.62, 0); for (const e of [-0.6, 0.6]) { P.box('steelDark', 0.06, 0.16, L, e, 3.62, 0); for (const y of [4.12, 4.62]) P.box('steelDark', 0.035, 0.035, L, e, y, 0); }
+    for (let q = -L / 2 + 0.1; q <= L / 2; q += 2) { P.box('grateK', 1.2, 0.04, 0.05, 0, 3.58, q); for (const e of [-0.6, 0.6]) { P.box('steelDark', 0.04, 1.05, 0.04, e, 4.12, q); P.box('steelDark', 0.05, 0.7, 0.05, e, 3.25, q); } }
+  }
+  for (const [x, z, a] of KH.doors) { P.at(cw(x), cw(z), a ? 0 : Math.PI / 2); P.model('khframe', 0, 0, 0, 0, 1); P.fb(() => { P.box('khPly', 2, 0.73, 0.1, 0, 2.535, 0); for (const e of [-0.96, 0.96]) P.box('khStud', 0.08, 2.17, 0.12, e, 1.085, 0); }); for (const e of [-1, 1]) { P.box('yellow', 1.9, 0.004, 0.06, 0, 0.004, e * 1.15); } }
+}
 function mapDetails(P, theme) {
+  if (theme === 'killhouse') khDress(P);
   if (INDOOR[theme]) indoorDress(P, theme);
   const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
@@ -3342,6 +3427,7 @@ function mapDetails(P, theme) {
       const fx = (x + 0.5 + dx * 0.5) * CELL, fz = (z + 0.5 + dz * 0.5) * CELL, ry = dx ? Math.PI / 2 : 0;
       P.at(fx, fz, ry);
       const out = (dx || dz) * (dx ? 1 : 1);
+      if (theme === 'killhouse') { khWall(P, x, z, h, m, out, dx, dz); continue; }
       if (URBAN_V[theme]) { if (walkC(nx, nz)) urbanWallDetail(P, x, z, h, m, out, dx, dz); }
       else if (theme === 'harbor' || theme === 'villa' || theme === 'alpine') { if (walkC(nx, nz)) outdoorWallDetail(P, theme, x, z, h, m, out, dx, dz); }
     }
@@ -3531,6 +3617,7 @@ function lvStart(T) { // describe the map to the graphics card and start over
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) { const i = (z * W + x) * 4, h = hAt(x, z), mi = MAT[z * W + x], low = ce && ce.low && ce.low[GR[z][x]], roof = ce && (!ce.only || ce.only(x, z)); C[i] = h; C[i + 1] = roof ? (low ? low[0] : ce.h) : 99; if (roof && h >= C[i + 1] - 0.01) C[i + 1] = 99;
     C[i + 2] = roof && h < C[i + 1] ? low ? (Lg.lamp || 8.5) * 0.45 : ce.every(x, z) ? (Lg.lamp || 8.5) : 0 : 0; C[i + 3] = T.indoor === 'office' && mi === 10 ? 1 : -(GLOWS.get(z * 1000 + x) || 0);
     A.set(lvAlbedo(T.mats[h > 0 ? (T.top[mi] ?? mi) : mi] || T.mats[0]), i); B.set(lvAlbedo(T.mats[mi] || T.mats[1]), i); }
+  for (const i of BRK.dark) C[i * 4 + 2] = 0;
   for (const [k, d] of [['tC', C], ['tA', A], ['tW', B]]) { if (D[k]) D[k].dispose(); D[k] = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.FloatType); D[k].needsUpdate = true; lvBake.uniforms[k].value = D[k]; }
   const nx = W * CELL, nz = H * CELL; LV.U.lvN.value.set(nx, nz, LV_NY); if (!LV.a || LV.a.width !== nx * LV_NY || LV.a.height !== nz * 3) { for (const t of [LV.a, LV.b]) if (t) t.dispose(); const mk = () => new THREE.WebGLRenderTarget(nx * LV_NY, nz * 3, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false }); LV.a = mk(); LV.b = mk(); }
   const U = lvBake.uniforms, col = h => new THREE.Color(h), v = (c, k) => new THREE.Vector3(c.r * k, c.g * k, c.b * k), I = Lg.hemi / Math.PI; U.uG.value.set(W, H); U.uSun.value.copy(SUN_DIR); U.uSunE.value.copy(v(col(Lg.sunCol), Lg.outdoor ? Lg.sunInt : 0));
@@ -3576,7 +3663,7 @@ let curCeil = null;
 const ceilAt = (x, z) => { if (!curCeil) return 99; if (curCeil.only && !curCeil.only(Math.floor(x / CELL), Math.floor(z / CELL))) return 99; const lw = curCeil.low && curCeil.low[charAtW(x, z)]; return lw ? lw[0] : curCeil.h; };
 function buildMapMeshes() {
   for (const grp of [mapGroup, ceilGroup]) { grp.traverse(o => { if (o.geometry) o.geometry.dispose(); }); grp.clear(); }
-  const T = themeOf(MAPS[curMap].theme), B = {};
+  const T = themeOf(MAPS[curMap].theme), B = {}; brkBegin(T);
   curCeil = T.ceil || null; mapGroup.userData.built = (mapGroup.userData.built | 0) + 1;
   GLOWS.clear(); ROOM.day.value.set(T.light.sky || 0xc0c8d0).multiplyScalar(T.light.room ?? (T.light.outdoor ? 0.75 : 0.35)); bakeLighting(T); lookBegin(MAPS[curMap].theme);
   const buf = m => B[m] || (B[m] = { p: [], n: [], u: [], c: [], i: [] });
@@ -3592,13 +3679,14 @@ function buildMapMeshes() {
   const vao = (vx, vz, h) => { let n = 0; for (const [a, b] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) if (hAt(vx + a, vz + b) > h + 0.01) n++; return AOL[n]; };
   // props replace solid blocks with real models; the cell keeps its collision
   const theme = MAPS[curMap].theme, PL = [], kit = propKit(PL), PR = new Uint8Array(W * H), PF = new Uint8Array(W * H);
+  KHB.clear();
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
     const ch = GR[z][x]; if (!PROPS[theme] || hAt(x, z) <= 0) continue;
     let open = 0, fl = 0; for (const [dx, dz] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) if (walkC(x + dx, z + dz)) { open = Math.atan2(dx, dz); fl = MAT[(z + dz) * W + x + dx]; break; }
     PCOL = []; const drew = PROPS[theme](ch, x, z, kit, open);
     if (drew) { PR[z * W + x] = 1; PF[z * W + x] = fl; for (const b of PCOL) PBOXES.push(b); }
   }
-  PCOL = null; buildPB(PR);
+  PCOL = null; buildPB(PR); doorsBegin(theme);
   mapDetails(kit, theme);
   const hVis = (x, z) => (x >= 0 && z >= 0 && x < W && z < H && PR[z * W + x]) ? 0 : hAt(x, z);
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
@@ -3700,7 +3788,7 @@ function buildMapMeshes() {
   const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: MOTE || (MOTE = glowTex('rgba(255,244,222,1)', 'rgba(255,244,222,0.35)')), color: 0xfff1d6, size: 0.035, transparent: true, opacity: 0.35, depthWrite: false }));
   mapGroup.add(dust);
-  applyBake([mapGroup, ceilGroup], T); lookEnd(theme, T);
+  applyBake([mapGroup, ceilGroup], T); lookEnd(theme, T); BRK.on = false;
   // lighting for this map
   const Lg = T.light;
   postMat.uniforms.bloom.value = Lg.bloom ?? 0.3;
@@ -3797,7 +3885,40 @@ function moveEntity(e, dt) {
   e.pos.y = ny;
 }
 // 2D DDA through height columns
-function castRay(o, d, maxT) {
+// ---- breaching doors (Kill House): two leaves in every single doorway. Shut, they stop looks and slow bullets, never feet: whoever walks
+// up throws them open, so every player's game works it out from the positions it already has. A blast or five bullets do it too. ----
+const DOORS = { L: [], at: new Map(), mesh: null, live: 0 };
+function doorsBegin(theme) { DOORS.L.length = 0; DOORS.at.clear(); DOORS.mesh = null; DOORS.live = 0; if (theme !== 'killhouse') return; for (const [x, z, a] of KH.doors) { const D = { x: cw(x), z: cw(z), a, cx: x, cz: z, open: false, t: 0, s: 1, hp: 5 }; DOORS.L.push(D); DOORS.at.set(z * W + x, D); } }
+function doorsDraw() { // once the scenery is in
+  if (!DOORS.L.length) return; const M = PM.khdoor, q = M && Object.values(M)[0][0]; let g, m; if (q) { g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(q.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(q.nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(q.uv, 2)); m = q.mat.clone(); m.vertexColors = false; } else { g = new THREE.BoxGeometry(0.94, 2.12, 0.05).translate(0.47, 1.08, 0); m = pmat('khStud').clone(); m.vertexColors = false; }
+  if (DOORS.mesh) { DOORS.mesh.parent && DOORS.mesh.parent.remove(DOORS.mesh); } const I = DOORS.mesh = new THREE.InstancedMesh(g, m, DOORS.L.length * 2); I.frustumCulled = false; I.receiveShadow = true; mapGroup.add(I); DOORS.L.forEach(doorPose);
+}
+const DRM = new THREE.Matrix4(), DRN = new THREE.Matrix4();
+function doorPose(D, i) {
+  if (!DOORS.mesh) return; const e = 1 - Math.exp(-7.5 * D.t) * Math.cos(9 * D.t), a = D.open ? 1.72 * Math.min(1.06, e) * D.s : 0;
+  for (const k of [0, 1]) { DRM.makeRotationY(D.a ? 0 : Math.PI / 2).setPosition(D.x, 0, D.z); DRN.makeRotationY(k ? Math.PI + a : -a).setPosition(k ? 0.945 : -0.945, 0, 0); DOORS.mesh.setMatrixAt(i * 2 + k, DRM.multiply(DRN)); } DOORS.mesh.instanceMatrix.needsUpdate = true;
+}
+function doorOpen(D, s, hard, by) {
+  if (D.open) return; D.open = true; D.s = s; D.t = 0; DOORS.live = now + 1.4; const c = new THREE.Vector3(D.x, 1.1, D.z), n = D.a ? [0, 0, s] : [s, 0, 0];
+  if (AC) snd('brk.door', c, hard ? 1.5 : 0.55, { range: hard ? 14 : 6, vary: 0.06, rate: hard ? 1 : 1.12 }); if (hard) { brkFx('wood', c, n, 0.9); for (let i = 0; i < 5; i++) puff('dust', c.x + J(0.7), rand(0.1, 2), c.z + J(0.7), n[0] * rand(0.5, 2), 0.2, n[2] * rand(0.5, 2), rand(0.7, 1.3), 0.4, rand(1, 1.7), { col: [0.6, 0.54, 0.44], a: 0.4, drag: 2.5, fade: 1 }); }
+  const h = MKX.p || (MKX.p = new THREE.Vector3()), zero = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < MARK_N; i++) { marks.getMatrixAt(i, DRM); h.setFromMatrixPosition(DRM); if (Math.abs(D.a ? h.z - D.z : h.x - D.x) < 0.1 && Math.abs(D.a ? h.x - D.x : h.z - D.z) < 1 && h.y < 2.17) { marks.setMatrixAt(i, zero); marks.instanceMatrix.needsUpdate = true; } } // its bullet holes swing away with it
+  if (!isClient()) for (const b of ents) if (b.alive && !b.isPlayer && !b.human && (!by || b.team !== by.team) && Math.hypot(b.pos.x - D.x, b.pos.z - D.z) < (hard ? 15 : 7) && !b.targetVis) { b.alertPos.set(D.x, 0, D.z); b.alertT = now + 2.5; }
+}
+function doorsStep(dt) {
+  if (!DOORS.L.length) return;
+  for (let i = 0; i < DOORS.L.length; i++) { const D = DOORS.L[i];
+    if (D.open) { if (D.t < 1.3) { D.t += dt; doorPose(D, i); } continue; }
+    for (const e of ents) { if (!e.alive || e.khOff) continue; const u = D.a ? e.pos.z - D.z : e.pos.x - D.x, v = D.a ? e.pos.x - D.x : e.pos.z - D.z; if (Math.abs(u) < 1.2 && Math.abs(v) < 1) { doorOpen(D, u > 0 ? -1 : 1, Math.hypot(e.vel.x, e.vel.z) > 3.4, e); break; } }
+    if (!D.open) for (const n of nades) { const u = D.a ? n.p.z - D.z : n.p.x - D.x, v = D.a ? n.p.x - D.x : n.p.z - D.z; if (Math.abs(u) < 0.35 && Math.abs(v) < 1) { doorOpen(D, u > 0 ? -1 : 1, false); break; } }
+  }
+}
+// the header above a doorway is always there; the leaves only while they are shut
+function doorRay(o, d, hit, maxT) {
+  let T = hit ? hit.t : maxT, H = hit; for (const D of DOORS.L) { const p = D.a ? d.z : d.x; if (Math.abs(p) < 1e-5) continue; const t = ((D.a ? D.z - o.z : D.x - o.x)) / p; if (t <= 0.01 || t >= T) continue; const v = D.a ? o.x + d.x * t - D.x : o.z + d.z * t - D.z, y = o.y + d.y * t; if (Math.abs(v) > 0.98 || y < 0 || y > 2.9 || (y < 2.17 && D.open)) continue; T = t; H = { t, n: D.a ? [0, 0, p > 0 ? -1 : 1] : [p > 0 ? -1 : 1, 0, 0] }; }
+  return H;
+}
+function castRay(o, d, maxT) { const h = castMap(o, d, maxT); return DOORS.L.length ? doorRay(o, d, h, maxT) : h; }
+function castMap(o, d, maxT) {
   let cx = Math.floor(o.x / CELL), cz = Math.floor(o.z / CELL);
   const sx = d.x > 0 ? 1 : -1, sz = d.z > 0 ? 1 : -1;
   const tdx = d.x !== 0 ? Math.abs(CELL / d.x) : Infinity, tdz = d.z !== 0 ? Math.abs(CELL / d.z) : Infinity;
@@ -3807,7 +3928,7 @@ function castRay(o, d, maxT) {
   for (let it = 0; it < 256; it++) {
     const L = PB && cx >= 0 && cz >= 0 && cx < W && cz < H ? PB[cz * W + cx] : null, tOut = Math.min(tmx, tmz, maxT);
     if (L) { // a prop: test its pieces, then the floor under it
-      const hit = rayPB(L, o, d, tIn, tOut); if (hit) return hit;
+      const hit = rayPB(L, o, d, tIn, tOut); if (hit && !(KHB.size && khPort(cx, cz, o, d))) return hit;
       if (d.y < 0) { const tt = -o.y / d.y; if (tt >= tIn && tt <= tOut) return { t: tt, n: [0, 1, 0] }; }
       if (tOut >= maxT) return null;
       if (tmx < tmz) { cx += sx; tIn = tmx; tmx += tdx; nx = -sx; nz = 0; } else { cz += sz; tIn = tmz; tmz += tdz; nx = 0; nz = -sz; }
@@ -3822,11 +3943,13 @@ function castRay(o, d, maxT) {
   }
   return null;
 }
+// a bullet going up under a roof stops at the ceiling
+function roofRay(o, d, hit, max = 160) { if (!curCeil || d.y <= 0.001) return hit; const t = (curCeil.h - o.y) / d.y; if (t < 0 || t > (hit ? hit.t : max)) return hit; const x = o.x + d.x * t, z = o.z + d.z * t; return ceilAt(x, z) > 90 ? hit : { t, n: [0, -1, 0] }; }
 // ---- wallbangs: how much of a bullet's damage gets through one cell of cover, and what it is made of ----
 function penAt(cx, cz) {
   if (cx < 0 || cz < 0 || cx >= W || cz >= H) return null;
   const ch = GR[cz][cx], th = MAPS[curMap].theme;
-  if (th === 'killhouse') { if (ch === 'C') return { p: 0.72, k: 'wood' }; if (ch === 'c') return { p: 0.42, k: 'metal' }; if (ch === '#' && cx > 0 && cz > 0 && cx < W - 1 && cz < H - 1) return { p: 0.66, k: 'wood' }; return null; }
+  if (th === 'killhouse') { if (DOORS.at.size && DOORS.at.has(cz * W + cx)) return { p: 0.8, k: 'wood' }; if (ch === 'C') return { p: 0.72, k: 'wood' }; if (ch === 'c') return { p: 0.5, k: 'wood' }; if (ch === '#' && cx > 0 && cz > 0 && cx < W - 1 && cz < H - 1) return { p: 0.66, k: 'wood' }; return null; }
   if (ch === 'D') return URBAN_V[th] ? null : { p: 0.62, k: 'wood' };
   if (ch !== 'c' && ch !== 'C') return null;
   if (URBAN_V[th]) {
@@ -4910,7 +5033,7 @@ function botSkins() { const r = {}; for (const w of ['ak', 'm4', 'awp', 'deagle'
 // ======================================================================
 // the player's own volume sliders. Each sound's bank says which slider it answers to; 100% is the balance the game was mixed at
 const AUD = [['master', 'Master volume', '', 1], ['guns', 'Weapons', 'own.ak'], ['steps', 'Footsteps', 'foot.stone'], ['bomb', 'Bomb and grenades', 'big.flash'], ['hits', 'Hits and impacts', 'body.head'], ['amb', 'Ambience', ''], ['music', 'Music', 'music.win'], ['ui', 'Menu and interface', 'ui.equip']];
-const AUD_DEF = Object.fromEntries(AUD.map(a => [a[0], 1])), AUDCAT = { own: 'guns', near: 'guns', far: 'guns', hand: 'guns', foot: 'steps', big: 'bomb', bomb: 'bomb', imp: 'hits', body: 'hits', blade: 'hits', music: 'music', ui: 'ui', case: 'ui' };
+const AUD_DEF = Object.fromEntries(AUD.map(a => [a[0], 1])), AUDCAT = { own: 'guns', near: 'guns', far: 'guns', hand: 'guns', foot: 'steps', big: 'bomb', bomb: 'bomb', imp: 'hits', body: 'hits', blade: 'hits', brk: 'hits', music: 'music', ui: 'ui', case: 'ui' };
 let volOut = null; const volOf = k => { const v = settings.aud[k] ?? 1; return v * Math.sqrt(v); }, volKey = key => volOf(AUDCAT[key.slice(0, key.indexOf('.'))] || 'ui');
 function applyVol() { if (!AC || !volOut) return; const t = AC.currentTime; volOut.gain.setTargetAtTime(volOf('master'), t, 0.02); if (ambSrc) ambBus.gain.setTargetAtTime(volOf('amb'), t, 0.05); }
 let duckBus = null, ambBus = null; // ambience and footsteps go through duckBus, which dips for a moment under your own shots so they hit harder
@@ -4944,7 +5067,7 @@ function setVerb() {
 // REAL RECORDINGS (dev/sound has the recipe and the credits). The generated sounds further down are only the stand-in until these arrive.
 // ======================================================================
 // Guns: the Free Firearm Sound Library (CC0). Boots, voices, cloth and stings: Oculus Audio Pack 01 (CC BY 4.0). Impacts: CC0 packs.
-const SND_REF = '8602efff1b066bf894ea813f762f899958bbf829', SNDX = {"cases":{"case.thud":[[0.0,1.71]],"case.latch1":[[1.77,1.01]],"case.latch2":[[2.84,1.02577]],"case.creak":[[3.92577,2.21]],"case.step1":[[6.19577,2.35]],"case.step2":[[8.60577,2.48]],"case.step3":[[11.14577,2.68]],"case.step4":[[13.88577,2.88]],"case.step5":[[16.82577,3.08]],"case.tease":[[19.96577,1.7]],"case.dark":[[21.72577,2.62]],"case.blue":[[24.40577,2.21]],"case.purple":[[26.67577,3.71]],"case.pink":[[30.44577,5.17]],"case.red":[[35.67577,6.58]],"case.gold":[[42.31577,8.79998]]},"guns_own":{"own.ak":[[0.0,1.7],[1.76,1.7],[3.52,1.7],[5.28,1.7]],"own.m4":[[7.04,1.0],[8.1,1.0],[9.16,1.0],[10.22,1.0]],"own.awp":[[11.28,3.2],[14.54,3.2],[17.8,3.2],[21.06,3.2]],"own.deagle":[[24.32,2.0],[26.38,2.0],[28.44,2.0],[30.5,2.0]]},"guns_world":{"near.ak":[[0.0,1.3005],[1.3605,1.3005],[2.721,1.3005]],"near.m4":[[4.0815,0.94788],[5.08938,0.94788],[6.09725,0.94788]],"near.awp":[[7.10513,2.52683],[9.69196,2.52683]],"near.deagle":[[12.27879,1.81875],[14.15754,1.81875]],"far.ak":[[16.03629,2.4045],[18.50079,2.4045],[20.96529,2.4045]],"far.m4":[[23.42979,1.58346],[25.07325,1.58346]],"far.awp":[[26.71671,3.794],[30.57071,3.794],[34.42471,3.794]],"far.deagle":[[38.27871,2.73183],[41.07054,2.73183]]},"hands":{"hand.rel_ak":[[0.0,2.45]],"hand.rel_m4":[[2.51,3.0]],"hand.rel_deagle":[[5.57,2.2]],"hand.rel_awp":[[7.83,3.6]],"hand.rel_r700":[[11.49,3.6]],"hand.bolt_awp":[[15.15,1.5]],"hand.bolt_r700":[[16.71,1.5]],"hand.dry":[[18.27,0.23],[18.56,0.23]],"hand.zoom":[[18.85,0.12],[19.03,0.12]]},"foley":{"ui.click":[[0.0,0.14],[0.2,0.14],[0.4,0.14],[0.6,0.14]],"ui.switch":[[0.8,0.25],[1.11,0.25]],"ui.equip":[[1.42,0.524]],"ui.reveal_low":[[2.004,1.36]],"ui.reveal_high":[[3.424,2.095]],"foot.concrete":[[5.579,0.26],[5.899,0.26],[6.219,0.26],[6.539,0.26],[6.859,0.26]],"foot.stone":[[7.179,0.26],[7.499,0.26],[7.819,0.26],[8.139,0.26],[8.459,0.26]],"foot.tile":[[8.779,0.26],[9.099,0.26],[9.419,0.26],[9.739,0.26],[10.059,0.26]],"foot.rubber":[[10.379,0.26031],[10.69931,0.26],[11.01931,0.26],[11.33931,0.26],[11.65931,0.26]],"foot.sand":[[11.97931,0.32546],[12.36477,0.37679],[12.80156,0.37948],[13.24104,0.34883],[13.64987,0.31869]],"foot.gravel":[[14.02856,0.297],[14.38556,0.3286],[14.77417,0.32769],[15.16185,0.30948],[15.53133,0.28131]],"foot.carpet":[[15.87265,0.41104],[16.34369,0.41887],[16.82256,0.45106],[17.33363,0.26],[17.65363,0.42142]],"foot.snow":[[18.13504,0.31444],[18.50948,0.37708],[18.94656,0.37117],[19.37773,0.36435],[19.80208,0.34527]],"foot.wood":[[20.20735,0.26],[20.52735,0.26],[20.84735,0.26],[21.16735,0.26],[21.48735,0.26]],"foot.metal":[[21.80735,0.26],[22.12735,0.26948],[22.45683,0.26],[22.77683,0.28898],[23.12581,0.26]],"foot.land_hard":[[23.44581,0.54202],[24.04783,0.7]],"foot.land_soft":[[24.80783,0.7],[25.56783,0.7]],"foot.land_wood":[[26.32783,0.54202],[26.92985,0.7]],"foot.land_metal":[[27.68985,0.54202],[28.29188,0.7]],"foot.land_snow":[[29.05187,0.54202],[29.6539,0.7]],"foot.gear":[[30.4139,0.8],[31.2739,0.52202],[31.85592,0.8],[32.71592,0.8]],"body.hit":[[33.57592,0.47046],[34.10637,0.44894],[34.61531,0.38702],[35.06233,0.50004]],"body.head":[[35.62237,0.504],[36.18637,0.504],[36.75037,0.52404]],"body.kill":[[37.33442,0.64],[38.03442,0.64],[38.73442,0.64]],"body.hurt":[[39.43442,0.61769],[40.1121,0.754],[40.9261,0.46]],"body.die":[[41.4461,1.02002],[42.52613,1.404],[43.99012,1.404],[45.45412,1.02002],[46.53415,1.404],[47.99815,1.35]],"blade.swish":[[49.40815,0.43806],[49.90621,0.49312],[50.45933,0.45025],[50.96958,0.44658],[51.47617,0.43152],[51.96769,0.48796]],"blade.stab":[[52.51565,0.44894],[53.02458,0.38702],[53.4716,0.50004]],"blade.clink":[[54.03165,0.41],[54.50165,0.34496],[54.9066,0.41]],"blade.draw":[[55.3766,0.45],[55.8866,0.45]],"blade.flick":[[56.3966,0.102],[56.5586,0.102],[56.7206,0.102],[56.8826,0.102]],"imp.rock":[[57.0446,0.619],[57.7236,0.34996],[58.13356,0.619],[58.81256,0.27606],[59.14863,0.33867]],"imp.metal":[[59.54729,0.55158],[60.15888,0.6],[60.81887,0.51525],[61.39413,0.6],[62.05412,0.53431]],"imp.wood":[[62.64844,0.2575],[62.96594,0.2575],[63.28344,0.33894]],"imp.snap":[[63.68238,0.308],[64.05038,0.308],[64.41837,0.308]],"imp.case":[[64.78638,0.21346],[65.05983,0.19806],[65.3179,0.3],[65.6779,0.19146],[65.92935,0.53048]],"imp.bounce":[[66.51983,0.33785],[66.91769,0.26385],[67.24154,0.28669]],"bomb.bag":[[67.58823,0.9054],[68.55362,0.9054]],"bomb.key":[[69.51902,0.092],[69.67102,0.092],[69.82302,0.092]],"bomb.lid":[[69.97502,1.234]],"bomb.tool":[[71.26902,0.554],[71.88302,0.45387],[72.3969,0.36398],[72.82088,0.3]],"bomb.snip":[[73.18088,0.12]],"bomb.kit":[[73.36087,0.94471]],"bomb.off":[[74.36558,1.325]]},"big":{"big.boom":[[0.0,6.0]],"big.flash":[[6.06,2.00163]],"big.smoke":[[8.12162,3.63]]},"music":{"music.win":[[0.0,2.48631],[2.54631,3.44329]],"music.lose":[[6.0496,2.73675],[8.84635,3.56508]],"music.rank":[[12.47144,3.88979]]},"ambience":{"amb.wind":[[0.0,14.5]],"amb.cold":[[14.56,14.5]],"amb.sea":[[29.12,14.5]],"amb.machine":[[43.68,14.5]],"amb.city":[[58.24,14.5]],"amb.trees":[[72.8,14.5]],"amb.room":[[87.36,14.5]]}};
+const SND_REF = '4d5150777b71487608fcb7f675b13213cb2c5f9a', SNDX = {"brk":{"brk.glass":[[0.0,1.7],[1.76,1.7],[3.52,1.7]],"brk.lamp":[[5.28,1.0],[6.34,1.0]],"brk.wood":[[7.4,1.1],[8.56,1.1],[9.72,1.1]],"brk.door":[[10.88,1.7],[12.64,1.7]],"brk.pot":[[14.4,1.1],[15.56,1.1]],"brk.box":[[16.72,0.5],[17.28,0.5]]},"cases":{"case.thud":[[0.0,1.71]],"case.latch1":[[1.77,1.01]],"case.latch2":[[2.84,1.02577]],"case.creak":[[3.92577,2.21]],"case.step1":[[6.19577,2.35]],"case.step2":[[8.60577,2.48]],"case.step3":[[11.14577,2.68]],"case.step4":[[13.88577,2.88]],"case.step5":[[16.82577,3.08]],"case.tease":[[19.96577,1.7]],"case.dark":[[21.72577,2.62]],"case.blue":[[24.40577,2.21]],"case.purple":[[26.67577,3.71]],"case.pink":[[30.44577,5.17]],"case.red":[[35.67577,6.58]],"case.gold":[[42.31577,8.79998]]},"guns_own":{"own.ak":[[0.0,1.7],[1.76,1.7],[3.52,1.7],[5.28,1.7]],"own.m4":[[7.04,1.0],[8.1,1.0],[9.16,1.0],[10.22,1.0]],"own.awp":[[11.28,3.2],[14.54,3.2],[17.8,3.2],[21.06,3.2]],"own.deagle":[[24.32,2.0],[26.38,2.0],[28.44,2.0],[30.5,2.0]]},"guns_world":{"near.ak":[[0.0,1.3005],[1.3605,1.3005],[2.721,1.3005]],"near.m4":[[4.0815,0.94788],[5.08938,0.94788],[6.09725,0.94788]],"near.awp":[[7.10513,2.52683],[9.69196,2.52683]],"near.deagle":[[12.27879,1.81875],[14.15754,1.81875]],"far.ak":[[16.03629,2.4045],[18.50079,2.4045],[20.96529,2.4045]],"far.m4":[[23.42979,1.58346],[25.07325,1.58346]],"far.awp":[[26.71671,3.794],[30.57071,3.794],[34.42471,3.794]],"far.deagle":[[38.27871,2.73183],[41.07054,2.73183]]},"hands":{"hand.rel_ak":[[0.0,2.45]],"hand.rel_m4":[[2.51,3.0]],"hand.rel_deagle":[[5.57,2.2]],"hand.rel_awp":[[7.83,3.6]],"hand.rel_r700":[[11.49,3.6]],"hand.bolt_awp":[[15.15,1.5]],"hand.bolt_r700":[[16.71,1.5]],"hand.dry":[[18.27,0.23],[18.56,0.23]],"hand.zoom":[[18.85,0.12],[19.03,0.12]]},"foley":{"ui.click":[[0.0,0.14],[0.2,0.14],[0.4,0.14],[0.6,0.14]],"ui.switch":[[0.8,0.25],[1.11,0.25]],"ui.equip":[[1.42,0.524]],"ui.reveal_low":[[2.004,1.36]],"ui.reveal_high":[[3.424,2.095]],"foot.concrete":[[5.579,0.26],[5.899,0.26],[6.219,0.26],[6.539,0.26],[6.859,0.26]],"foot.stone":[[7.179,0.26],[7.499,0.26],[7.819,0.26],[8.139,0.26],[8.459,0.26]],"foot.tile":[[8.779,0.26],[9.099,0.26],[9.419,0.26],[9.739,0.26],[10.059,0.26]],"foot.rubber":[[10.379,0.26031],[10.69931,0.26],[11.01931,0.26],[11.33931,0.26],[11.65931,0.26]],"foot.sand":[[11.97931,0.32546],[12.36477,0.37679],[12.80156,0.37948],[13.24104,0.34883],[13.64987,0.31869]],"foot.gravel":[[14.02856,0.297],[14.38556,0.3286],[14.77417,0.32769],[15.16185,0.30948],[15.53133,0.28131]],"foot.carpet":[[15.87265,0.41104],[16.34369,0.41887],[16.82256,0.45106],[17.33363,0.26],[17.65363,0.42142]],"foot.snow":[[18.13504,0.31444],[18.50948,0.37708],[18.94656,0.37117],[19.37773,0.36435],[19.80208,0.34527]],"foot.wood":[[20.20735,0.26],[20.52735,0.26],[20.84735,0.26],[21.16735,0.26],[21.48735,0.26]],"foot.metal":[[21.80735,0.26],[22.12735,0.26948],[22.45683,0.26],[22.77683,0.28898],[23.12581,0.26]],"foot.land_hard":[[23.44581,0.54202],[24.04783,0.7]],"foot.land_soft":[[24.80783,0.7],[25.56783,0.7]],"foot.land_wood":[[26.32783,0.54202],[26.92985,0.7]],"foot.land_metal":[[27.68985,0.54202],[28.29188,0.7]],"foot.land_snow":[[29.05187,0.54202],[29.6539,0.7]],"foot.gear":[[30.4139,0.8],[31.2739,0.52202],[31.85592,0.8],[32.71592,0.8]],"body.hit":[[33.57592,0.47046],[34.10637,0.44894],[34.61531,0.38702],[35.06233,0.50004]],"body.head":[[35.62237,0.504],[36.18637,0.504],[36.75037,0.52404]],"body.kill":[[37.33442,0.64],[38.03442,0.64],[38.73442,0.64]],"body.hurt":[[39.43442,0.61769],[40.1121,0.754],[40.9261,0.46]],"body.die":[[41.4461,1.02002],[42.52613,1.404],[43.99012,1.404],[45.45412,1.02002],[46.53415,1.404],[47.99815,1.35]],"blade.swish":[[49.40815,0.43806],[49.90621,0.49312],[50.45933,0.45025],[50.96958,0.44658],[51.47617,0.43152],[51.96769,0.48796]],"blade.stab":[[52.51565,0.44894],[53.02458,0.38702],[53.4716,0.50004]],"blade.clink":[[54.03165,0.41],[54.50165,0.34496],[54.9066,0.41]],"blade.draw":[[55.3766,0.45],[55.8866,0.45]],"blade.flick":[[56.3966,0.102],[56.5586,0.102],[56.7206,0.102],[56.8826,0.102]],"imp.rock":[[57.0446,0.619],[57.7236,0.34996],[58.13356,0.619],[58.81256,0.27606],[59.14863,0.33867]],"imp.metal":[[59.54729,0.55158],[60.15888,0.6],[60.81887,0.51525],[61.39413,0.6],[62.05412,0.53431]],"imp.wood":[[62.64844,0.2575],[62.96594,0.2575],[63.28344,0.33894]],"imp.snap":[[63.68238,0.308],[64.05038,0.308],[64.41837,0.308]],"imp.case":[[64.78638,0.21346],[65.05983,0.19806],[65.3179,0.3],[65.6779,0.19146],[65.92935,0.53048]],"imp.bounce":[[66.51983,0.33785],[66.91769,0.26385],[67.24154,0.28669]],"bomb.bag":[[67.58823,0.9054],[68.55362,0.9054]],"bomb.key":[[69.51902,0.092],[69.67102,0.092],[69.82302,0.092]],"bomb.lid":[[69.97502,1.234]],"bomb.tool":[[71.26902,0.554],[71.88302,0.45387],[72.3969,0.36398],[72.82088,0.3]],"bomb.snip":[[73.18088,0.12]],"bomb.kit":[[73.36087,0.94471]],"bomb.off":[[74.36558,1.325]]},"big":{"big.boom":[[0.0,6.0]],"big.flash":[[6.06,2.00163]],"big.smoke":[[8.12162,3.63]]},"music":{"music.win":[[0.0,2.48631],[2.54631,3.44329]],"music.lose":[[6.0496,2.73675],[8.84635,3.56508]],"music.rank":[[12.47144,3.88979]]},"ambience":{"amb.wind":[[0.0,14.5]],"amb.cold":[[14.56,14.5]],"amb.sea":[[29.12,14.5]],"amb.machine":[[43.68,14.5]],"amb.city":[[58.24,14.5]],"amb.trees":[[72.8,14.5]],"amb.room":[[87.36,14.5]]}};
 const SND = { b: {}, on: false, last: {} };
 let sndLoad = null;
 function loadSounds() {
@@ -4955,7 +5078,7 @@ function loadSounds() {
     if (!raw) throw new Error('no ' + f);
     for (const key in SNDX[f]) SND.b[key] = SNDX[f][key].map(([at, len]) => { const o = AC.createBuffer(raw.numberOfChannels, Math.max(1, Math.floor(len * sr)), sr), a = Math.floor(at * sr); for (let c = 0; c < raw.numberOfChannels; c++) o.getChannelData(c).set(raw.getChannelData(c).subarray(a, a + o.length)); return o; });
   };
-  return (sndLoad = (async () => { for (const f of ['guns_own', 'guns_world', 'hands', 'foley', 'big']) await one(f); SND.on = true; Object.assign(SFX, REALSFX); await one('music'); await one('ambience'); SND.amb = true; await one('cases'); })().catch(e => console.warn('sounds', e.message)));
+  return (sndLoad = (async () => { for (const f of ['guns_own', 'guns_world', 'hands', 'foley', 'big']) await one(f); SND.on = true; Object.assign(SFX, REALSFX); await one('brk'); await one('music'); await one('ambience'); SND.amb = true; await one('cases'); })().catch(e => console.warn('sounds', e.message)));
 }
 // one take of a sound, never the same take twice running. pos: in the world, or null for your own
 function snd(key, pos, v = 1, o = {}) {
@@ -7196,7 +7319,7 @@ function mark(kind, p, n, size, a = 1, upright) {
   if (!upright) { const an = Math.random() * 6.28, c = Math.cos(an), s = Math.sin(an), X = M.x.clone(); M.x.multiplyScalar(c).addScaledVector(M.y, s); M.y.multiplyScalar(c).addScaledVector(X, -s); }
   M.m.makeBasis(M.x.multiplyScalar(size), M.y.multiplyScalar(size), M.z); M.m.setPosition(p.x + n[0] * 0.006, p.y + n[1] * 0.006, p.z + n[2] * 0.006); marks.setMatrixAt(markI, M.m); markT.setXYZ(markI, k % 4 / 4, 0.75 - (k >> 2) / 4, a); marks.instanceMatrix.needsUpdate = true; markT.needsUpdate = true; markI = (markI + 1) % MARK_N;
 }
-function clearMarks() { MKX.m.makeScale(0, 0, 0); for (let i = 0; i < MARK_N; i++) marks.setMatrixAt(i, MKX.m); marks.instanceMatrix.needsUpdate = true; markI = 0; }
+function clearMarks() { brkReset(); MKX.m.makeScale(0, 0, 0); for (let i = 0; i < MARK_N; i++) marks.setMatrixAt(i, MKX.m); marks.instanceMatrix.needsUpdate = true; markI = 0; }
 async function loadFx() {
   const one = async f => { for (const b of lookBases('fx')) { try { return await texLoader.loadAsync(b.replace(LOOK_REF, FX_REF) + f); } catch (e) { /* next place */ } } throw new Error(f); };
   const [a, h, n] = await Promise.all([one('fx.webp'), one('hole.webp'), one('hole_n.webp')]); const set = (t, q, srgb) => { t.image = q.image; t.flipY = srgb !== 0; if (srgb === 1) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = srgb === 0 ? 1 : MAXANI; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; };
@@ -7208,7 +7331,7 @@ const dirtOf = () => { const L = themeOf(MAPS[curMap].theme).light; fxCol.set(L.
 function hitKind(p, n) { const q = penAt(Math.floor((p.x - n[0] * 0.05) / CELL), Math.floor((p.z - n[2] * 0.05) / CELL)); return q ? q.k === 'metal' ? 'metal' : 'wood' : 'stone'; }
 // a bullet arriving (or, with out, leaving the far side of something it went through)
 function hitFx(p, n, kind, out, big = 1) {
-  kind = kind || hitKind(p, n); mark(kind, p, n, (kind === 'stone' ? rand(0.17, 0.25) : kind === 'metal' ? rand(0.13, 0.17) : rand(0.2, 0.28)) * (out ? 1.25 : 1) * big, 1, kind === 'wood'); const d = near(p); if (d > 60) return;
+  if (!out && !kind && brkHit(p, n)) return; kind = kind || hitKind(p, n); if (kind === 'wood' && !out) brkWood(p, n); mark(kind, p, n, (kind === 'stone' ? rand(0.17, 0.25) : kind === 'metal' ? rand(0.13, 0.17) : rand(0.2, 0.28)) * (out ? 1.25 : 1) * big, 1, kind === 'wood'); const d = near(p); if (d > 60) return;
   const fl = Math.max(0, maxH(p.x + n[0] * 0.3, p.z + n[2] * 0.3, 0.02)) + 0.01, few = d > 25 ? 0.5 : 1, x = p.x + n[0] * 0.04, y = p.y + n[1] * 0.04, z = p.z + n[2] * 0.04, fly = (t, k, v, life, s, o) => { for (let i = 0; i < k * few; i++) { const q = v * rand(0.35, 1); puff(t, x, y, z, n[0] * q + J(v * 0.45), n[1] * q + J(v * 0.4) + v * 0.22, n[2] * q + J(v * 0.45), life * rand(0.6, 1.2), s * rand(0.5, 1.3), s, { floor: fl, ...o }); } };
   if (kind === 'metal') {
     fly('streak', 14, 8.5, 0.4, 0.028, { heat: 9, add: 1, st: 0.7, g: 9, drag: 2.2, rot: 0 }); puff('glow', x, y, z, 0, 0, 0, 0.07, 0.34, 0.2, { heat: 2.4, add: 1 }); puff('dust', x, y, z, n[0] * 0.7, 0.25, n[2] * 0.7, 0.55, 0.12, 0.42, { col: [0.32, 0.31, 0.3], a: 0.4, fade: 1 });
@@ -7226,6 +7349,58 @@ function bloodFx(p, d, head) {
   puff('drops', p.x, p.y, p.z, d.x * 2.4, d.y * 2 + 0.6, d.z * 2.4, 0.42, 0.22, 0.85 * k, { col: c, a: 1, g: 5, drag: 2 }); puff('dust', p.x, p.y, p.z, -d.x * 0.6, 0.3, -d.z * 0.6, 0.4, 0.08, 0.34, { col: [0.3, 0.27, 0.23], a: 0.4, fade: 1 });
   if (head || Math.random() < 0.6) { const e = d.clone(); e.y -= 0.12; e.normalize(); const w = castRay(p.clone().addScaledVector(e, 0.2), e, 3.4); if (w) { const q = p.clone().addScaledVector(e, 0.2 + w.t); mark('blood', q, w.n, rand(0.4, 0.62) * k * (1 - w.t * 0.1), 0.95, Math.abs(w.n[1]) < 0.5); } }
 }
+// ---- THINGS THAT BREAK (1.31.0): window panes, lamps, pots, boxes and the skin of crates. Looks and light only: nothing here changes what
+// stops a bullet or a man, so every player's game can work it out from the shots it already sees. A pane is broken by painting its corners
+// (roomMat reads them), a prop by folding its corners into one point, a lamp by switching its cell off in the light grid. clearMarks mends all.
+function brkFx(kind, p, n, k = 1) {
+  if (near(p) > 55) return; const fl = Math.max(0, maxH(p.x + n[0] * 0.3, p.z + n[2] * 0.3, 0.02)) + 0.01, C = { glass: [[0.62, 0.72, 0.72], 26, 0.075, 'chip'], lamp: [[0.8, 0.82, 0.82], 12, 0.045, 'chip'], pot: [[0.42, 0.26, 0.17], 18, 0.09, 'chip'], box: [[0.5, 0.38, 0.24], 9, 0.17, 'chip'], wood: [[0.6, 0.44, 0.27], 16, 0.17, 'splint'] }[kind], [col, N, s, t] = C;
+  for (let i = 0; i < N * k; i++) { const b = kind === 'glass' && i % 3 === 0 ? -0.5 : 1, v = rand(0.6, 3.4) * b, q = rand(0.6, 1.25); puff(t, p.x + J(kind === 'glass' ? 0.35 : 0.12), p.y + J(kind === 'glass' ? 0.4 : 0.14), p.z + J(kind === 'glass' ? 0.35 : 0.12) * 1, n[0] * v + J(0.9), n[1] * v + rand(-0.4, 1.5), n[2] * v + J(0.9), rand(1.1, 2.4), s * rand(0.35, 1.25), s * 0.8, { col: col.map(c => c * q), a: kind === 'glass' ? 0.8 : 1, g: 9.8, drag: 0.7, spin: J(12), floor: fl }); }
+  puff('dust', p.x, p.y, p.z, n[0] * 0.8, n[1] * 0.8 + 0.2, n[2] * 0.8, rand(0.6, 1), 0.25, kind === 'glass' ? 0.8 : 1.1, { col: kind === 'pot' ? [0.36, 0.27, 0.2] : col, a: kind === 'glass' || kind === 'lamp' ? 0.22 : 0.55, drag: 3, fade: 1 });
+  if (kind === 'lamp') { for (let i = 0; i < 26; i++) puff('streak', p.x, p.y, p.z, J(3), rand(-4, 0.5), J(3), rand(0.25, 0.8), 0.02, 0.012, { heat: 7, add: 1, st: 0.5, g: 9.8, drag: 1.2, floor: fl }); puff('glow', p.x, p.y - 0.05, p.z, 0, 0, 0, 0.09, 1.1, 1.8, { heat: 4, add: 1 }); }
+  const t0 = AC ? AC.currentTime : 0; if (AC && t0 - (BRK.st || 0) > 0.05) { BRK.st = t0; snd('brk.' + kind, new THREE.Vector3(p.x, p.y, p.z), kind === 'box' ? 0.8 : 1.1, { range: 9, vary: 0.06 }); }
+}
+const brkSend = (at, a, n) => { at.addUpdateRange(a, n); at.needsUpdate = true; };
+function brkKeep(at, a, n) { BRK.undo.push([at, a, at.array.slice(a, a + n)]); }
+function brkGlass(G, p, n) {
+  if (G.hit) return; G.hit = true; const g = G.g.attributes, P = g.position.array, N = g.normal.array, U = g.uv.array, C = g.color; let u = 0.5, v = 0.5;
+  for (let i = G.a; i < G.a + G.n; i += 3) { if (N[i * 3] * n[0] + N[i * 3 + 2] * n[2] < 0.7) continue; // where on the pane, from one of its triangles
+    const A = i * 3, x1 = P[A + 3] - P[A], y1 = P[A + 4] - P[A + 1], z1 = P[A + 5] - P[A + 2], x2 = P[A + 6] - P[A], y2 = P[A + 7] - P[A + 1], z2 = P[A + 8] - P[A + 2], x = p.x - P[A], y = p.y - P[A + 1], z = p.z - P[A + 2], a = x1 * x1 + y1 * y1 + z1 * z1, b = x1 * x2 + y1 * y2 + z1 * z2, c = x2 * x2 + y2 * y2 + z2 * z2, d = x * x1 + y * y1 + z * z1, e = x * x2 + y * y2 + z * z2, q = a * c - b * b || 1, s = (c * d - b * e) / q, t = (a * e - b * d) / q, B = i * 2;
+    u = U[B] + s * (U[B + 2] - U[B]) + t * (U[B + 4] - U[B]); v = U[B + 1] + s * (U[B + 3] - U[B + 1]) + t * (U[B + 5] - U[B + 1]); break; }
+  brkKeep(C, G.a * 3, G.n * 3); u = clamp(u, 0.12, 0.88); v = clamp(v, 0.12, 0.88); for (let i = G.a; i < G.a + G.n; i++) { C.array[i * 3] = 0; C.array[i * 3 + 1] = u; C.array[i * 3 + 2] = v; } brkSend(C, G.a * 3, G.n * 3); brkFx('glass', p, n);
+}
+function brkFold(at, a, n) { brkKeep(at, a, n); const L = at.array; for (let i = a; i < a + n; i += 3) { L[i] = L[a]; L[i + 1] = -9; L[i + 2] = L[a + 2]; } brkSend(at, a, n); }
+function brkLamp(cx, cz, p) {
+  const id = cz * W + cx; if (BRK.dark.has(id)) return; BRK.dark.add(id);
+  for (const G of BRK.lamps) if (G.cell === id) brkFold(G.g.attributes.position, G.a * 3, G.n * 3);
+  if (BRK.dead && BRK.panel(cx, cz)) { const M = BRK.dead, k = M.count; if (k < 48) { M.setMatrixAt(k, MKX.m.makeTranslation(cw(cx), curCeil.h - 0.006, cw(cz))); M.count = k + 1; M.instanceMatrix.needsUpdate = true; } }
+  const D = LV.D && LV.D.tC; if (D && D.image.data.length > id * 4) { D.image.data[id * 4 + 2] = 0; D.needsUpdate = true; if (LV.k >= LV.max) LV.k = LV.max > 40 ? 10 : 5; } // the light grid settles to the darker room over the next second
+  brkFx('lamp', p, [0, -1, 0]);
+}
+function brkProp(K, p, d) { if (K.name === 'popper') { if (d) { for (let i = 0; i < 12; i++) puff('streak', p.x, p.y, p.z, J(3) - d.x * 2, rand(0, 3), J(3) - d.z * 2, rand(0.15, 0.4), 0.02, 0.012, { heat: 7, add: 1, st: 0.5, g: 9 }); if (AC) snd('imp.metal', p.clone(), 1.6, { range: 10, rate: 1.5, vary: 0.1 }); } return; } if (K.gone || --K.hp > 0) return; K.gone = true; for (const [at, a, n] of K.parts) brkFold(at, a, n); const c = K.b.getCenter(new THREE.Vector3()); brkFx(BRK_PROP[K.name][0], c, d ? [d.x * 0.6, 0.3, d.z * 0.6] : [0, 0.5, 0], 1.2); STILL.dirty = true; }
+// the way a bullet flew: what it met before it stopped
+const BRKV = new THREE.Vector3(), BRKR = new THREE.Ray();
+function brkRay(o, d, t) {
+  BRKR.origin.copy(o); BRKR.direction.copy(d); const L2 = t * t;
+  for (const K of BRK.props) if (!K.gone && BRKR.intersectBox(K.b, BRKV) && BRKV.distanceToSquared(o) < L2) brkProp(K, BRKV, d);
+  if (d.y > 0) for (const G of BRK.lamps) if (!BRK.dark.has(G.cell) && BRKR.intersectBox(G.b, BRKV) && BRKV.distanceToSquared(o) < L2 + 0.5) { brkLamp(G.cell % W, G.cell / W | 0, BRKV.clone()); break; }
+}
+// where a bullet lands. True: it went through a window, so no hole in the wall
+function brkHit(p, n) {
+  if (n[1] < -0.5) { const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL); if (BRK.panel && BRK.panel(cx, cz) && Math.abs(p.x - cw(cx)) < 0.8 && Math.abs(p.z - cw(cz)) < 0.8) { brkLamp(cx, cz, p); return true; } return false; }
+  if (Math.abs(n[1]) > 0.5) return false; const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const G of BRK.glass.get((cz + b) * W + cx + a) || []) { const B = G.b, e = 0.13; if (p.y > B.min.y && p.y < B.max.y && p.x > B.min.x - (n[0] ? e : 0) && p.x < B.max.x + (n[0] ? e : 0) && p.z > B.min.z - (n[2] ? e : 0) && p.z < B.max.z + (n[2] ? e : 0)) { const first = !G.hit; brkGlass(G, p, n); return first || Math.random() < 0.75; } }
+  return false;
+}
+// crates and plywood lose a bigger piece of their skin every fifth hit
+function brkWood(p, n) { const id = Math.floor((p.z - n[2] * 0.05) / CELL) * W + Math.floor((p.x - n[0] * 0.05) / CELL), k = (BRK.wood.get(id) || 0) + 1; BRK.wood.set(id, k); if (k % 5) return; const D = DOORS.at.get(id); if (D && !D.open && p.y < 2.17) return doorOpen(D, D.a ? -n[2] : -n[0], true); mark('wood', p, n, rand(0.5, 0.75), 1, true); brkFx('wood', p, n); }
+function brkBlast(c, r) {
+  const q = new THREE.Vector3(); let k = 0; const sees = b => { b.getCenter(q); const d = q.clone().sub(c), L = d.length(); if (L > r) return false; if (L < 1.2 || r > 15) return true; d.divideScalar(L); const w = castRay(c, d, L); return !w || w.t > L - 0.5; };
+  for (const L of BRK.glass.values()) for (const G of L) if (!G.hit && sees(G.b)) { const x = G.b.max.x - G.b.min.x < G.b.max.z - G.b.min.z, n = x ? [Math.sign(c.x - q.x) || 1, 0, 0] : [0, 0, Math.sign(c.z - q.z) || 1]; if (++k > 60) return; q.x += J(0.2); q.y += J(0.2); brkGlass(G, q.clone(), n); }
+  for (const K of BRK.props) if (!K.gone && sees(K.b)) { K.hp = 1; brkProp(K, q); }
+  for (const G of BRK.lamps) if (!BRK.dark.has(G.cell) && sees(G.b)) brkLamp(G.cell % W, G.cell / W | 0, q.clone());
+  for (const D of DOORS.L) if (!D.open && Math.hypot(D.x - c.x, D.z - c.z) < r * 0.8) { const u = D.a ? D.z - c.z : D.x - c.x; doorOpen(D, u > 0 ? 1 : -1, true); }
+  if (BRK.panel && BRK.dead) { const R = Math.ceil(r / CELL), x = Math.floor(c.x / CELL), z = Math.floor(c.z / CELL); for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) if (GR[z + b] && GR[z + b][x + a] && BRK.panel(x + a, z + b)) { const p = new THREE.Vector3(cw(x + a), curCeil.h, cw(z + b)), d = p.clone().sub(c), L = d.length(); if (L > r * 0.6) continue; d.divideScalar(L); const w = castRay(c, d, L); if (!w || w.t > L - 0.3) brkLamp(x + a, z + b, p); } }
+}
 // someone else's rifle going off; your own flash is on the gun itself
 const MUZ = { ak: [0.5, 1], awp: [0.85, 1], deagle: [0.48, 1], m4: [0.1, 0.25] };
 function muzzleFx(p, d, type, own) {
@@ -7235,10 +7410,11 @@ function muzzleFx(p, d, type, own) {
 }
 // what a player sees of a shot fired on somebody else's machine: only its two ends are sent, so the wall and its facing are looked up here
 function farShot(o, p) {
-  const d = p.clone().sub(o), L = d.length(); if (L < 0.3) return; d.divideScalar(L); for (const e of ents) if (e.alive && e !== player && Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 0.55 && p.y > e.pos.y && p.y < e.pos.y + 1.95) { const hd = p.y > e.pos.y + 1.55; strike(e, p, d, hd); bloodFx(p, d, hd); return; }
-  const q = p.clone().addScaledVector(d, -0.4), w = castRay(q, d, 0.9); if (w) hitFx(q.addScaledVector(d, w.t), w.n);
+  const d = p.clone().sub(o), L = d.length(); if (L < 0.3) return; d.divideScalar(L); brkRay(o, d, L); for (const e of ents) if (e.alive && e !== player && Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 0.55 && p.y > e.pos.y && p.y < e.pos.y + 1.95) { const hd = p.y > e.pos.y + 1.55; strike(e, p, d, hd); bloodFx(p, d, hd); return; }
+  const q = p.clone().addScaledVector(d, -0.4), w = roofRay(q, d, castRay(q, d, 0.9), 0.9); if (w) hitFx(q.addScaledVector(d, w.t), w.n);
 }
 function blastFx(c) {
+  brkBlast(c, 26);
   const fl = Math.max(0, maxH(c.x, c.z, 0.05)) + 0.02, D = dirtOf(), dark = [0.16, 0.145, 0.13];
   puff('glow', c.x, c.y, c.z, 0, 0, 0, 0.16, 9, 16, { heat: 7, add: 1 }); puff('front', c.x, c.y + 0.4, c.z, 0, 0, 0, 0.12, 5, 10, { heat: 8, add: 1 });
   for (let i = 0; i < 13; i++) { const a = i / 13 * 6.28 + J(0.3), v = rand(3, 9), u = i < 4; puff('fire', c.x + Math.cos(a) * 0.6, c.y + rand(0, 0.8), c.z + Math.sin(a) * 0.6, u ? J(2) : Math.cos(a) * v, u ? rand(6, 12) : rand(1, 5), u ? J(2) : Math.sin(a) * v, rand(1.5, 2.5), rand(2.4, 3.6), rand(6.5, 9.5), { col: dark, heat: 5.5, drag: 2.3, g: -0.5, floor: fl, spin: J(0.3), rot: J(0.7) }); }
@@ -7249,6 +7425,7 @@ function blastFx(c) {
   mark('scorch', { x: c.x, y: fl, z: c.z }, [0, 1, 0], 7.5); for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const w = castRay(new THREE.Vector3(c.x, fl + 1, c.z), new THREE.Vector3(x, 0, z), 4.5); if (w) mark('scorch', { x: c.x + x * w.t, y: fl + 1.1, z: c.z + z * w.t }, w.n, rand(2.4, 3.4), 0.9 - w.t * 0.14); }
 }
 function heFx(c) { // a hand grenade: a hard white crack, a fist of fire that is gone at once, then dirt and grey smoke
+  brkBlast(c, 6.5);
   const fl = Math.max(0, maxH(c.x, c.z, 0.05)) + 0.02, D = dirtOf();
   puff('glow', c.x, c.y, c.z, 0, 0, 0, 0.12, 5, 8, { heat: 7, add: 1 }); puff('front', c.x, c.y + 0.2, c.z, 0, 0, 0, 0.09, 2.6, 4.6, { heat: 8, add: 1 });
   for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28 + J(0.4), v = rand(2, 5); puff('fire', c.x, c.y + rand(0, 0.3), c.z, Math.cos(a) * v, rand(1, 4), Math.sin(a) * v, rand(0.4, 0.8), 0.9, rand(2, 3), { col: [0.2, 0.18, 0.16], heat: 5, drag: 3, floor: fl, spin: J(0.4), rot: J(0.7) }); }
@@ -8064,7 +8241,7 @@ function fire(e) {
   // the bullet can punch through up to one cell of wood or sheet metal (two with the AWP), losing damage each time
   let so = o, left = 160, mult = 1, segs = 0, tot = 0, mh, bt, victim = null, head = false, legs = false, lastPen = -1; const pens = [];
   for (;;) {
-    mh = castRay(so, d, left); bt = mh ? mh.t : left;
+    mh = roofRay(so, d, castRay(so, d, left)); bt = mh ? mh.t : left;
     for (const v of ents) {
       if (v === e || !v.alive || v.team === e.team) continue;
       const q = rayMan(v, so, d, bt); if (q) { bt = q.t; victim = v; head = q.part === 'head'; legs = q.part === 'leg'; }
@@ -8082,7 +8259,7 @@ function fire(e) {
     if (mult < 0.15 || left <= 0) { mh = null; bt = 0; break; }
   }
   for (const [a, n, b, k] of pens) { const m = k === 'metal' ? 'metal' : 'wood'; hitFx(a, n, m); hitFx(b, [-n[0], 0, -n[2]], m, true); }
-  const hp = so.clone().addScaledVector(d, bt);
+  const hp = so.clone().addScaledVector(d, bt); brkRay(o, d, tot + bt);
   // how the shot was made (for the kill feed): through smoke, AWP without the scope, while airborne
   const kf = (victim && smokes.length && smokeBlocks(o, hp) ? 1 : 0) | (def.sniper && (e.isPlayer || e.human) && !(e.scope > 0) ? 2 : 0) | (!e.onGround ? 4 : 0) | (victim && pens.length ? 8 : 0);
   if (smokes.length) smokeCarve(o, hp, def.sniper ? 1.1 : 0.8);
@@ -9207,7 +9384,7 @@ function step(dt) {
   stepFx(dt);
 }
 function stepFx(dt) {
-  stepNades(dt); stepSmokes(dt); stepDrops(dt); stepFlash(dt);
+  doorsStep(dt); stepNades(dt); stepSmokes(dt); stepDrops(dt); stepFlash(dt);
   // carried bomb rides on the carrier's back (if a bot)
   if (bomb.state === 'carried' && bomb.carrier && !bomb.carrier.isPlayer) {
     const c = bomb.carrier; bombMesh.visible = true;
@@ -9620,7 +9797,7 @@ function showSet(k) {
   if (k === 'xh') xhUI(); if (k === 'about') renderAbout(); if (k === 'video') renderGameWindow();
 }
 // ---- updates (PC version): the server installs new versions from GitHub; the game shows what happened ----
-const GAME_VERSION = '1.30.0';
+const GAME_VERSION = '1.31.0';
 let UPS = null;
 function updApi(op, extra) { return fetch('/api/update', op ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...extra }) } : undefined).then(r => r.json()); }
 function pollUpdate() {
@@ -10836,7 +11013,7 @@ if (!window.__BS_TEST && !window.__BS_NOREAL) { // the backdrop fades in when it
   const go = () => { if (!REAL.ready && !REAL.failed && performance.now() - t0 < 30000) return setTimeout(go, 100); pb.disabled = false; pb.textContent = 'PLAY'; setTimeout(() => { canvas.style.transition = 'opacity .7s'; canvas.style.opacity = 1; setTimeout(() => { canvas.style.transition = canvas.style.opacity = ''; }, 900); }, 250); }; go();
 }
  $('menu').dataset.tab = 'play'; chGrant(true); refreshSaveUI(); renderMP(); netConnect(); profAutoLogin();
-window.__bs = { frame, STILL, RDY, VMC, ROOM, DRW, DRAWN, rayMan, capsOf, HBC, rayBox, LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
+window.__bs = { DOORS, doorOpen, KHB, BRK, brkReset, hitFx, brkRay, brkBlast, brkLamp, frame, STILL, RDY, VMC, ROOM, DRW, DRAWN, rayMan, capsOf, HBC, rayBox, LV, renderer, loadMap, showTab, CHAL, chAdd, chN, chToast, menuShot, MPIC, MAPS, vmDrop() { VMC.clear(); vmKey = ''; }, heDamage, heReach, heBlast, stepNades, clearSmokes, kcStart, hitboxes, CO, coStart, coDraw, coSize, coSkip, renderCases, CASES, get vol() { return volOut && volOut.gain.value; }, get amb() { return ambBus && ambBus.gain.value; }, volKey, keys, addFeed, showMsg, showMatchEnd, sil, renderBuy, addCoins, strike, kill, animChar, FX, puff, hitFx, bloodFx, blastFx, flashFx, muzzleFx, farShot, stepParticles, marks, SND, snd, loadSounds, stepAmbience, get duckBus() { return duckBus; }, set duckBus(v) { duckBus = v; }, updateHUD, stepShells, SHELL, RLD, SPOT, HANDCFG, RTILT, GUNS, renderer, scene, GUNM, GUNSPEC, LOOK: () => `props:${MODELS.ready} placed:${MODELS.length} decals:${DECALS.length} trees:${TREES.length} sky:${SKYU.picOn.value}`, IN, inspectOpen, inspectClose, marketSell, marketBuy, marketCancel, applyReceipts, get MK() { return MK; }, mkLoad, SFX, GBUF, initAudio, audioProbe(fn, sec) { const K = [AC, master, verbIn], O = new OfflineAudioContext(1, 48000 * sec, 48000); AC = O; master = O.createGain(); master.gain.value = 0.6; master.connect(O.destination); verbIn = O.createGain(); window.__mk = () => { const g = O.createGain(); g.connect(master); return g; }; try { fn(); } finally { [AC, master, verbIn] = K; } return O.startRendering().then(b => b.getChannelData(0)); }, KC, kcStart, kcBegin, kcEnd, showMatchEnd, renderProf, showTab, handFrame, postU: () => Object.fromEntries(Object.entries(postMat.uniforms).filter(([k, u]) => typeof u.value === 'number' || (u.value && u.value.toArray)).map(([k, u]) => [k, u.value.toArray ? u.value.toArray() : u.value])), SKINS, SKIN, cleanSkins, cleanSave, genSpare, FXT, previewOf, rollSkin, sellOf, liveStart, liveStop, wristAngles, vmRefresh() { vmKey = ''; refreshVM(); }, get blindS() { return blindS; }, get PB() { return PB; }, get HM() { return HM; }, ptH, get REAL() { return REAL; }, vmScene, vmCam, get VM() { return VM; }, flashAmount, penAt, fire, get SAVE() { return SAVE; }, startWave, gunModel, SKIN, KH, animChar, lineClear, findPath, botObjective, toMenu, get now() { return now; }, maxH, get GR() { return GR; }, get bomb() { return bomb; }, get ROUTES() { return ROUTES; }, forceControl() { fallbackLook = true; game.paused = false; $('pause').hidden = true; }, get bake() { return [bakeAO, bakeLM]; }, mapGroup, smokes, nades, makeSmoke, smokeBlocks, smokeAt, spawnNade, throwNade, setSlot, keysDown: keys, get mouse() { return [mouseDown, rightDown]; }, set mouse(v) { mouseDown = v[0]; rightDown = v[1]; }, endRound, nextRound, takeOver, wantTakeOver, toggleSwitch, kill, get specEnt() { return specEnt; }, camera, get vmScene() { return vmScene; }, get vmGun() { return vmGun; }, THREE, renderer, VM, vmInfo() { const h = vmGun.userData.hand; return JSON.stringify({ root: vmRoot.position.toArray().concat(vmRoot.rotation.toArray().slice(0,3)), hand: h ? h.position.toArray() : null, fov: vmCam.fov, aspect: vmCam.aspect, ka: VM.ka, kids: vmRoot.children.length }); }, vmGunShot(key, team) { vmKey = ''; setVM(key, team || 'T'); updateVM(0.016); renderer.setClearColor(0x8a8478, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, vmPose(knife, team, anim, t) { vmKey = ''; setVM(knife, team); VM.ka = anim ? { name: anim, t: 0 } : null; if (anim) VM.ka.t = 0; poseKnife(vmGun.userData, t, 0); if (vmGun.userData.arms) placeVMArms(vmGun.userData.arms, 0.016); renderer.setClearColor(0x9fc7e8, 1); renderer.clear(); renderer.render(vmScene, vmCam); }, game, get player() { return player; }, get ents() { return ents; }, bomb, step, render, updateCamera, updateHUD, updateVM, startMatch, settings, frame, castRay, findPath, damage, loadMap, fire, hitboxes, sideView(type, skin, yaw = Math.PI / 2, pitch = 0) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color(0x8d99a6); sc.environment = envFor('office');
     sc.add(new THREE.HemisphereLight(0xffffff, 0x666055, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(2, 3, 2); sc.add(d);
     const sk = skin ? SKIN[skin] : null, m = KNIVES[type] ? knifeModelOf(type, sk) : gunModel(type, sk);
