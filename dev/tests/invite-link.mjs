@@ -1,0 +1,31 @@
+// The invite link with stand-ins for cloudflared, ssh and public DNS: node tests/invite-link.mjs   (Linux or macOS; nothing leaves this PC)
+import { spawn } from 'child_process'; import fs from 'fs'; import os from 'os'; import path from 'path'; import http from 'http'; import { fileURLToPath } from 'url';
+const dev = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bslink-'));
+const sh = (n, t) => { const f = path.join(tmp, n); fs.writeFileSync(f, '#!/bin/sh\n' + t); fs.chmodSync(f, 0o755); return f; };
+sh('cloudflared', `echo $$ >> ${tmp}/cf.pids\n[ "$CF" = fail ] && { echo 'ERR failed to request quick Tunnel: 500'; exit 1; }\necho 'https://aa-bb-cc.trycloudflare.com' >&2; echo 'INF Registered tunnel connection' >&2\n[ "$CF" = drop ] && { sleep 3; exit 1; }\nexec sleep 100\n`);
+const ssh = sh('ssh', `echo $$ >> ${tmp}/ssh.pids\n[ "$SSHM" = fail ] && { echo 'Connection refused' >&2; exit 255; }\n[ "$SSHM" = slow ] && exec sleep 100\nsleep 0.3; echo 'abc123.lhr.life tunneled with tls termination, https://abc123.lhr.life'\n[ "$SSHM" = drop ] && { sleep 2; exit 1; }\nexec sleep 100\n`);
+let named = false; const dns = http.createServer((q, a) => a.end(JSON.stringify(named ? { Status: 0, Answer: [{}] } : { Status: 3 }))); await new Promise(r => dns.listen(0, '127.0.0.1', r));
+const wait = ms => new Promise(r => setTimeout(r, ms)); let bad = 0, port = 27300;
+const pids = f => { try { return fs.readFileSync(path.join(tmp, f), 'utf8').trim().split('\n').filter(p => { try { process.kill(+p, 0); return !/^\d+ \(.*\) Z/.test(fs.existsSync(`/proc/${p}/stat`) ? fs.readFileSync(`/proc/${p}/stat`, 'utf8') : ''); // a finished one nobody has collected yet doesn't count
+ } catch (e) { return false; } }).length; } catch (e) { return 0; } };
+async function run(name, env, script) {
+  named = false; for (const f of ['cf.pids', 'ssh.pids']) fs.rmSync(path.join(tmp, f), { force: true }); port++;
+  const p = spawn('node', ['dev.mjs'], { cwd: dev, env: { ...process.env, PATH: tmp + ':' + process.env.PATH, PORT: port, BS_SSH: ssh, BS_DNS: `http://127.0.0.1:${dns.address().port}/`, BS_BACKUP_WS: `ws://127.0.0.1:${port}`, BS_BK_AFTER: 1500, BS_BK_AGAIN: 700, ...env } }); let out = ''; p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
+  const api = async op => (await fetch(`http://127.0.0.1:${port}/api/tunnel`, op ? { method: 'POST', body: JSON.stringify({ op }) } : {})).json();
+  for (let i = 0; i < 50; i++) { try { await api(); break; } catch (e) { await wait(100); } }
+  const until = async (f, ms = 9000) => { let s; for (const t = Date.now(); Date.now() - t < ms; await wait(100)) { s = await api(); if (f(s)) return s; } throw new Error('stuck at ' + JSON.stringify(s)); };
+  try { await script(api, until); console.log('ok    ' + name); } catch (e) { bad++; console.log('FAIL  ' + name + ': ' + e.message + '\n' + out.split('\n').slice(-14).join('\n')); }
+  p.kill(); await wait(300); if (pids('cf.pids') + pids('ssh.pids')) { bad++; console.log('FAIL  ' + name + ': left a program running'); }
+}
+const is = (c, m) => { if (!c) throw new Error(m); };
+await run('Cloudflare quick: the backup never starts', {}, async (api, until) => { named = true; await api('start'); const s = await until(s => s.state === 'live'); is(s.via === 'cloudflare', 'wrong link'); await wait(2500); is(!pids('ssh.pids'), 'ssh ran'); is((await api()).state === 'live', 'lost it'); });
+await run('Cloudflare slow: the backup takes over', {}, async (api, until) => { await api('start'); await until(s => s.state === 'publishing'); const s = await until(s => s.state === 'live'); is(s.via === 'backup' && s.url.includes('lhr.life'), 'wrong link'); await wait(300); is(!pids('cf.pids'), 'cloudflared still up'); await wait(5000); is((await api()).state === 'live', 'lost it'); });
+await run('Cloudflare wins while the backup is starting', { SSHM: 'slow' }, async (api, until) => { await api('start'); await until(s => s.bk === 'busy'); named = true; const s = await until(s => s.state === 'live'); is(s.via === 'cloudflare', 'wrong link'); await wait(300); is(!pids('ssh.pids'), 'ssh still up'); });
+await run('Cloudflare refuses: straight to the backup', { CF: 'fail', BS_BK_AFTER: 60000 }, async (api, until) => { await api('start'); const s = await until(s => s.state === 'live', 15000); is(s.via === 'backup', 'wrong link'); });
+await run('Backup fails, Cloudflare still arrives late', { SSHM: 'fail' }, async (api, until) => { await api('start'); const s = await until(s => s.bk === 'error'); is(s.state === 'publishing', 'gave up on Cloudflare'); await api('backup'); is((await api()).bk === 'busy', 'button did nothing'); named = true; await until(s => s.state === 'live' && s.via === 'cloudflare'); });
+await run('Both fail: says so, and can start again', { SSHM: 'fail', CF: 'fail' }, async (api, until) => { await api('start'); await until(s => s.state === 'error' && s.bk === 'error', 20000); await api('start'); is((await api()).state === 'starting', 'would not restart'); });
+await run('A backup link that drops is replaced', { SSHM: 'drop' }, async (api, until) => { await api('start'); await until(s => s.state === 'live'); await until(s => s.state !== 'live'); await until(s => s.state === 'live'); });
+await run('A Cloudflare link that drops gets the backup', { CF: 'drop' }, async (api, until) => { named = true; await api('start'); await until(s => s.state === 'live' && s.via === 'cloudflare'); named = false; await until(s => s.state === 'live' && s.via === 'backup', 15000); });
+await run('Button alone, then stop', {}, async (api, until) => { await api('backup'); await until(s => s.state === 'live' && s.via === 'backup'); await api('stop'); await wait(400); const s = await api(); is(s.state === 'off' && s.bk === 'off', 'not off'); is(!pids('ssh.pids'), 'ssh still up'); });
+await run('Cancel while both are trying', { SSHM: 'slow' }, async (api, until) => { await api('start'); await until(s => s.bk === 'busy'); await api('stop'); await wait(2500); const s = await api(); is(s.state === 'off' && s.bk === 'off', 'came back'); is(!pids('ssh.pids') && !pids('cf.pids'), 'still running'); });
+fs.rmSync(tmp, { recursive: true, force: true }); dns.close(); console.log(bad ? bad + ' failed' : 'all good'); process.exit(bad ? 1 : 0);
