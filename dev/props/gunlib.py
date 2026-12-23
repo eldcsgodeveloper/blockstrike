@@ -52,7 +52,7 @@ def ring(prof, v=0, x=0, seg=40, axis='u', at=0):
             V.append((a, -x + c, v + s) if axis == 'u' else (at + c, -(x + a), v + s) if axis == 'x' else (at + c, -x + s, v + a))
     for i in range(n-1):
         for k in range(seg): F.append([i*seg+k, i*seg+(k+1) % seg, (i+1)*seg+(k+1) % seg, (i+1)*seg+k])
-    F += [list(range(seg)), list(range((n-1)*seg, n*seg))]
+    if prof[0] != prof[-1]: F += [list(range(seg)), list(range((n-1)*seg, n*seg))]
     return mesh(V, F)
 def rod(a, b, r, v=0, x=0, seg=32, axis='u', at=0, ch=.6):
     ch = min(ch, r*.4, abs(b-a)*.3); return ring([[a, r-ch], [a+ch, r], [b-ch, r], [b, r-ch]], v, x, seg, axis, at)

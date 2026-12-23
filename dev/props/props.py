@@ -486,6 +486,95 @@ def brazier():
     for k in range(10): a = k*math.pi/5; tube([(27*math.cos(a), 94, 27*math.sin(a)), (29*math.cos(a), 104, 29*math.sin(a))], 1.2, 'blackiron', 6)
     R = random.Random(5); [t(place(chunk(R, 13, 13, 9), R.uniform(-15, 15), R.uniform(88, 97), R.uniform(-15, 15), R.uniform(0, 3), R.uniform(0, 3)), 'ember', 30) for _ in range(26)]
 JOBS.update(lantern=(lantern, 512, 2600, 50), pagoda=(pagoda, 512, 1400, 50), onggi=(onggi, 1024, 3600, 40), stall=(stall, 1024, 6400, 40), well=(well, 1024, 5600, 60), haycart=(haycart, 1024, 5200, 50), cannon=(cannon, 1024, 4200, 40), mantlet=(mantlet, 1024, 2600, 50), hcolumn=(hcolumn, 512, 1800, 60), tomb=(tomb, 1024, 2600, 50), brazier=(brazier, 512, 2200, 30))
+# ---------- 1.30.0: fittings for the desert towns. Backs stand on x = 0 and they reach out towards +x ----------
+MAT.update(sandst=('c3ad86', 'ab946e', .93, 0, 0, 'd8c6a2', .5, .7, .4, .3), cedar=('6e4a2f', '573a25', .82, 0, 0, '9a7350', .7, .6, .3, .25), shutG=('4f7468', '456659', .7, 0, 0, 'a89a7c', .9, .6, .3, .15), forged=('2f2c2a', '3a322c', .7, .4, .35, '6a6058', .5, .4, .3, .15), clothS=('d9cbb0', 'c9b996', .97, 0, 0, 'e4dac4', .1, .6, 1.4, .3), plate_=('c2beb2', 'aca89c', .5, .1, .4, '7a6e62', .6, .6, .3, .1))
+def lat(u1, u2, v1, v2, x, gap=9, w=1.5):
+    """a turned lattice screen: crossing slats with a bead at every crossing, clipped to the panel"""
+    W, Hh = u2-u1, v2-v1
+    for s in (1, -1):
+        c = -Hh
+        while c < W:
+            a, b = max(0, c), min(W, c+Hh)
+            if b-a > 3:
+                y0, y1 = a-c, b-c; p, q = (a, y0), (b, y1)
+                if s < 0: p, q = (W-p[0], p[1]), (W-q[0], q[1])
+                L = math.hypot(q[0]-p[0], q[1]-p[1]); o = bx(-L/2, L/2, -w/2, w/2, -.6, .6, None); place(o, u1+(p[0]+q[0])/2, v1+(p[1]+q[1])/2, x+s*.5, 0, -math.atan2(q[1]-p[1], q[0]-p[0])); t(o, 'cedar')
+            c += gap*1.41
+def mashra():
+    # a closed wooden bay with lattice screens, carried on carved brackets
+    for u in (-70, 0, 70): p = plate([(0, 0), (56, 40), (56, 48), (0, 48)], 9, 0); p.data.transform(Matrix.Rotation(-math.pi/2, 4, 'Z')); move(p, u=u); bevel(p, 1.2); t(p, 'cedar')
+    bx(-88, 88, 46, 55, 0, 66, 'cedar', 1.2); bx(-84, 84, 55, 92, 0, 60, 'cedar', .8); [bx(-78+k*40, -44+k*40, 60, 87, 59, 62, 'cedar', 1) for k in range(4)]
+    for u in (-84, -28, 28, 84): bx(u-4, u+4, 92, 214, 53, 61, 'cedar', 1)
+    for s in (-1, 1): bx(min(s*80, s*88), max(s*80, s*88), 92, 214, 0, 7, 'cedar', 1); bx(min(s*80, s*88), max(s*80, s*88), 55, 92, 0, 60, 'cedar', .6)
+    for v in (92, 150, 208): bx(-88.4, 88.4, v-3, v+4, 54, 63, 'cedar', .8); [bx(min(s*81, s*89), max(s*81, s*89), v-3, v+4, 0, 60, 'cedar', .6) for s in (-1, 1)]
+    bx(-80, 80, 92, 210, 44, 46, 'dark')
+    for k in range(3): lat(-80+k*56, -32+k*56, 96, 147, 57); lat(-80+k*56, -32+k*56, 154, 205, 57)
+    for s in (-1, 1):
+        bx(min(s*74, s*76), max(s*74, s*76), 92, 210, 4, 46, 'dark')
+        for v0 in (96, 154):
+            n = len(T); lat(-27, 27, v0, v0+51, 0)
+            for o, m, a in T[n:]: o.data.transform(Matrix.Translation((s*84, -30, 0)) @ Matrix.Rotation(math.pi/2, 4, 'Z'))
+    bx(-92, 92, 212, 222, 0, 70, 'cedar', 1.4); r = plate([(0, 0), (78, 0), (78, 5), (0, 26)], 190, 0); r.data.transform(Matrix.Rotation(-math.pi/2, 4, 'Z')); move(r, v=222); t(r, 'cedar')
+    for k in range(16): p = plate([(-5, 0), (5, 0), (5, -8), (0, -15), (-5, -8)], 1.6, 70); move(p, u=-86.5+k*11.5, v=216); t(p, 'cedar')
+def adoor():
+    # double doors, studded and banded, in a pointed stone arch
+    def pt(r, h, s): return [(-r, 0), (r, 0), (r, s), ['q', r, s+(h-s)*.62, 0, h], ['q', -r, s+(h-s)*.62, -r, s]]
+    o = plate(pt(88, 262, 168), 14, 7); cut(o, plate([(-62, -5), (62, -5), (62, 160), ['q', 62, 212, 0, 232], ['q', -62, 212, -62, 160]], 60, 7)); bevel(o, 1.4); t(o, 'sandst')
+    for s in (-1, 1): bx(min(s*60, s*92), max(s*60, s*92), 0, 26, 0, 18, 'sandst', 1.6); bx(min(s*60, s*92), max(s*60, s*92), 152, 162, 0, 17, 'sandst', 1.4)
+    bx(-66, 66, 0, 4, 0, 30, 'sandst', 1.4)
+    d = plate([(-62, 3), (62, 3), (62, 160), ['q', 62, 212, 0, 232], ['q', -62, 212, -62, 160]], 3, 2); t(d, 'cedar')
+    for s in (-1, 1):
+        for k in range(4): a = s*(2+k*15); b = s*(16+k*15); h = 224-k*17; bx(min(a, b), max(a, b), 4, h, 3, 5.4, 'cedar', .7)
+        for v in (20, 78, 136, 176): bx(min(s*3, s*58), max(s*3, s*58), v-3.4, v+3.4, 5.4, 6.6, 'forged', .4); bolts([(s*(8+j*9), v) for j in range(6)], 1.9, 'forged', 1.4, x=6.6)
+        for v in (48, 106): bolts([(s*(8+j*9), v) for j in range(6)], 1.7, 'forged', 1.2, x=5.4)
+        t(ring([[-1.2, 7], [0, 8], [1.2, 7], [0, 6], [-1.2, 7]], 100, 8, 20, 'x', s*11), 'forged', 50)
+    bx(-2, 2, 4, 230, 4, 8, 'cedar', .8)
+def wframe(w=50, h=130, mat='cedar'):
+    for s in (-1, 1): bx(min(s*(w-5), s*(w+3)), max(s*(w-5), s*(w+3)), -2, h+3, 0, 9, mat, .8)
+    bx(-w+5, w-5, h-5, h+3, 0, 8.6, mat, .8); bx(-w+5, w-5, -2, 5, 0, 8.6, mat, .8); bx(-3, 3, 5, h-5, 1.5, 7, mat, .7); [bx(-w+5, w-5, v-1.6, v+1.6, 2.4, 6, mat, .5) for v in (h*.36, h*.68)]
+    o = bx(-w-15, w+15, -10, -2, 0, 20, None); bevel(o, 1.4); t(o, 'sandst'); o = bx(-w-14, w+14, h+3, h+16, 0, 12, None); bevel(o, 1.4); t(o, 'sandst')
+def louvwin():
+    # a window with its shutters folded back against the wall; one has lost some slats
+    wframe(); R = random.Random(4)
+    for s in (-1, 1):
+        a, b = sorted((s*54, s*104)); bx(a, a+6, 0, 130, 1, 5.5, 'shutG', .5); bx(b-6, b, 0, 130, 1, 5.5, 'shutG', .5); [bx(a+6, b-6, v, v+7, 1, 5.5, 'shutG', .5) for v in (0, 61, 123)]
+        for k in range(17):
+            v = 11+k*6.6
+            if 58 < v < 68 or s > 0 and k in (12, 13): continue
+            q = bx(a+6, b-6, -3.4, 3.4, -.5, .5, None); place(q, 0, v, 3.2, .75+R.uniform(-.06, .06), 0 if s < 0 or k != 3 else .09); t(q, 'shutG')
+        for v in (18, 112): bx(min(s*48, s*62), max(s*48, s*62), v-1.6, v+1.6, 5.4, 6.6, 'forged', .2)
+def grilwin():
+    # a barred window: the ironwork swells out at the bottom, the way it leaves room for flower pots
+    wframe(); pf = lambda v: 10+(14*math.sin(min(1, max(0, (62-v)/62))*math.pi*.62) if v < 62 else 0)
+    for k in range(9): u = -48+k*12; tube([(u, v, pf(v)) for v in (-4, 6, 16, 28, 40, 52, 62, 90, 132)], .85, 'forged', 7)
+    for v in (0, 30, 62, 98, 130): x = pf(v); bx(-52, 52, v-1.1, v+1.1, x-.6, x+.9, 'forged', .2); [bx(min(s*50, s*52), max(s*50, s*52), v-1.1, v+1.1, 0, x, 'forged', .2) for s in (-1, 1)]
+    for k in range(4): t(ring([[-.6, 5], [0, 5.9], [.6, 5], [0, 4.2], [-.6, 5]], 80, 10, 18, 'x', -36+k*24), 'forged', 50)
+def balc():
+    # a two metre balcony: worn slab on brackets, wrought iron rail
+    o = bx(-98, 98, -12, 0, 0, 84, None); bevel(o, 1.6); t(o, 'conc'); bx(-100, 100, -5, -1, 80, 87, 'conc', 1)
+    for u in (-76, 76): p = plate([(0, 0), (52, 30), (52, 38), (0, 38)], 14, 0); p.data.transform(Matrix.Rotation(-math.pi/2, 4, 'Z')); move(p, u=u, v=-50); bevel(p, 1.4); t(p, 'conc')
+    bx(-97, 97, 93, 96.5, 78, 82.5, 'forged', .8); bx(-97, 97, 8, 10, 79, 81.4, 'forged', .3)
+    for s in (-1, 1): bx(min(s*93, s*97), max(s*93, s*97), 0, 98, 78.5, 82, 'forged', .5); bx(min(s*93.5, s*96.5), max(s*93.5, s*96.5), 93, 96.5, 0, 80, 'forged', .6); bx(min(s*94, s*96), max(s*94, s*96), 8, 10, 0, 80, 'forged', .3); [tube([(s*95, 9, 10+k*11.6), (s*95, 94, 10+k*11.6)], .7, 'forged', 6) for k in range(6)]
+    for k in range(17): u = -85+k*10.6; tube([(u, 9, 80), (u, 30, 80+6*(k % 2)), (u, 52, 80+7*(k % 2)), (u, 74, 80), (u, 94, 80)], .75, 'forged', 6)
+def dish():
+    p = [[-9+18*((r/42)**2)*.9, r] for r in (0, 8, 16, 24, 32, 38, 42)]; o = ring(p+[[q[0]+1, q[1]] for q in p[::-1]], 0, 0, 36, 'x'); place(o, 0, 62, 26, -.5); t(o, 'plate_', 50)
+    tube([(0, 30, 28), (0, 34, 52), (0, 66, 66)], 1.1, 'forged', 8); o = rod(-6, 5, 3.4, 0, 0, 14, 'x'); place(o, 0, 67, 64, -.5); t(o, 'plate_', 40); tube([(0, 0, 0), (0, 40, 2), (0, 58, 16)], 1.9, 'forged', 10); bx(-7, 7, 4, 22, 0, 2, 'forged', .4)
+def cawn():
+    # a patched cloth awning sagging on an iron frame
+    n, m = 18, 10; V, F = [], []
+    for k in (0, 1):
+        for j in range(m+1):
+            for i in range(n+1): a, b = i/n, j/m; sag = 7*math.sin(math.pi*((a*2) % 1))*math.sin(math.pi*b)+3*math.sin(a*19)*b*(1-b); V.append((-95+190*a, -(110*b), 46*(1-b)-sag-(.7 if k else 0)))
+    N = (n+1)*(m+1); q = lambda i, j: j*(n+1)+i
+    for j in range(m):
+        for i in range(n): F += [[q(i, j), q(i+1, j), q(i+1, j+1), q(i, j+1)], [N+q(i, j+1), N+q(i+1, j+1), N+q(i+1, j), N+q(i, j)]]
+    o = mesh(V, F); t(o, 'clothS', 80); V, F = [], []
+    for i in range(n*2+1): a = i/n/2; V += [(-95+190*a, -110-1.5*math.sin(a*40), 0), (-95+190*a, -111-3*math.sin(a*40), -18-3*abs(math.sin(a*math.pi*9)))]
+    for i in range(n*2): F.append([2*i, 2*i+2, 2*i+3, 2*i+1])
+    f = mesh(V, F); mod(f, 'SOLIDIFY', thickness=.6); t(f, 'clothS', 80)
+    for u in (-93, 0, 93): tube([(u, 45, 0), (u, -1, 110)], 1.2, 'forged', 8); tube([(u, -20, 0), (u, 12, 80)], 1, 'forged', 7)
+    tube([(-96, -1, 110), (96, -1, 110)], 1.3, 'forged', 8)
+JOBS.update(mashra=(mashra, 1024, 3600, 40), adoor=(adoor, 1024, 2200, 40), louvwin=(louvwin, 1024, 1500, 40), grilwin=(grilwin, 512, 1500, 40), balc=(balc, 512, 1900, 50), dish=(dish, 512, 900, 40), cawn=(cawn, 512, 2200, 60))
 for n in sys.argv[1:]:
     clear(); f, px, tr, sz = JOBS[n]
     try: f(); finish(n, px, tr, sz)
