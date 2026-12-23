@@ -11,6 +11,7 @@ A separate game from the browser one. The owner's copy lives in `D:\Games\BlockS
 - `tools/export*.mjs` photograph and measure the browser game into `export/`; `tools/pack*.py`, `sounds.py`, `looks.py`, `merge_ai.py` and `fx2hlsl.py` (finish shaders, GLSL to HLSL) turn that into `Import/` and `Content/Data`.
 - `Setup/build_map.py` runs inside Unreal and imports `Import/` in stages. Writes `Saved/import_report.json`.
 - `tools/code.sh "<stages>" "<maps>"` packs code for the owner's PC. `Setup/2 Build Game.bat` unpacks `Setup/Parts/*.zip`, compiles, runs the stages and takes pictures into `Saved/Shots`. A map with `+` in the list is a 100-second bot match at three times speed, logged as `Block Strike: ...` in `Saved/shots_log.txt`.
+- `Setup/5 Test Online.bat` runs two copies that play each other over the local network and write `Saved/net_host.txt` and `net_join.txt`.
 - `Setup/4 Make File For Friend.bat` packages it. Not until the game is complete.
 - `Content/Online/EpicKeys.ini` holds the owner's Epic keys on his PC. Never commit the filled-in file.
 
@@ -23,3 +24,5 @@ Notes from the first builds:
 - Particles stay in one instanced batch, but each instance must sit at its puff, or Unreal culls it.
 - The player's own body needs `WorldSpaceRepresentation`, or it shadows the first-person hands black.
 - Shadowed names and double-to-float in braces are compile errors.
+- A soldier never gets a movement base (`SetBase` is overridden): the floor is built on each PC and has no shared name, and with a base the friend's game throws the host's corrections away.
+- In a tour a map with `#` shows the main menu instead of a match. Balance over 35 bot rounds on 23 December: defenders 20, attackers 15.
