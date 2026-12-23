@@ -4,3 +4,5 @@ The soldiers' clothes and gear, made in Blender over the characters in `chars/`.
 
 ## First-person arms
 `arms.py vm_ct vm_t` dresses `vm_*.glb` in gloves and draped sleeves to match the soldiers; `varm.py` renders them. The skeleton and the glove's fit are the original ones, which is why the tuned grips still hold: keep both unchanged. Inputs are the originals (the `vm_*.glb` before 1.18.0 in git history).
+
+`faces.py` paints the heads (pores, stubble, wrinkles, scars and their relief); `soldiers.py` calls it. Cloth folds go into the relief only: putting them in the colour too looks like tiger stripes. A build takes about ten minutes a man.

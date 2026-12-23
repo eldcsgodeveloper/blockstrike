@@ -1,8 +1,8 @@
 from bodylib import *
 MAT.update(
  # cloth: base, second tone, roughness, metal, rust, faded edge, how much, dirt, bump size, bump
- cloA=('8d8468', '7f775d', .96, 0, 0, 'a89f82', .35, .55, 7, .9), cloB=('7a7560', '6d6854', .96, 0, 0, '968f78', .35, .55, 7, .9), panB=('6f6a55', '625d49', .96, 0, 0, '8c866e', .4, .6, 7, .9),
- cloC=('5a5a48', '4c4c3c', .97, 0, 0, '7a7862', .45, .65, 6, 1), panC=('4b463d', '3f3b33', .97, 0, 0, '6c665a', .5, .7, 6, 1), cloD=('45484a', '393c3e', .95, 0, 0, '66696a', .4, .6, 7, .9), panD=('5b5346', '4e473b', .97, 0, 0, '7a7162', .5, .7, 6, 1),
+ cloA=('8d8468', '7f775d', .96, 0, 0, 'a89f82', .13, .55, 7, .9), cloB=('7a7560', '6d6854', .96, 0, 0, '968f78', .13, .55, 7, .9), panB=('6f6a55', '625d49', .96, 0, 0, '8c866e', .13, .6, 7, .9),
+ cloC=('5a5a48', '4c4c3c', .97, 0, 0, '7a7862', .13, .65, 6, 1), panC=('4b463d', '3f3b33', .97, 0, 0, '6c665a', .13, .7, 6, 1), cloD=('45484a', '393c3e', .95, 0, 0, '66696a', .13, .6, 7, .9), panD=('5b5346', '4e473b', .97, 0, 0, '7a7162', .13, .7, 6, 1),
  ny=('5b5a47', '504f3e', .9, 0, 0, '7d7b66', .55, .55, 9, .9), nyT=('83765a', '75694f', .9, 0, 0, 'a3967a', .55, .55, 9, .9), nyB=('5a4a36', '4c3e2d', .92, 0, 0, '7c6a50', .55, .6, 9, .9), nyK=('2b2d2e', '232526', .88, 0, 0, '4a4d4e', .55, .5, 9, .9), web=('4a4938', '403f30', .92, 0, 0, '6b6a55', .5, .5, 12, .9), webK=('202223', '1a1b1c', .9, 0, 0, '3c3e3f', .5, .4, 12, .9),
  helm=('6d6a54', '605d49', .85, 0, 0, '8b8870', .6, .6, 3, .6), pol=('27292a', '1f2122', .5, 0, 0, '4a4d4e', .6, .35, 2, .3), polT=('6a5f49', '5d533f', .55, 0, 0, '8a7f66', .6, .4, 2, .3), foam=('17181a', '1d1e20', .98, 0, 0, '2a2b2d', .2, .4, 6, .6), lens=('0e1213', '141a1b', .08, .1, 0, '141a1b', 0, .08, 1, 0), lensA=('3a2a12', '463316', .08, .1, 0, '3a2a12', 0, .08, 1, 0),
  scarfA=('8a7b5c', '7a6c50', .98, 0, 0, 'a5977a', .3, .5, 7, 1), scarfC=('6f3f34', '61362c', .98, 0, 0, '8c5a4c', .3, .55, 7, 1), knitD=('33363a', '2b2e31', .98, 0, 0, '4b4f54', .3, .4, 5, 1.2), boot=('6a5840', '5a4a35', .9, 0, 0, '8a765a', .7, .8, 3, .7), bootK=('262422', '1e1c1b', .75, 0, 0, '4c4640', .7, .75, 3, .7), sole=('1c1b1a', '232120', .95, 0, 0, '3a3632', .4, .7, 3, .5),
@@ -51,9 +51,9 @@ def scarf(cx, cy, z0, m, seed=1, r=(8.4, 9.6), h=9, drape_=True, up=0):
     R = random.Random(seed); ph = [R.uniform(0, 6) for _ in range(9)]
     for k, (dz, gr, fat) in enumerate(((0, 1.35, 3.1), (3.3+up*.3, .9, 2.9), (6.0+up, .25, 2.4))):
         def f(a, b, k=k, dz=dz, gr=gr, fat=fat):
-            q = a*2*math.pi; e = b*2*math.pi; fold = .34*math.sin(5*e+3*q+ph[k])+.22*math.sin(9*e-5*q+ph[k+3])+.25*math.sin(3*q+ph[k+5]); sec = fat*(1+.16*math.sin(2*q+ph[k])+.10*fold); rad = gr+sec*.72*math.cos(e)+.28*fold; front = -math.cos(q)
-            z = z0+dz+sec*.62*math.sin(e)+.7*math.sin(q+ph[k])-(1.6 if k < 2 else .9)*max(0, math.cos(q))+.25*fold; return (cx+(r[0]+rad)*math.sin(q), cy-(r[1]+rad)*math.cos(q), z)
-        o = mesh(*grid(65, 25, f)); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.02); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); t(o, m, 70)
+            q = a*2*math.pi; e = b*2*math.pi; wv = 1.1*math.sin(2*q+ph[k])+.7*math.sin(5*q+ph[k+4]); fold = .62*(1-2*abs(math.sin(2.5*e+1.5*q+wv+ph[k])))+.42*(1-2*abs(math.sin(4.5*e-2*q+1.4*wv+ph[k+3])))+.25*math.sin(3*q+ph[k+5]); sec = fat*(1+.24*math.sin(2*q+ph[k])+.17*fold); rad = gr+sec*.72*math.cos(e)+.28*fold; front = -math.cos(q)
+            z = z0+dz+sec*.70*math.sin(e)+1.3*math.sin(q+ph[k])-(1.6 if k < 2 else .9)*max(0, math.cos(q))+.25*fold; return (cx+(r[0]+rad)*math.sin(q), cy-(r[1]+rad)*math.cos(q), z)
+        o = mesh(*grid(121, 41, f)); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.02); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); t(o, m, 70)
 def headgeo(g):
     H = np.concatenate([toB(g.get(k)['P']) for k in ('Skin',)]); return Surf(H, lambda v: (0, -5.6), 160, 184, 60, 1)
 def shell(cx, cy, cz, a, bf, bb, h, rim, n=52, m=15, th=1.0, bump=None):
@@ -152,7 +152,7 @@ def run(name):
     TS = torso_surf([SH]); HS = headgeo(g) if name != 't_b' else Surf(np.concatenate([toB(g.get('Knitted balaclava')['P'])]), lambda v: (0, -5.6), 160, 184, 60, 1); cfg['kit'](g, TS, HS, SH, PN)
     keep = {**boots(cfg['boot']), 'Gloves': (cfg['glove'], 3400)}; 
     if name == 't_b': keep['Knitted balaclava'] = ('knitD', 2600)
-    drop = [k for k in worn if k not in keep]+top+bot; finish_soldier(g, name, [(SH, 5200, cfg['top']), (PN, 3800, cfg['bot'])], drop, keep, 2048, cfg.get('tris', 10500), cfg['skin'])
+    drop = [k for k in worn if k not in keep]+top+bot; finish_soldier(g, name, [(SH, 9500, cfg['top']), (PN, 6500, cfg['bot'])], drop, keep, 2048, cfg.get('tris', 10500), cfg['skin'])
 def k_ct_a(g, TS, HS, SH, PN): # point man: plate carrier, camouflaged uniform and helmet cover, goggles, face covered
     with Rec() as r: carrier(TS, 'ny', 'web')
     add(r, 'torso'); add_m(TS, [(-8.6, 124, 3.4), (0, 124, 3.4), (8.6, 124, 3.4)], lambda k: pouch(8, 14.5, 3.6, 'ny', 'web', 'pol', False)); add_m(TS, [(0, 139.5, 3.2)], lambda k: pouch(13, 7.4, 2.4, 'ny', 'web')); add_m(TS, [(17.5, 129, 2)], lambda k: radio('ny', 'web')); add_m(TS, [(-17.5, 126, 2)], lambda k: pouch(9.5, 12, 4.5, 'ny', 'web'))

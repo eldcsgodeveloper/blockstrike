@@ -111,6 +111,30 @@ def spline(P, n=14):
         for k in range(n): a = k/n; p0, p1, p2, p3 = Q[i-1:i+3]; R.append(.5*((2*p1)+(p2-p0)*a+(2*p0-5*p1+4*p2-p3)*a*a+(3*p1-p0-3*p2+p3)*a**3))
     return R+[P[-1]]
 from proplib import CAMO, WEAVE, MAT
+def roomy(J):
+    """cloth is what you see: give it more of the picture than buckles and webbing, then pack again"""
+    me = J.data; uv = np.empty(len(me.loops)*2); me.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2); fl = np.empty(len(me.polygons), int); me.attributes['cloth'].data.foreach_get('value', fl); ls = np.empty(len(me.polygons), int); me.polygons.foreach_get('loop_start', ls); n = np.empty(len(me.polygons), int); me.polygons.foreach_get('loop_total', n)
+    for a, c, f in zip(ls, n, fl): uv[a:a+c] = uv[a:a+c]*(1.0 if f else .62)+(0 if f else 3)
+    me.uv_layers[0].data.foreach_set('uv', uv.ravel()); act(J); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.pack_islands(margin=.0016, margin_method='FRACTION', rotate=True, shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT')
+FOLD = []
+def folds(h, bones, bp, seed=1, k=1.0):
+    """creases the simulation is too coarse for: tight stacks at elbows, knees, wrists and ankles, long drag lines between them"""
+    from mathutils import noise as mn
+    P, N = co(h), nor(h); B = {b: p for b, p in zip(bones, bp)}; L = []
+    for s in ('Left', 'Right'): L += [(B[s+'Arm'], B[s+'ForeArm'], B[s+'Hand'], .9), (B[s+'UpLeg'], B[s+'Leg'], B[s+'Foot'], 1.15)]
+    D = np.zeros(len(P))
+    for i, p in enumerate(P):
+        best = None
+        for a, m, e, sc in L:
+            for j, (q0, q1) in enumerate(((a, m), (m, e))):
+                d = q1-q0; l = np.linalg.norm(d); d = d/l; t_ = float((p-q0)@d); r = p-q0-d*t_; rr = float(np.linalg.norm(r)); c = rr+max(0, -t_)+max(0, t_-l)
+                if best is None or c < best[0]: best = (c, t_, l, d, r/max(rr, 1e-6), j, sc)
+        c, t_, l, d, r, j, sc = best
+        if c > 16: tw = Vector((p[0]*.16+seed, p[1]*.16, p[2]*.05)); v_ = 1-abs(mn.noise(tw*1.3+Vector((mn.noise(tw*2.1), 0, mn.noise(tw*1.7+Vector((5, 1, 0)))))*.8))*3.2; D[i] = .15*max(-.3, v_)*max(0, .3+mn.noise(tw*.9+Vector((2, 7, 3)))*1.6)*k; continue
+        arc = r[0]*d[2]-r[2]*d[0]; dj = abs(l-t_) if j == 0 else t_; end = l-t_ if j == 1 else 99; joint = math.exp(-(dj/(7.5*sc))**2); cuff = math.exp(-(end/(8*sc))**2); top = math.exp(-(t_/(9*sc))**2) if j == 0 else 0
+        q = Vector((p[0]*.11+seed*3, p[1]*.11, p[2]*.11)); w = mn.noise(q)*3.4+mn.noise(q*2.3+Vector((1, 4, 8)))*1.5+1.5*arc; f1 = 1-abs(math.sin((t_*.62/sc+w)*1.1)); f1 = f1**1.25; f2 = 1-abs(mn.noise(Vector((p[0]*.2, p[1]*.2, p[2]*.2))-Vector(d)*(t_*.15)+Vector((7+seed, 0, 0))))*2.6
+        gate = min(1.1, max(0, .42+mn.noise(q*1.7+Vector((3, 9, 1)))*2.3)); g2 = max(0, .35+mn.noise(q*1.1+Vector((6, 2, 5)))*1.8); D[i] = k*(sc*(1.0*joint+.7*cuff+.5*top)*(f1-.4)*gate+.17*max(-.3, f2)*g2)
+    D *= .9; FOLD.append((h, P, P+N*D[:, None]))
 def finish_soldier(g, name, cloth, drop, keep, px=2048, kit_tris=13000, skinfix=None):
     """cloth: [(high mesh, low triangles, material)]; drop: old parts to remove; keep: old parts to re-surface {part: (material, triangles)}"""
     import cv2; sc = bpy.context.scene; mats = {}; bones = g.bones
@@ -132,11 +156,11 @@ def finish_soldier(g, name, cloth, drop, keep, px=2048, kit_tris=13000, skinfix=
         w = np.zeros(len(bones)); 
         for _, i, d in ka.find_n(p, k): w += D[i]/(d+.15)
         return w/w.sum()
-    lows, highs, ngear = [], [], 0
+    lows, highs, ngear = [], [], 0; FOLD.clear()
     def flag(o, v): a = o.data.attributes.new('cloth', 'INT', 'FACE'); a.data.foreach_set('value', [v]*len(o.data.polygons))
     for h, n, m, *own in cloth:
         lo = own[0] if own else copyo(h); full = sum(len(p.vertices)-2 for p in lo.data.polygons); mod(lo, 'TRIANGULATE'); mod(lo, 'DECIMATE', ratio=min(1, n/full)); apply_all(lo); lo.data.materials.clear(); lo.data.materials.append(mat(m if isinstance(m, str) else m[0][0])); lo.data.shade_smooth(); flag(lo, 1); lows.append(lo)
-        (mod(h, 'SUBSURF', levels=1) if not own else None); apply_all(h); h.data.materials.clear()
+        (mod(h, 'SUBSURF', levels=2) if not own else None); apply_all(h); (folds(h, g.bones, toB(np.linalg.inv(g.acc(g.j['skins'][0]['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1))[:, :3, 3]), 1+len(highs)) if not own else None); h.data.materials.clear()
         if isinstance(m, str): h.data.materials.append(mat(m))
         else: [h.data.materials.append(mat(q)) for q in m[0]]; h.data.polygons.foreach_set('material_index', m[1])   # several materials: names, and which one each face has
         h.data.shade_smooth(); highs.append(h)
@@ -162,7 +186,7 @@ def finish_soldier(g, name, cloth, drop, keep, px=2048, kit_tris=13000, skinfix=
     for o in lows: o.select_set(True)
     bpy.context.view_layer.objects.active = lows[0]; bpy.ops.object.join(); J = bpy.context.view_layer.objects.active; mod(J, 'TRIANGULATE'); apply_all(J)
     while J.data.uv_layers: J.data.uv_layers.remove(J.data.uv_layers[0])
-    J.data.uv_layers.new(name='UV'); act(J); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=.0016, area_weight=.4, margin_method='FRACTION'); bpy.ops.object.mode_set(mode='OBJECT')
+    J.data.uv_layers.new(name='UV'); act(J); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=.0016, area_weight=.4, margin_method='FRACTION'); bpy.ops.object.mode_set(mode='OBJECT'); roomy(J)
     # split for baking: cloth from the detailed drape, kit from itself
     fl = np.empty(len(J.data.polygons), int); J.data.attributes['cloth'].data.foreach_get('value', fl)
     def part(v):
@@ -183,6 +207,7 @@ def finish_soldier(g, name, cloth, drop, keep, px=2048, kit_tris=13000, skinfix=
         for h in highs: h.hide_render = True
         act(K); bpy.ops.object.bake(type=ty, use_clear=True)
         for h in highs: h.hide_render = False
+        for h, P0, P1 in FOLD: setco(h, P1 if kind == 'nor' else P0)   # folds are relief, never dye
         for z in bpy.context.selected_objects: z.select_set(False)
         for h in highs: h.select_set(True)
         C.select_set(True); bpy.context.view_layer.objects.active = C; bpy.ops.object.bake(type=ty, use_clear=False, use_selected_to_active=True, cage_extrusion=1.0, max_ray_distance=2.4)
@@ -190,8 +215,11 @@ def finish_soldier(g, name, cloth, drop, keep, px=2048, kit_tris=13000, skinfix=
         if kind != 'nor': a = cv2.bilateralFilter(a, 5, 12, 2)
         if kind == 'orm': a = cv2.resize(a, (px//2, px//2), interpolation=cv2.INTER_AREA)
         p = f'/tmp/sol/out/{name}_{kind}.webp'; cv2.imwrite(p, a[..., ::-1], [cv2.IMWRITE_WEBP_QUALITY, 84 if kind != 'orm' else 80]); out[kind] = p
+    n = cv2.imread(out['nor']).astype(np.float32)/127.5-1; c = cv2.imread(out['col']).astype(np.float32); hx = cv2.GaussianBlur(cv2.Sobel(n[..., 2], cv2.CV_32F, 1, 0, ksize=3)-cv2.Sobel(n[..., 1], cv2.CV_32F, 0, 1, ksize=3), (0, 0), 1.6); bad = cv2.dilate((n[..., 0] < .15).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    cv = np.where(bad, 0, np.clip(hx*.42, -.30, .10)); c *= (1+cv)[..., None]; cv2.imwrite(out['col'], c.clip(0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 86]); n[bad] = (1, 0, 0); cv2.imwrite(out['nor'], ((n+1)*127.5).clip(0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 86])
     write_glb(g, name, J, drop, list(keep), out, skinfix); print('SOLDIER', name, 'worn tris', len(J.data.polygons), 'kit before', total, flush=True)
 def write_glb(g, name, J, drop, keep, tex, skinfix):
+    import faces, cv2
     j = json.loads(json.dumps(g.j)); B = bytearray(); V, A = [], []
     def view(b, tgt=None):
         while len(B) % 4: B.append(0)
@@ -215,16 +243,20 @@ def write_glb(g, name, J, drop, keep, tex, skinfix):
     prims.append(dict(attributes=dict(POSITION=acc(toG(P[vi]).astype(np.float32), 5126, 'VEC3', 34962, True), NORMAL=acc(Ng.astype(np.float32), 5126, 'VEC3', 34962), TEXCOORD_0=acc(uv.astype(np.float32), 5126, 'VEC2', 34962), JOINTS_0=acc(JW[vi, :4].astype(np.uint8), 5121, 'VEC4', 34962), WEIGHTS_0=acc(W, 5126, 'VEC4', 34962)), indices=acc(I, 5123 if I.dtype == np.uint16 else 5125, 'SCALAR', 34963), material=0))
     import cv2; done = {}
     for k, p in g.prims.items():
-        if k in drop or k in keep: continue
-        d = g.get(k); us, iv = np.unique(d['I'].ravel(), return_inverse=True); d = {q: (d[q][us] if q != 'I' else iv.reshape(-1, 3)) for q in d}; m = json.loads(json.dumps(g.j['materials'][p['material']])); pb = m['pbrMetallicRoughness']
+        if k in drop or k in keep or k in ('Skin details', 'Beard'): continue
+        d = g.get(k)
+        if k == 'Skin':
+            si = g.j['textures'][g.j['materials'][p['material']]['pbrMetallicRoughness']['baseColorTexture']['index']]['source']; v = g.j['bufferViews'][g.j['images'][si]['bufferView']]; o = v.get('byteOffset', 0); a = cv2.imdecode(np.frombuffer(bytes(g.bin[o:o+v['byteLength']]), np.uint8), cv2.IMREAD_UNCHANGED); d['I'], d['UV'] = faces.head(g, name, a, faces.FACE[name])
+        us, iv = np.unique(d['I'].ravel(), return_inverse=True); d = {q: (d[q][us] if q != 'I' else iv.reshape(-1, 3)) for q in d}; m = json.loads(json.dumps(g.j['materials'][p['material']])); pb = m['pbrMetallicRoughness']
         for q in ('baseColorTexture', 'metallicRoughnessTexture'):
-            if q in pb:
+            if q in pb and k != 'Skin':
                 si = g.j['textures'][pb[q]['index']]['source']; key2 = (si, k == 'Skin')
                 if key2 not in done:
                     im = g.j['images'][si]; v = g.j['bufferViews'][im['bufferView']]; o = v.get('byteOffset', 0); raw = bytes(g.bin[o:o+v['byteLength']]); a = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_UNCHANGED)
                     if k == 'Skin' and q == 'baseColorTexture' and skinfix: a = skinfix(a)
                     h = min(1024, a.shape[0]); a = cv2.resize(a, (h, h), interpolation=cv2.INTER_AREA) if a.shape[0] > h else a; ok, e = cv2.imencode('.webp', a, [cv2.IMWRITE_WEBP_QUALITY, 86]); done[key2] = image(e.tobytes(), 'image/webp')
                 pb[q] = done[key2]
+        if k == 'Skin': h = {q: image(open(f'/tmp/sol/out/{name}_h{q}.webp', 'rb').read(), 'image/webp') for q in ('col', 'nor', 'orm')}; m['pbrMetallicRoughness'] = dict(baseColorTexture=h['col'], metallicRoughnessTexture=h['orm'], metallicFactor=0, roughnessFactor=1); m['normalTexture'] = dict(**h['nor'], scale=1.0)
         mats.append(m); prims.append(dict(attributes=dict(POSITION=acc(d['P'].astype(np.float32), 5126, 'VEC3', 34962, True), NORMAL=acc(d['N'].astype(np.float32), 5126, 'VEC3', 34962), TEXCOORD_0=acc(d['UV'].astype(np.float32), 5126, 'VEC2', 34962), JOINTS_0=acc(d['J'].astype(np.uint8), 5121, 'VEC4', 34962), WEIGHTS_0=acc(d['W'].astype(np.float32), 5126, 'VEC4', 34962)), indices=acc(d['I'].ravel().astype(np.uint16 if len(d['P']) < 65535 else np.uint32), 5123 if len(d['P']) < 65535 else 5125, 'SCALAR', 34963), material=len(mats)-1))
     def carry(i): a = json.loads(json.dumps(g.j['accessors'][i])); x = np.ascontiguousarray(g.acc(i)); a['bufferView'] = view(x.tobytes()); a.pop('byteOffset', None); A.append(a); return len(A)-1
     j['skins'][0]['inverseBindMatrices'] = carry(g.j['skins'][0]['inverseBindMatrices']); memo = {}
