@@ -38,6 +38,10 @@
 #include "DynamicRHI.h"
 #include "UnrealClient.h"
 #include "Widgets/SWeakWidget.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Layout/WidgetPath.h"
+
+#include "Widgets/SViewport.h"
 
 static const TCHAR* NamesT[] = { TEXT("Karim"), TEXT("Yuri"), TEXT("Danko"), TEXT("Orlov"), TEXT("Tariq"), TEXT("Novak"), TEXT("Sergei"), TEXT("Marko"), TEXT("Rashid"), TEXT("Viktor"), TEXT("Emil"), TEXT("Anton") };
 static const TCHAR* NamesCT[] = { TEXT("Hayes"), TEXT("Walker"), TEXT("Mercer"), TEXT("Mason"), TEXT("Reyes"), TEXT("Bishop"), TEXT("Doyle"), TEXT("Pike") };
@@ -1836,6 +1840,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			if (ShotT > 9.f && ShotN == 0)
 			{
 				ShotN = 1;
+				TestMenu();
 				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("front_%s.png"), *X->MapId), true, false);
 			}
 			else if (ShotT > 9.6f && ShotN == 1)
@@ -2131,6 +2136,37 @@ void ABSPlayerController::NextOnTour()
 	else
 	{
 		ConsoleCommand(TEXT("quit"));
+	}
+}
+
+/** Tour only: what the mouse would find under it, all over the menu. */
+void ABSPlayerController::TestMenu() const
+{
+	const TSharedPtr<SViewport> V = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameViewportWidget() : nullptr;
+	if (!V.IsValid() || !Menu.IsValid())
+	{
+		return;
+	}
+	const FGeometry& G = V->GetTickSpaceGeometry();
+	const FVector2D Size(G.GetLocalSize());
+	TArray<TSharedRef<SWindow>> Win;
+	FSlateApplication::Get().GetAllVisibleWindowsOrdered(Win);
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: menu under the mouse, %.0f x %.0f, %d windows"), Size.X, Size.Y, Win.Num());
+	for (float Y = 0.05f; Y < 1.f; Y += 0.075f)
+	{
+		FString Line;
+		for (float X = 0.03f; X < 1.f; X += 0.04f)
+		{
+			const FWidgetPath P = FSlateApplication::Get().LocateWindowUnderMouse(FVector2D(G.LocalToAbsolute(FVector2D(Size.X * X, Size.Y * Y))), Win, true);
+			FString C = TEXT(".");
+			for (int32 I = 0; I < P.Widgets.Num(); ++I)
+			{
+				const FString T = P.Widgets[I].Widget->GetTypeAsString();
+				C = T == TEXT("SButton") ? TEXT("B") : C == TEXT("B") ? C : T == TEXT("SRoll") ? TEXT("o") : C;
+			}
+			Line += C;
+		}
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: menu %s"), *Line);
 	}
 }
 

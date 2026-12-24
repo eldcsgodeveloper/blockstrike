@@ -28,11 +28,11 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Layout/SScaleBox.h"
-#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace
@@ -83,6 +83,49 @@ namespace
 		TWeakObjectPtr<ABSPlayerController> Owner;
 		float K = 1.f;
 		FLinearColor Back;
+	};
+
+	/** A page that rolls with the wheel. Unreal's own list swallowed clicks on its right-hand side. */
+	class SRoll : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SRoll) {}
+			SLATE_DEFAULT_SLOT(FArguments, Content)
+		SLATE_END_ARGS()
+		void Construct(const FArguments& A) { SetClipping(EWidgetClipping::ClipToBounds); SetCanTick(true); ChildSlot[A._Content.Widget]; }
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(ChildSlot.GetWidget()->GetDesiredSize()); }
+		virtual void OnArrangeChildren(const FGeometry& G, FArrangedChildren& Out) const override
+		{
+			const TSharedRef<SWidget>& W = ChildSlot.GetWidget();
+			const float H = FMath::Max(float(W->GetDesiredSize().Y), float(G.GetLocalSize().Y));
+			Out.AddWidget(G.MakeChild(W, FVector2f(G.GetLocalSize().X, H), FSlateLayoutTransform(FVector2f(0.f, -At))));
+		}
+		virtual void Tick(const FGeometry& G, const double, const float Dt) override
+		{
+			Room = FMath::Max(0.f, float(ChildSlot.GetWidget()->GetDesiredSize().Y) - float(G.GetLocalSize().Y));
+			Goal = FMath::Clamp(Goal, 0.f, Room);
+			const float Was = At;
+			At = FMath::Abs(Goal - At) < 0.5f ? Goal : FMath::Lerp(At, Goal, 1.f - FMath::Exp(-Dt * 18.f));
+			if (At != Was) { Invalidate(EInvalidateWidgetReason::Layout); }
+		}
+		virtual FReply OnMouseWheel(const FGeometry&, const FPointerEvent& E) override
+		{
+			if (Room <= 0.f) { return FReply::Unhandled(); }
+			Goal = FMath::Clamp(Goal - E.GetWheelDelta() * 130.f, 0.f, Room);
+			return FReply::Handled();
+		}
+		virtual int32 OnPaint(const FPaintArgs& A, const FGeometry& G, const FSlateRect& R, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& S, bool bOn) const override
+		{
+			const int32 Top = SCompoundWidget::OnPaint(A, G, R, Out, Layer, S, bOn) + 1;
+			if (Room > 0.f)
+			{
+				const float H = float(G.GetLocalSize().Y), L = H * H / (H + Room);
+				FSlateDrawElement::MakeBox(Out, Top, G.ToPaintGeometry(FVector2f(4.f, L), FSlateLayoutTransform(FVector2f(float(G.GetLocalSize().X) - 5.f, (H - L) * At / Room))), White(), ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, 0.25f));
+			}
+			return Top;
+		}
+	private:
+		float At = 0.f, Goal = 0.f, Room = 0.f;
 	};
 
 	/** The studio's picture. Drag to turn, wheel to come closer. */
@@ -338,7 +381,7 @@ void SBSMenu::Construct(const FArguments& Args)
 	ChildSlot
 	[
 		// everything is laid out for a 1080-line screen and scaled to the real one
-		SNew(SDPIScaler).DPIScale_Lambda([]() { FVector2D V(1920.f, 1080.f); if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(V); } return float(FMath::Clamp(FMath::Min(V.Y / 1080.0, V.X / 1720.0), 0.4, 3.0)); })
+		SNew(SDPIScaler).DPIScale_Lambda([]() { FVector2D V(1920.f, 1080.f); if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(V); } const float Own = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(FIntPoint(int32(V.X), int32(V.Y))); /* Unreal scales the page once itself */ return float(FMath::Clamp(FMath::Min(V.Y / 1080.0, V.X / 1720.0), 0.4, 3.0)) / FMath::Max(Own, 0.05f); })
 		[
 			SNew(SOverlay)
 			+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity_Lambda([this, bIn]() { return FSlateColor(FLinearColor(0.004f, 0.0045f, 0.005f, Tab == Play ? 0.3f : bIn ? 0.72f : 0.86f)); })]
@@ -395,7 +438,7 @@ SBSMenu::W SBSMenu::PagePlay()
 	return SNew(SBox).WidthOverride(1230.f)
 	[
 		SNew(SVerticalBox)
-		+ SVerticalBox::Slot().FillHeight(1.f)[SNew(SScrollBox) + SScrollBox::Slot()[Maps]]
+		+ SVerticalBox::Slot().FillHeight(1.f)[SNew(SRoll)[Maps]]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 18.f, 0.f, 0.f)
 		[
 			SNew(SHorizontalBox)
@@ -543,7 +586,7 @@ SBSMenu::W SBSMenu::PageLoadout()
 			Right->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 14.f)[Panel(SNew(SBox).WidthOverride(980.f).HeightOverride(412.f)[SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SImage).Image(Big)]], 14.f, 0.9f)];
 		}
 	}
-	Right->AddSlot().FillHeight(1.f)[SNew(SScrollBox) + SScrollBox::Slot()[Grid]];
+	Right->AddSlot().FillHeight(1.f)[SNew(SRoll)[Grid]];
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 20.f, 0.f)[List]
 		+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(980.f)[Right]];
@@ -572,7 +615,7 @@ SBSMenu::W SBSMenu::PageStore()
 				Grid->AddSlot()[Card(TEXT("case_") + C.Id, C.Name, FString::Printf(TEXT("%d / %d"), N, All), C.Colour, false, 1.f, [this, Id = C.Id]() { Case = Id; Go(Store); }, 290.f)];
 			}
 		}
-		return SNew(SBox).WidthOverride(1230.f)[SNew(SScrollBox) + SScrollBox::Slot()[Grid]];
+		return SNew(SBox).WidthOverride(1230.f)[SNew(SRoll)[Grid]];
 	}
 	TArray<FString> L = UBSProfile::Order().FilterByPredicate([this](const FString& Id) { return UBSProfile::Skins()[Id].Case == Case; });
 	L.StableSort([](const FString& A, const FString& B) { return UBSProfile::RarityRank(UBSProfile::Skins()[A].Rarity) > UBSProfile::RarityRank(UBSProfile::Skins()[B].Rarity); });
@@ -602,7 +645,7 @@ SBSMenu::W SBSMenu::PageStore()
 				]
 			]
 		]
-		+ SVerticalBox::Slot().FillHeight(1.f)[SNew(SScrollBox) + SScrollBox::Slot()[Grid]]
+		+ SVerticalBox::Slot().FillHeight(1.f)[SNew(SRoll)[Grid]]
 	];
 }
 
@@ -812,7 +855,7 @@ SBSMenu::W SBSMenu::PageChallenges()
 			]
 		];
 	}
-	return SNew(SBox).WidthOverride(1240.f)[SNew(SScrollBox) + SScrollBox::Slot()[Grid]];
+	return SNew(SBox).WidthOverride(1240.f)[SNew(SRoll)[Grid]];
 }
 
 /** What everyone here has put up for sale, and your own finishes to add. */
@@ -855,7 +898,7 @@ SBSMenu::W SBSMenu::PageMarket()
 		}
 	}
 	Col->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 12.f)[Label(TEXT("For sale"), 30.f, Ink)];
-	Col->AddSlot().FillHeight(1.2f)[SNew(SScrollBox) + SScrollBox::Slot()[Shop]];
+	Col->AddSlot().FillHeight(1.2f)[SNew(SRoll)[Shop]];
 	Col->AddSlot().AutoHeight().Padding(0.f, 14.f, 0.f, 12.f)
 	[
 		SNew(SHorizontalBox)
@@ -883,7 +926,7 @@ SBSMenu::W SBSMenu::PageMarket()
 			Go(Market);
 		}, true, 220.f)]]
 	];
-	Col->AddSlot().FillHeight(1.f)[SNew(SScrollBox) + SScrollBox::Slot()[Mine]];
+	Col->AddSlot().FillHeight(1.f)[SNew(SRoll)[Mine]];
 	return SNew(SBox).WidthOverride(1230.f)[Col];
 }
 
@@ -970,7 +1013,7 @@ SBSMenu::W SBSMenu::History()
 	{
 		L->AddSlot().AutoHeight()[Label(TEXT("No matches yet"), 21.f, Dim, false)];
 	}
-	return Panel(SNew(SBox).WidthOverride(770.f)[SNew(SScrollBox) + SScrollBox::Slot()[L]], 24.f);
+	return Panel(SNew(SBox).WidthOverride(770.f)[SNew(SRoll)[L]], 24.f);
 }
 
 SBSMenu::W SBSMenu::RunsList()

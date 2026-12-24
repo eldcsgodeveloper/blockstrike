@@ -210,6 +210,7 @@ public:
 	void ToggleMenu(bool bOpen);
 	/** Puts the map chosen in the menu behind it. */
 	void ShowMap();
+	void TestMenu() const;
 	bool bMenu = false, bScores = false;
 	/** Mouse speed as in the browser game (1 = 0.126 degrees a count), and how much of it is left in a scope. */
 	float Sens = 1.f, ScopeSens = 1.f;
