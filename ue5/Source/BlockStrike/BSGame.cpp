@@ -1852,6 +1852,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			if (ABSFx* Fx = ABSFx::Get(this))
 			{
 				Fx->Rehearse(At, FRotator(0.f, To.Yaw, 0.f).Vector());
+				if (ABSCharacter* Own = Cast<ABSCharacter>(GetPawn())) { Own->DryShot(); }
 			}
 		}
 		else if (Curtain > 1.2f && PlayerCameraManager)

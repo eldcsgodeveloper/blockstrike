@@ -745,6 +745,11 @@ void ABSCharacter::Shoot(const FVector& O, const FBSPath& P)
 	}
 }
 
+void ABSCharacter::DryShot()
+{
+	if (IsSeen() && !bDead && Def().Slot < 3) { Rig->Shoot(); }
+}
+
 void ABSCharacter::Fire()
 {
 	const float Now = GetWorld()->GetTimeSeconds();

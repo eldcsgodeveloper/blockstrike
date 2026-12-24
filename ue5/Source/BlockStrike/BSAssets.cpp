@@ -103,8 +103,8 @@ void UBSAssets::Warm()
 	{
 		const FString N = A.AssetName.ToString(), P = A.PackagePath.ToString();
 		const bool bMesh = P.EndsWith(TEXT("/Mesh")), bMat = P.EndsWith(TEXT("/Materials")), bUi = P.EndsWith(TEXT("/UI"));
-		if (bMesh ? N.StartsWith(TEXT("TP_")) || N.StartsWith(TEXT("FP_")) || N.StartsWith(TEXT("VM_")) || N == TEXT("P_smoke") || N == TEXT("P_he") || N == TEXT("P_flash") || N == TEXT("P_charge")
-			: bUi ? N.StartsWith(TEXT("ic_")) : bMat ? N.StartsWith(TEXT("MI_Mark")) || N == TEXT("M_Fx") || N == TEXT("M_Brass") || N == TEXT("M_Cloud") || N == TEXT("M_Crack") || N == TEXT("M_Finish") : P == TEXT("/Game/BS/Sounds") || P.StartsWith(TEXT("/Game/BS/Soldiers/")))
+		if (bMesh ? N.StartsWith(TEXT("TP_")) || N.StartsWith(TEXT("FP_")) || N.StartsWith(TEXT("VM_")) || N.StartsWith(TEXT("Case_")) || N == TEXT("P_smoke") || N == TEXT("P_he") || N == TEXT("P_flash") || N == TEXT("P_charge")
+			: bUi ? N.StartsWith(TEXT("ic_")) : bMat ? N.StartsWith(TEXT("MI_Mark")) || N == TEXT("M_Flash") || N == TEXT("M_Fx") || N == TEXT("M_Brass") || N == TEXT("M_Cloud") || N == TEXT("M_Crack") || N == TEXT("M_Finish") : P == TEXT("/Game/BS/Sounds") || P.StartsWith(TEXT("/Game/BS/Soldiers/")))
 		{
 			Paths.Add(A.PackageName.ToString());
 		}

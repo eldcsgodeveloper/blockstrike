@@ -205,7 +205,7 @@ void ABSFx::Rehearse(const FVector& Eye, const FVector& Look)
 	Muzzle(P, Look, 0, false); Muzzle(P, Look, 0, true);
 	Tracer(P, P + Look * 900.f);
 	HeBlast(P); FlashPop(P); BigBlast(P); Shatter(P, 4, 0.7f);
-	Case(P, Up * 100.f, 0);
+	Case(P, Up * 100.f, BSGuns::AK); Case(P, Up * 100.f, BSGuns::AWP); Case(P, Up * 100.f, BSGuns::Deagle);
 	Light(P, 4000.f, 900.f, 0.3f);
 	const FVector Down(P.X, P.Y, P.Z);
 	FHitResult H;

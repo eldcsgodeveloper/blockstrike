@@ -136,6 +136,8 @@ public:
 	void Repaint();
 	FBSPath Trace(const FVector& O, const FVector& D, float Max, int32 GunIx, bool bFindMen) const;
 
+	/** One flash behind the curtain, so the first real one costs nothing. */
+	void DryShot();
 private:
 	void Fire();
 	void Nudge(const FBSGun& G);
