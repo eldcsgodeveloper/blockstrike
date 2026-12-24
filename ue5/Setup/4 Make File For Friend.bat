@@ -13,7 +13,7 @@ if errorlevel 1 (
 echo Zipping...
 del "%OUT%\BlockStrike.zip" 2>nul
 pushd "%OUT%"
-tar -a -c -f BlockStrike.zip Windows
+tar -a -c -f BlockStrike.zip --exclude "*.pdb" --exclude "Manifest_*.txt" Windows
 popd
 echo.
 echo Done: %OUT%\BlockStrike.zip

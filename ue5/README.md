@@ -12,7 +12,7 @@ A separate game from the browser one. The owner's copy lives in `D:\Games\BlockS
 - `Setup/build_map.py` runs inside Unreal and imports `Import/` in stages. Writes `Saved/import_report.json`.
 - `tools/code.sh "<stages>" "<maps>"` packs code for the owner's PC. `Setup/2 Build Game.bat` unpacks `Setup/Parts/*.zip`, compiles, runs the stages and takes pictures into `Saved/Shots`. A map with `+` in the list is a 100-second bot match at three times speed, logged as `Block Strike: ...` in `Saved/shots_log.txt`.
 - `Setup/5 Test Online.bat` runs two copies that play each other over the local network and write `Saved/net_host.txt` and `net_join.txt`.
-- `Setup/4 Make File For Friend.bat` packages it. Not until the game is complete.
+- `Setup/4 Make File For Friend.bat` packages it into `ForFriend/BlockStrike.zip` (about three minutes after the first time). The zip holds the owner's Epic keys. Always open the packaged game afterwards: engine files that the code asks for by name (`/Engine/EngineSky`, `BasicShapes`, `EngineFonts`) are only packed because `DefaultGame.ini` lists them, and the sky was missing without that.
 - `Content/Online/EpicKeys.ini` holds the owner's Epic keys on his PC. Never commit the filled-in file.
 
 Notes from the first builds:
@@ -30,3 +30,4 @@ Notes from the first builds:
 - Soldiers: `UBSAnim::Drive` takes what a man is doing (`FBSMotion`) and works out the rest: eight directions from the forward moves by turning the hips, planted feet, lean, landings, the left hand on each gun (`BSHolds.inc`, made by `tools/export_holds.mjs` and `pack_holds.py`) and through its reload. Deaths are loose bodies that still try to follow the recorded fall for the first second. A tour map with `@` takes pictures of every move and five falls.
 - Map dressing: `tools/kit`. `geo.py` is a small mesh kit, `kit.py` and `kit2.py` hold the pieces (`K_*`), `desert.py` dresses Dunes, Souk, Sandstorm and Duel, `towns.py` the rest, `render.py` previews a map in Blender. Rule: nothing may change a layout, a wall people collide with or a line of sight, so pieces sit above head height, flat on a wall, or are low and soft. `air`, `wisp`, `motes` and `flicker` in a map's data are the steam, dust and failing lamps (`ABSWorld::TickAir`).
 - Only `M_SurfSway` and `M_MaskedSway` move in the wind: a moving surface costs more to draw, so never add wind to `M_Surf`.
+- First-person moves: `tools/export_vm.mjs` must record with the pull-out finished (`VM.draw = 0` after `vmRefresh`), or every gun rests in a mid-draw pose. `tools/repack_vm.py` writes new recordings for meshes already imported, so no import is needed.
