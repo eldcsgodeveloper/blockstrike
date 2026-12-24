@@ -227,7 +227,7 @@ def materials():
             MEL.set_material_instance_scalar_parameter_value(mi, 'VC', 1.0 if d['vc'] else 0.0)
             if d['mode'] == 'translucent': MEL.set_material_instance_scalar_parameter_value(mi, 'Opacity', d['opacity'])
             e = d.get('em')
-            if e and max(e) > 1 and not d.get('emap'): MEL.set_material_instance_vector_parameter_value(mi, 'Glow', unreal.LinearColor(e[0] / max(e), e[1] / max(e) * 0.82, e[2] / max(e) * 0.6, 1)); MEL.set_material_instance_scalar_parameter_value(mi, 'GlowK', 9.0)
+            if e and max(e) > 1 and not d.get('emap'): MEL.set_material_instance_vector_parameter_value(mi, 'Glow', unreal.LinearColor(e[0] / max(e), e[1] / max(e) * 0.82, e[2] / max(e) * 0.6, 1)); MEL.set_material_instance_scalar_parameter_value(mi, 'GlowK', float(d.get('glow') or 9.0))
         MEL.update_material_instance(mi); EAL.save_loaded_asset(mi, False); INST[name] = mi
     note('materials %d' % len(INST))
 
@@ -422,7 +422,7 @@ float4 t = lerp(Tex.SampleGrad(TexSampler, a, dx, dy), Tex.SampleGrad(TexSampler
 
 @stage('ui')
 def ui():
-    d = IMP + 'UI/'; new = [f for f in sorted(os.listdir(d)) if 'reui' in only or not EAL.does_asset_exist('/Game/BS/UI/' + f[:-4])]; note('new pictures %d' % len(new))
+    d = IMP + 'UI/'; new = [f for f in sorted(os.listdir(d)) if 'reui' in only or ('recards' in only and f.startswith('map_')) or not EAL.does_asset_exist('/Game/BS/UI/' + f[:-4])]; note('new pictures %d' % len(new))
     for i in range(0, len(new), 40):
         simple_import([d + f for f in new[i:i + 40]], '/Game/BS/UI')
         for f in new[i:i + 40]:
@@ -576,7 +576,7 @@ if 'rooms' in only or not only: rooms()
 if 'fx' in only: fx_materials()
 if 'moving' in only: moving()
 if 'gloves' in only: gloves()
-if 'ui' in only or 'reui' in only: ui()
+if 'ui' in only or 'reui' in only or 'recards' in only: ui()
 if 'finishes' in only or 'refinish' in only: finishes()
 if 'guns' in only or 'arms' in only: guns()
 if 'soldiers' in only: soldiers()

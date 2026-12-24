@@ -1838,7 +1838,13 @@ void ABSPlayerController::PlayerTick(float Dt)
 				ShotN = 1;
 				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("front_%s.png"), *X->MapId), true, false);
 			}
-			else if (ShotT > 10.f)
+			else if (ShotT > 9.6f && ShotN == 1)
+			{
+				// the same view without the menu, for the map's own card
+				ShotN = 2;
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("card_%s.png"), *X->MapId), false, false);
+			}
+			else if (ShotT > 10.2f)
 			{
 				NextOnTour();
 			}
@@ -2413,7 +2419,7 @@ void ABSPlayerController::TickSoak(float Dt)
 }
 
 /** Pictures of single things, taken on the first map of a tour. */
-static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("pose_0"), TEXT("pose_1"), TEXT("pose_2"), TEXT("pose_3"), TEXT("ak"), TEXT("karambit"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("menu"), TEXT("menu_0"), TEXT("menu_1"), TEXT("menu_2"), TEXT("menu_3"), TEXT("menu_4"), TEXT("menu_50"), TEXT("menu_51"), TEXT("menu_52"), TEXT("menu_53"), TEXT("look"), TEXT("t_store:eclipse"), TEXT("t_case:kar_fade"), TEXT("t_case2"), TEXT("t_case3"), TEXT("t_look:awp_dragon"), TEXT("t_market"), TEXT("coin") };
+static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("pose_0"), TEXT("pose_1"), TEXT("pose_2"), TEXT("pose_3"), TEXT("ak"), TEXT("karambit"), TEXT("inspect"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("menu"), TEXT("menu_0"), TEXT("menu_1"), TEXT("menu_2"), TEXT("menu_3"), TEXT("menu_4"), TEXT("menu_50"), TEXT("menu_51"), TEXT("menu_52"), TEXT("menu_53"), TEXT("look"), TEXT("t_store:eclipse"), TEXT("t_case:kar_fade"), TEXT("t_case2"), TEXT("t_case3"), TEXT("t_look:awp_dragon"), TEXT("t_market"), TEXT("coin") };
 
 void ABSPlayerController::TickShots(float Dt)
 {

@@ -149,6 +149,12 @@ void ABSCharacter::ShowHeld()
 		Rig->Hold(Held, IsCT());
 		Rig->Play(TEXT("draw"));
 	}
+	else if (Team != 255 && !IsRunningDedicatedServer())
+	{
+		// everybody's hands are ready before anyone looks through his eyes, so changing to his view costs nothing
+		Rig->Show(false);
+		Rig->Hold(Held, IsCT());
+	}
 	Repaint();
 	ThrowT = 0.f;
 }

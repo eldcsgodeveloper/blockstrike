@@ -120,12 +120,13 @@ def cablecar():   # one cabin on 24 m of rope
     box(m,SW_,-1.28,y,-.88,1.28,y+.12,.88,bev=.06)
 def lights():   # bulbs over a street, 6 m
     m=new('K_lights'); f=lambda t:np.array([(t-.5)*6,-.5*(1-(2*t-1)**2),0]); tube(m,DK,[f(t) for t in np.linspace(0,1,21)],.008,seg=5)
-    for i in range(12): p=f((i+.5)/12); lathe(m,DK,[(.02,0),(.02,.06),(0,.06)],seg=6); m.tf(t=p-[0,.06,0],since=len(m.L)-1); lathe(m,BU,[(0,-.09),(.03,-.075),(.038,-.045),(.02,0)],seg=8); m.tf(t=p-[0,.05,0],since=len(m.L)-1)
+    for i in range(12): p=f((i+.5)/12); k0=len(m.L); lathe(m,DK,[(.02,-.01),(.02,.05),(0,.05)],seg=6); lathe(m,BU,[(0,-.09),(.03,-.075),(.038,-.045),(.02,0)],seg=8); m.tf(t=p-[0,.05,0],since=k0)
 def lanterns():   # paper lanterns
     m=new('K_lanterns'); f=lambda t:np.array([(t-.5)*6,-.45*(1-(2*t-1)**2),0]); tube(m,DK,[f(t) for t in np.linspace(0,1,21)],.008,seg=5); C=[(1,.16,.08),(1,.62,.12),(.2,.5,1),(.35,1,.4),(1,.9,.75)]
     for i in range(7):
-        p=f((i+.5)/7)-[0,.3,0]; r=.17; lathe(m,LN,[(.09,-.2)]+[(r*math.cos(a),.19*math.sin(a)) for a in np.linspace(-1,1,9)]+[(.09,.2)],seg=14,col=C[i%5]); m.tf(t=p,since=len(m.L)-1)
-        for y in (-.21,.19): lathe(m,DK,[(0,y-.015),(.095,y-.015),(.095,y+.02),(0,y+.02)],seg=10); m.tf(t=p,since=len(m.L)-1)
+        p=f((i+.5)/7)-[0,.3,0]; r=.17; k0=len(m.L); lathe(m,LN,[(.09,-.2)]+[(r*math.cos(a),.19*math.sin(a)) for a in np.linspace(-1,1,9)]+[(.09,.2)],seg=14,col=C[i%5])
+        for y in (-.21,.19): lathe(m,DK,[(0,y-.015),(.095,y-.015),(.095,y+.02),(0,y+.02)],seg=10)
+        m.tf(t=p,since=k0)
         tube(m,DK,[p+[0,.2,0],p+[0,.31,0]],.005,seg=4)
 def washing():
     m=new('K_washing'); f=lambda t:np.array([(t-.5)*6,-.22*(1-(2*t-1)**2),0]); tube(m,DK,[f(t) for t in np.linspace(0,1,15)],.007,seg=4); R=rnd(12); x=.12
@@ -187,4 +188,4 @@ def build2():
         m=new(b); m.put(K[a],k=(1,1.5,1)); 
         for q in m.L: q[0]=SW_
 EM=lambda c,k:dict(plain([.8,.8,.8],.6),em=[v*k for v in c])
-MATS2={CO:surf('concrete_wall_008',[1.1,1.1,1.05]),CR:surf('corrugated_iron_02',[1.,1.,1.]),SL:plain([.42,.44,.45],.52,.3),BK:surf('plaster_brick_01',[1.25,1.15,1.05]),RF:surf('worn_plaster_wall',[1.9,.85,.5]),RF+'g':surf('worn_plaster_wall',[.55,.72,.62]),SW_:plain([.86,.89,.94],.75),LF:dict(surf('x',[1.35,1.35,1.35]),map='k_leaves',nor=None,arm=None,surf=0,rough=.75,mode='masked',two=True),BU:EM((1,.72,.4),6.),LN:EM((1,1,1),3.),LN+'r':plain([.55,.06,.05],.35),GL:plain([.03,.04,.05],.08)}
+MATS2={CO:surf('concrete_wall_008',[1.1,1.1,1.05]),CR:surf('corrugated_iron_02',[1.,1.,1.]),SL:plain([.42,.44,.45],.52,.3),BK:surf('damaged_plaster',[1.65,1.25,.88]),RF:surf('worn_plaster_wall',[1.9,.85,.5]),RF+'g':surf('worn_plaster_wall',[.55,.72,.62]),SW_:plain([.86,.89,.94],.75),LF:dict(surf('x',[1.35,1.35,1.35]),map='k_leaves',nor=None,arm=None,surf=0,rough=.75,mode='masked',two=True),BU:EM((1,.72,.4),6.),LN:dict(EM((1,1,1),3.),glow=1.6),LN+'r':plain([.55,.06,.05],.35),GL:plain([.03,.04,.05],.08)}

@@ -305,6 +305,25 @@ void UBSRig::Pose(const FClip& C, float Frame, float Mix)
 		}
 		Out[Map[I]] = X;
 	}
+	if (Item == BSGuns::Karambit && Now != TEXT("stab") && Arms->GetSkinnedAsset())
+	{
+		// the wrist turns so far here that the sleeve wrung itself thin at the elbow: let the upper sleeve follow the forearm
+		const FReferenceSkeleton& R = Arms->GetSkinnedAsset()->GetRefSkeleton();
+		for (const TCHAR* Side : { TEXT("Left"), TEXT("Right") })
+		{
+			const int32 Up = R.FindBoneIndex(FName(*FString::Printf(TEXT("%sArm"), Side))), Fore = R.FindBoneIndex(FName(*FString::Printf(TEXT("%sForeArm"), Side)));
+			if (!Out.IsValidIndex(Up) || !Out.IsValidIndex(Fore) || R.GetParentIndex(Fore) != Up)
+			{
+				continue;
+			}
+			const FTransform Rest = R.GetRefBonePose()[Fore];
+			// in the space of the upper arm's parent
+			FTransform F = Out[Fore] * Out[Up];
+			F.SetScale3D(FVector::OneVector);
+			Out[Up] = Rest.Inverse() * F;
+			Out[Fore] = Rest;
+		}
+	}
 	Arms->MarkRefreshTransformDirty();
 	Arms->RefreshBoneTransforms();
 	for (int32 I = 0; I < Np && Parts.IsValidIndex(I); ++I)
