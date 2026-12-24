@@ -5,6 +5,7 @@
 #include "BSOnline.h"
 #include "BSProfile.h"
 #include "BSShow.h"
+#include "BSUpdate.h"
 #include "BSWidgets.h"
 #include "BSWorld.h"
 #include "Engine/Engine.h"
@@ -405,6 +406,39 @@ void SBSMenu::Construct(const FArguments& Args)
 	if (bIn)
 	{
 		Nav->AddSlot().AutoHeight().Padding(16.f, 30.f, 0.f, 0.f)[Code()];
+	}
+	else
+	{
+		// a newer version: one press fetches it, and the bar fills as it goes
+		auto Up = [this]() { return UBSUpdate::Get(Owner.Get()); };
+		Nav->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(16.f, 34.f, 0.f, 0.f)
+		[
+			SNew(SBox).WidthOverride(214.f).HeightOverride(48.f)
+			.Visibility_Lambda([Up]() { const UBSUpdate* U = Up(); return U && !U->Label().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				SNew(SBSPress).Hot(FLinearColor::Transparent).HAlign(HAlign_Center).VAlign(VAlign_Center)
+				.Do([this, Up]() { UBSUpdate* U = Up(); if (U && !U->Busy()) { Click(); U->Go(); } })
+				.Back([Up](FBSPen& P, float Heat)
+				{
+					const UBSUpdate* U = Up();
+					const bool bBusy = U && U->Busy();
+					P.Box(0.f, 0.f, P.S.X, P.S.Y, bBusy ? BSHex(0x0c0d0e, 0.85f) : BSMix(Sand, Bright, 0.25f * Heat));
+					if (bBusy) { P.Next(); P.Box(0.f, P.S.Y - 4.f, P.S.X, 4.f, BSHex(0xffffff, 0.12f)); P.Next(); P.Box(0.f, P.S.Y - 4.f, P.S.X * U->Part(), 4.f, Sand); }
+				})
+				[
+					SNew(STextBlock).Font(Get(18.f, C6, 40)).Text_Lambda([Up]() { const UBSUpdate* U = Up(); return FText::FromString(U ? U->Label() : FString()); })
+					.ColorAndOpacity_Lambda([Up]() { const UBSUpdate* U = Up(); return FSlateColor(U && U->Busy() ? Ink : BSHex(0x14130f)); })
+				]
+			]
+		];
+		Nav->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(16.f, 8.f, 0.f, 0.f)
+		[
+			SNew(SBox).WidthOverride(214.f)
+			[
+				SNew(STextBlock).Font(Get(13.f, B5)).ColorAndOpacity(BSHex(0xa9a69b)).AutoWrapText(true)
+				.Text_Lambda([Up]() { const UBSUpdate* U = Up(); return FText::FromString(!U ? FString() : U->State() == UBSUpdate::EState::Failed ? U->Problem : U->State() == UBSUpdate::EState::Ready && U->Megabytes > 0 ? (U->Notes.IsEmpty() ? FString() : U->Notes + TEXT("\n")) + FString::Printf(TEXT("About %d MB"), U->Megabytes) : FString()); })
+			]
+		];
 	}
 	const UBSOnline* Epic = UBSOnline::Get(Owner.Get());
 	if (bIn && As->bHosting && !(Epic && const_cast<UBSOnline*>(Epic)->HasKeys()))
@@ -1038,7 +1072,8 @@ void SBSMenu::Test(const FString& What)
 	}
 	Shut();
 	Case.Empty();
-	if (Kind == TEXT("page")) { Go(FCString::Atoi(*Id)); }
+	if (Kind == TEXT("update")) { Go(Play); if (UBSUpdate* U = UBSUpdate::Get(Owner.Get())) { U->Pretend(Id == TEXT("1") ? UBSUpdate::EState::Ready : UBSUpdate::EState::Fetching, 0.42f); } }
+	else if (Kind == TEXT("page")) { Go(FCString::Atoi(*Id)); }
 	else if (Kind == TEXT("set")) { Sub = FCString::Atoi(*Id); Go(Settings); }
 	else if (Kind == TEXT("maps")) { Go(Play); bMaps = true; }
 	else if (Kind == TEXT("slot")) { Slot = Id; Go(Loadout); }
@@ -1646,7 +1681,7 @@ SBSMenu::W SBSMenu::SetCross()
 SBSMenu::W SBSMenu::SetAbout()
 {
 	const TCHAR* Text = TEXT("Sounds: The Free Firearm Sound Library (CC0). \"Oculus Audio Pack 01\" by Oculus VR, LLC, licensed under CC BY 4.0 (creativecommons.org/licenses/by/4.0), edited. Kenney and other CC0 packs.\n\nSurfaces, skies and scanned props: Poly Haven (CC0).\n\nLetters: Barlow by Jeremy Tribby, SIL Open Font License 1.1.\n\nMade with Unreal Engine. Unreal is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. Unreal Engine, Copyright 1998 - 2026, Epic Games, Inc. All rights reserved.");
-	return SNew(SBox).WidthOverride(900.f).HAlign(HAlign_Left)[SNew(SBox).WidthOverride(900.f)[Wrap(Text, Get(16.f, B4), Soft)]];
+	return SNew(SBox).WidthOverride(900.f).HAlign(HAlign_Left)[SNew(SBox).WidthOverride(900.f)[Wrap(FString(TEXT("Version ")) + UBSUpdate::Mine() + TEXT("\n\n") + Text, Get(16.f, B4), Soft)]];
 }
 
 // ---------------------------------------------------------------- starting and joining

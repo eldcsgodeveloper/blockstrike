@@ -137,7 +137,7 @@ void UBSAssets::WarmFinish(const FString& Skin, const FString& Gun)
 
 void UBSAssets::OnNetError(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Text)
 {
-	LastProblem = Text.IsEmpty() ? FString(TEXT("Lost the connection.")) : Text;
+	LastProblem = Type == ENetworkFailure::OutdatedClient || Type == ENetworkFailure::OutdatedServer ? FString(TEXT("You and the host have different versions. Update both games.")) : Text.IsEmpty() ? FString(TEXT("Lost the connection.")) : Text;
 	bInMatch = false;
 	bHosting = false;
 }

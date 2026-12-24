@@ -939,7 +939,7 @@ void ABSGameMode::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	ABSGameState* S = Gs();
-	if (!S || !bOpen)
+	if (!S || !bOpen || bEmpty) // the menu's empty map is no match: it has no end, no winner and no coins
 	{
 		return;
 	}
@@ -2168,7 +2168,7 @@ void ABSPlayerController::TickNet(float Dt)
 /** Tour only: every page of the menu, one after the other. */
 void ABSPlayerController::TickPages()
 {
-	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("look:mw_awp_opal"), TEXT("look:mw_ak_deep"), TEXT("look:mw_m4_wave"), TEXT("look:mw_m4_carbon"), TEXT("look:mw_dg_rose"), TEXT("look:mw_ak_turned"), TEXT("look:mw_awp_meteor"), TEXT("look:mw_awp_jade"), TEXT("look:mw_dg_titan"), TEXT("look:mw_kar_damascus"), TEXT("look:mw_bf_abalone"), TEXT("look:mw_st_opal"), TEXT("look:awp_dragon"), TEXT("look:ak_fire"), TEXT("look:m4_reactor"), TEXT("look:deagle_kintsugi"), TEXT("look:kar_fade"), TEXT("look:ak_"), TEXT("case:kar_fade"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3") };
+	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:mw_awp_opal"), TEXT("look:mw_ak_deep"), TEXT("look:mw_m4_wave"), TEXT("look:mw_m4_carbon"), TEXT("look:mw_dg_rose"), TEXT("look:mw_ak_turned"), TEXT("look:mw_awp_meteor"), TEXT("look:mw_awp_jade"), TEXT("look:mw_dg_titan"), TEXT("look:mw_kar_damascus"), TEXT("look:mw_bf_abalone"), TEXT("look:mw_st_opal"), TEXT("look:awp_dragon"), TEXT("look:ak_fire"), TEXT("look:m4_reactor"), TEXT("look:deagle_kintsugi"), TEXT("look:kar_fade"), TEXT("look:ak_"), TEXT("case:kar_fade"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3") };
 	const float Each = 1.7f, At = ShotT - 8.f;
 	const int32 K = FMath::FloorToInt32(At / Each);
 	if (At < 0.f || !Menu.IsValid())

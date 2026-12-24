@@ -72,7 +72,11 @@ UBSOnline* UBSOnline::Get(const UObject* Context)
 static bool ReadKeys(TMap<FString, FString>& Out)
 {
 	TArray<FString> Lines;
-	FFileHelper::LoadFileToStringArray(Lines, *(FPaths::ProjectContentDir() / TEXT("Online/EpicKeys.ini")));
+	// a packaged copy has them in a file of its own, outside the archives, so an update never carries them
+	if (!FFileHelper::LoadFileToStringArray(Lines, *(FPaths::ProjectContentDir() / TEXT("Online/epic.key"))))
+	{
+		FFileHelper::LoadFileToStringArray(Lines, *(FPaths::ProjectContentDir() / TEXT("Online/EpicKeys.ini")));
+	}
 	for (const FString& L : Lines)
 	{
 		FString K, V;
