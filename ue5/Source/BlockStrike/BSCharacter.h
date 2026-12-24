@@ -62,6 +62,10 @@ public:
 	/** What is in his hands: an index into BSGuns::List. */
 	UPROPERTY(ReplicatedUsing = OnRep_Held) uint8 Held = BSGuns::AK;
 	UPROPERTY(Replicated) FVector_NetQuantizeNormal DeathDir = FVector::ForwardVector;
+	/** Where the last bullet hit him, and how hard; above 110 is a blast. */
+	UPROPERTY(Replicated) FVector_NetQuantize DeathAt = FVector::ZeroVector;
+	UPROPERTY(Replicated) uint8 DeathForce = 60;
+	float Limp = 0.f, ReloadT = 0.f;
 	UPROPERTY(Replicated) bool bHasBomb = false;
 	/** The rifle picked up off the ground keeps the finish it had: which one, and what it wears. */
 	UPROPERTY(ReplicatedUsing = OnRep_Found) uint8 FoundGun = 255;
@@ -69,6 +73,8 @@ public:
 	UFUNCTION() void OnRep_Found() { Repaint(); }
 	/** The finish on one of his weapons. */
 	FString Wears(int32 Item) const;
+	/** For tests: he falls as if shot in this bone. */
+	void Drop(const FVector& Dir, FName Bone, uint8 Force);
 	/** Every machine builds the map for itself, so the floor has no name the others know. A soldier therefore never
 	    stands "on" anything as far as the network is concerned; otherwise the host's corrections would be thrown away. */
 	using ACharacter::SetBase;
@@ -113,6 +119,7 @@ public:
 	UFUNCTION(Server, Reliable) void ServerReload();
 	UFUNCTION(Server, Reliable) void ServerEquip(uint8 Index);
 	UFUNCTION(NetMulticast, Unreliable) void MultiSwing();
+	UFUNCTION(NetMulticast, Unreliable) void MultiToss();
 	UFUNCTION(Client, Reliable) void ClientHurt(FVector_NetQuantize From);
 	UFUNCTION(Server, Reliable) void ServerPick(ABSDrop* What, uint8 OldGun, uint8 OldMag, uint8 OldReserve);
 	UFUNCTION(Client, Reliable) void ClientGive(uint8 Gun, uint8 Mag, uint8 Reserve);
@@ -122,7 +129,6 @@ public:
 	void Take(ABSDrop* D);
 
 	void SetTeam(uint8 T);
-	static FName Pose(const FVector& V, const FRotator& Facing, bool bGround, bool bCrouch, bool bReload, int32 Slot, float& Rate);
 	/** Counts his shots, for the kill cam. */
 	uint8 ShotCount = 0;
 	/** Puts the owner's finish on what he holds. */
@@ -155,6 +161,9 @@ private:
 	int32 LastSlot = 1, ScopeWas = 0, SwingN = 0;
 	float ServerSwing = 0.f, ThrowT = 0.f;
 	float NextFire = 0.f, LastShot = -9.f, JumpAsked = 0.f, LandT = -9.f, EyeH = 172.f, Kick = 0.f, KickRot = 0.f, Bob = 0.f, StepT = 0.f, FlashT = 0.f, DeadT = 0.f, ServerNext = 0.f, CaseT = -1.f;
-	FVector2D Sway = FVector2D::ZeroVector;
+	FVector2D Sway = FVector2D::ZeroVector, SwayV = FVector2D::ZeroVector;
+	FVector Drift = FVector::ZeroVector;
+	float LastFeet = 0.f, StepOff = 0.f, Land = 0.f, LandV = 0.f, FallV = 0.f, Stride = 0.f, KickRoll = 0.f;
+	bool bWasOn = true;
 	FRotator LastRot = FRotator::ZeroRotator, Punch = FRotator::ZeroRotator;
 };

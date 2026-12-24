@@ -88,6 +88,10 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 			Fx->Muzzle(O + Fw * 125.f + Rt * 16.f - FVector(0.f, 0.f, 12.f), Fw, M.Held, bEyes);
 			Fx->Tracer(O + Fw * 80.f + Rt * 18.f - FVector(0.f, 0.f, 15.f), End);
 		}
+		if (UBSAnim* Kicked = Cast<UBSAnim>(Body->GetAnimInstance()))
+		{
+			Kicked->Shot();
+		}
 		As->Play(this, FString(bEyes ? TEXT("own_") : TEXT("near_")) + G.Snd, O, 0.8f, bEyes, 9000.f);
 		if (bEyes)
 		{
@@ -105,14 +109,18 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 		if (!bDown)
 		{
 			bDown = true;
-			An->Play(As->Clip(M.Team == 1, TEXT("dieB")), 1.f, false, 0.1f);
+			An->Fall(As->Clip(M.Team == 1, TEXT("dieB")));
 		}
 		return;
 	}
-	float Rate = 1.f;
-	const FName Clip = ABSCharacter::Pose(V, FRotator(0.f, M.Look.Yaw, 0.f), M.bGround, M.bCrouch, M.bReload, G.Slot, Rate);
-	An->Play(As->Clip(M.Team == 1, Clip), Rate, true);
-	An->Move(float(FRotator::NormalizeAxis(M.Look.Pitch)), FRotator(0.f, M.Look.Yaw, 0.f).UnrotateVector(V) / 100.f, M.bGround, Dt);
+	ReloadT = M.bReload ? ReloadT + Dt : 0.f;
+	FBSMotion X;
+	X.bCT = M.Team == 1; X.bGround = M.bGround; X.bCrouch = M.bCrouch;
+	X.Pitch = float(FRotator::NormalizeAxis(M.Look.Pitch)); X.Yaw = float(M.Look.Yaw);
+	X.Vel = V;
+	X.Item = FMath::Min<int32>(M.Held, BSGuns::Num - 1);
+	X.Reload = M.bReload && G.Reload > 0.f ? FMath::Min(1.f, ReloadT / G.Reload) : -1.f;
+	An->Drive(As, X, Dt);
 }
 
 // ---------------------------------------------------------------- the tape

@@ -96,6 +96,8 @@ void ABSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ABSCharacter, bDead);
 	DOREPLIFETIME(ABSCharacter, bReloading);
 	DOREPLIFETIME(ABSCharacter, DeathDir);
+	DOREPLIFETIME(ABSCharacter, DeathAt);
+	DOREPLIFETIME(ABSCharacter, DeathForce);
 	DOREPLIFETIME(ABSCharacter, bHasBomb);
 	DOREPLIFETIME(ABSCharacter, FoundGun);
 	DOREPLIFETIME(ABSCharacter, Found);
@@ -317,6 +319,7 @@ void ABSCharacter::ServerThrow_Implementation(uint8 Kind, FVector_NetQuantize10 
 		return;
 	}
 	--Nades[Kind - BSGuns::HE];
+	MultiToss();
 	ABSNade::Throw(this, Kind, At, FVector(V).GetClampedToMaxSize(2900.f));
 }
 
@@ -483,8 +486,22 @@ void ABSCharacter::Swing(bool bHard)
 	}
 }
 
+void ABSCharacter::MultiToss_Implementation()
+{
+	UBSAnim* An = Cast<UBSAnim>(GetMesh()->GetAnimInstance());
+	UBSAssets* As = UBSAssets::Get(this);
+	if (An && As && !bDead)
+	{
+		An->Toss(As->Clip(IsCT(), TEXT("throw")));
+	}
+}
+
 void ABSCharacter::MultiSwing_Implementation()
 {
+	if (UBSAnim* An = Cast<UBSAnim>(GetMesh()->GetAnimInstance()))
+	{
+		An->Swing();
+	}
 	UBSAssets* As = UBSAssets::Get(this);
 	if (As && !IsLocallyControlled())
 	{
@@ -761,6 +778,7 @@ void ABSCharacter::Fire()
 
 	Kick = FMath::Min(Kick + G.Kick, 0.12f);
 	KickRot = FMath::Min(KickRot + G.KickRot, 0.32f);
+	KickRoll = FMath::FRandRange(-9.f, 9.f);
 	Rig->Play(TEXT("fire"));
 	if (G.bSniper && Scope)
 	{
@@ -803,6 +821,7 @@ void ABSCharacter::ServerFire_Implementation(FVector_NetQuantize Start, FVector_
 			const FVector To = (GetActorLocation() - Victim->GetActorLocation()).GetSafeNormal2D();
 			const bool bBack = (Victim->GetActorForwardVector() | To) < -0.3f;
 			Victim->DeathDir = -To;
+			Victim->DeathAt = Victim->GetActorLocation() + FVector(0.f, 0.f, 40.f);
 			Victim->MultiHit(Victim->GetActorLocation() + FVector(0.f, 0.f, 30.f), -To, false);
 			Victim->Hurt(Part == 5 ? (bBack ? 180.f : 65.f) : (bBack ? 90.f : 40.f), this, false, Held, 0);
 		}
@@ -828,6 +847,8 @@ void ABSCharacter::ServerFire_Implementation(FVector_NetQuantize Start, FVector_
 		{
 			const float Fall = FMath::Pow(G.Falloff, Far / 1200.f) * P.Power;
 			Victim->DeathDir = D;
+			Victim->DeathAt = End;
+			Victim->DeathForce = uint8(FMath::Clamp(G.Damage * 0.9f, 40.f, 110.f));
 			Victim->MultiHit(End, D, Part == 2);
 			Victim->Hurt(FMath::RoundToFloat(G.Damage * Fall * (Part == 2 ? 4.f : Part == 3 ? 0.75f : 1.f)), this, Part == 2, Held, Flags);
 		}
@@ -836,6 +857,10 @@ void ABSCharacter::ServerFire_Implementation(FVector_NetQuantize Start, FVector_
 
 void ABSCharacter::MultiFire_Implementation(FVector_NetQuantize Start, FVector_NetQuantize End, FVector_NetQuantizeNormal Normal, uint8 Kind, bool bSolid)
 {
+	if (UBSAnim* An = Cast<UBSAnim>(GetMesh()->GetAnimInstance()))
+	{
+		An->Shot();
+	}
 	// whoever fired has already shown it to himself
 	if (IsLocallyControlled())
 	{
@@ -862,6 +887,10 @@ void ABSCharacter::MultiHit_Implementation(FVector_NetQuantize At, FVector_NetQu
 		{
 			Fx->Blood(At, Dir, bHead);
 		}
+	}
+	if (UBSAnim* An = Cast<UBSAnim>(GetMesh()->GetAnimInstance()))
+	{
+		An->Flinch(bHead, GetActorRotation().UnrotateVector(FVector(Dir)));
 	}
 	Punch = FRotator(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f) * (bHead ? 5.f : 2.2f);
 }
@@ -910,6 +939,16 @@ void ABSCharacter::ClientHurt_Implementation(FVector_NetQuantize From)
 	}
 }
 
+void ABSCharacter::Drop(const FVector& Dir, FName Bone, uint8 Force)
+{
+	DeathDir = Dir;
+	DeathAt = GetMesh()->GetSocketLocation(Bone);
+	DeathForce = Force;
+	Health = 0.f;
+	bDead = true;
+	OnRep_Dead();
+}
+
 void ABSCharacter::OnRep_Dead()
 {
 	if (!bDead)
@@ -927,18 +966,54 @@ void ABSCharacter::OnRep_Dead()
 	{
 		As->Play(this, TEXT("body_die"), GetActorLocation(), 0.9f, false, 3000.f);
 		USkeletalMeshComponent* M = GetMesh();
+		UBSAnim* An = Cast<UBSAnim>(M->GetAnimInstance());
+		const FVector Dir = FVector(DeathDir), Local = GetActorRotation().UnrotateVector(Dir);
+		// the recorded fall is what his muscles still try to do; the body itself is loose
+		if (An)
+		{
+			An->Fall(As->Clip(IsCT(), Local.X < 0.f ? TEXT("dieB") : TEXT("dieF")));
+		}
 		if (M->GetPhysicsAsset())
 		{
-			// the body falls by itself, pushed the way the bullet went
+			const float Force = FMath::Max<float>(DeathForce, 40.f) / 100.f;
 			M->SetCollisionProfileName(TEXT("Ragdoll"));
 			M->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			M->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+			M->bUpdateJointsFromAnimation = true;
 			M->SetSimulatePhysics(true);
-			M->SetPhysicsLinearVelocity(GetVelocity() * 0.6f);
-			M->AddImpulse(FVector(DeathDir) * 260.f + FVector(0.f, 0.f, 60.f), TEXT("Spine1"), true);
-		}
-		else if (UBSAnim* An = Cast<UBSAnim>(GetMesh()->GetAnimInstance()))
-		{
-			An->Play(As->Clip(IsCT(), FMath::RandBool() ? TEXT("dieB") : TEXT("dieF")), 1.f, false, 0.1f);
+			M->SetLinearDamping(0.12f);
+			M->SetAngularDamping(1.6f);
+			M->SetAllMotorsAngularPositionDrive(true, true);
+			Limp = 1.f;
+			M->SetPhysicsLinearVelocity(GetVelocity() * 0.85f);
+			if (DeathForce > 110)
+			{
+				// a blast lifts all of him
+				M->AddImpulseToAllBodiesBelow(Dir * 420.f + FVector(0.f, 0.f, 330.f), NAME_None, true, true);
+				M->SetPhysicsAngularVelocityInDegrees(FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 260.f, false, TEXT("Hips"));
+			}
+			else
+			{
+				// the bullet throws the part that it hit, and the rest follows
+				FName Hit = TEXT("Spine1");
+				float Best = 60.f * 60.f;
+				for (const TCHAR* N : { TEXT("Head"), TEXT("Spine2"), TEXT("Spine1"), TEXT("Hips"), TEXT("LeftArm"), TEXT("RightArm"), TEXT("LeftUpLeg"), TEXT("RightUpLeg"), TEXT("LeftLeg"), TEXT("RightLeg") })
+				{
+					const float D2 = float(FVector::DistSquared(M->GetSocketLocation(N), FVector(DeathAt)));
+					if (D2 < Best && M->GetBodyInstance(N))
+					{
+						Best = D2;
+						Hit = N;
+					}
+				}
+				const bool bHead = Hit == TEXT("Head"), bLeg = Hit.ToString().Contains(TEXT("Leg"));
+				M->AddImpulse(Dir * (bHead ? 420.f : bLeg ? 340.f : 330.f) * Force + FVector(0.f, 0.f, bHead ? 50.f : 20.f), Hit, true);
+				M->AddImpulseToAllBodiesBelow(Dir * (bHead ? 45.f : bLeg ? 25.f : 85.f) * Force, NAME_None, true, true);
+				if (bLeg)
+				{
+					M->AddImpulse(Dir * -60.f - FVector(0.f, 0.f, 60.f), TEXT("Spine2"), true); // the leg goes from under him
+				}
+			}
 		}
 	}
 }
@@ -1119,8 +1194,42 @@ void ABSCharacter::TickView(float Dt)
 		return;
 	}
 	EyeH = FMath::FInterpTo(EyeH, IsCrouched() ? 118.f : 172.f, Dt, 12.f);
+	const bool bGround = GetCharacterMovement()->IsMovingOnGround();
+	// stairs and kerbs: the body steps up at once, the eyes follow
+	const float FeetZ = float(GetActorLocation().Z) - GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), Up = FeetZ - LastFeet;
+	LastFeet = FeetZ;
+	if (bGround && bWasOn && FMath::Abs(Up) > 1.5f && FMath::Abs(Up) < 60.f)
+	{
+		StepOff = FMath::Clamp(StepOff - Up, -45.f, 45.f);
+	}
+	StepOff = FMath::FInterpTo(StepOff, 0.f, Dt, 13.f);
+	// a landing goes through the knees and the arms
+	if (bGround && !bWasOn)
+	{
+		LandV -= FMath::Clamp(-FallV * 0.2f, 0.f, 150.f);
+	}
+	FallV = bGround ? 0.f : float(GetVelocity().Z);
+	bWasOn = bGround;
+	const FVector L = GetActorRotation().UnrotateVector(GetVelocity()) / 600.f;
+	const FRotator Turn = (Look - LastRot).GetNormalized();
+	LastRot = Look;
+	const float PerS = Dt > 0.0001f ? 1.f / Dt : 0.f;
+	const FVector2D Want(FMath::Clamp(-float(Turn.Yaw) * PerS * 0.0065f, -3.4f, 3.4f), FMath::Clamp(-float(Turn.Pitch) * PerS * 0.0065f, -3.f, 3.f));
+	{
+		// springs, in small steps so they behave the same at any frame rate
+		int32 N = FMath::Clamp(FMath::CeilToInt32(Dt / 0.006f), 1, 12);
+		const float H = FMath::Min(Dt, 0.07f) / N;
+		for (; N > 0; --N)
+		{
+			SwayV += ((Want - Sway) * 150.f - SwayV * 17.f) * H;
+			Sway += SwayV * H;
+			LandV += (-Land * 210.f - LandV * 19.f) * H;
+			Land += LandV * H;
+		}
+	}
+	Drift = FMath::VInterpTo(Drift, bGround ? L : FVector(L.X * 0.4f, L.Y * 0.4f, FMath::Clamp(float(L.Z), -1.f, 1.f)), Dt, 7.f);
 	const FVector Jolt = Shake > 0.f ? FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 7.f * Shake * Shake : FVector::ZeroVector;
-	Camera->SetRelativeLocation(FVector(0.f, 0.f, EyeH - GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) + Jolt);
+	Camera->SetRelativeLocation(FVector(0.f, 0.f, EyeH + StepOff + Land * 0.55f - GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) + Jolt);
 	float RP, RY;
 	Pattern(Shot, RP, RY);
 	Camera->SetWorldRotation(FRotator(FMath::Clamp(float(FRotator::NormalizeAxis(Look.Pitch)) + RP * 0.5f + Punch.Pitch, -89.f, 89.f), Look.Yaw + RY * 0.5f + Punch.Yaw, Jolt.X * 0.2f));
@@ -1137,67 +1246,16 @@ void ABSCharacter::TickView(float Dt)
 	// the hands do the work; this only lets the gun trail the mouse, move with the steps and take the shock of a shot
 	Kick = FMath::FInterpTo(Kick, 0.f, Dt, 11.f);
 	KickRot = FMath::FInterpTo(KickRot, 0.f, Dt, 9.f);
-	const FRotator Turn = (Look - LastRot).GetNormalized();
-	LastRot = Look;
-	const FVector2D Want(FMath::Clamp(-float(Turn.Yaw) * 0.5f, -3.f, 3.f), FMath::Clamp(-float(Turn.Pitch) * 0.5f, -3.f, 3.f));
-	Sway = FMath::Vector2DInterpTo(Sway, Want, Dt, 9.f);
-	const float Speed = GetVelocity().Size2D() / 600.f;
-	const bool bGround = GetCharacterMovement()->IsMovingOnGround();
-	Bob += Dt * (bGround ? 9.5f * FMath::Min(Speed, 1.f) : 0.f);
-	const float BobK = bGround ? FMath::Min(Speed, 1.f) : 0.f;
-	const float Breath = FMath::Sin(GetWorld()->GetTimeSeconds() * 1.6f) * 0.12f;
-	View->SetRelativeLocation(FVector(-Kick * 100.f * 0.35f, FMath::Sin(Bob) * 0.7f * BobK + Sway.X * 0.35f, -FMath::Abs(FMath::Cos(Bob)) * 0.8f * BobK + Breath + Sway.Y * 0.3f));
-	View->SetRelativeRotation(FRotator(KickRot * 6.f + Sway.Y, Sway.X, Sway.X * 1.4f));
-}
-
-/** Which move suits a speed, and how fast to play it. */
-FName ABSCharacter::Pose(const FVector& V, const FRotator& Facing, bool bGround, bool bCrouch, bool bReload, int32 Slot, float& Rate)
-{
-	const float Speed = V.Size2D();
-	FName Clip = TEXT("idle");
-	Rate = 1.f;
-	if (!bGround && FMath::Abs(V.Z) > 60.f)
-	{
-		Clip = TEXT("air");
-	}
-	else if (bCrouch)
-	{
-		Clip = Speed > 25.f ? TEXT("cwalk") : TEXT("cidle");
-		Rate = Speed > 25.f ? FMath::Clamp(Speed / 170.f, 0.5f, 1.6f) : 1.f;
-	}
-	else if (Speed > 25.f)
-	{
-		const FVector L = Facing.UnrotateVector(V.GetSafeNormal2D());
-		if (FMath::Abs(L.Y) > 0.8f)
-		{
-			Clip = L.Y > 0.f ? TEXT("right") : TEXT("left");
-			Rate = FMath::Clamp(Speed / 330.f, 0.5f, 1.8f);
-		}
-		else if (L.X < -0.3f)
-		{
-			Clip = TEXT("back");
-			Rate = FMath::Clamp(Speed / 300.f, 0.5f, 1.8f);
-		}
-		else
-		{
-			Clip = Speed > 350.f ? TEXT("run") : TEXT("walk");
-			Rate = Speed > 350.f ? FMath::Clamp(Speed / 540.f, 0.7f, 1.3f) : FMath::Clamp(Speed / 200.f, 0.5f, 1.5f);
-		}
-	}
-	else if (bReload)
-	{
-		Clip = TEXT("reload");
-	}
-	if (Slot != 1)
-	{
-		// one-handed versions of the same moves
-		const FString N = Clip.ToString();
-		if (N == TEXT("idle") || N == TEXT("walk") || N == TEXT("run") || N == TEXT("left") || N == TEXT("right"))
-		{
-			Clip = FName(*(TEXT("p") + N));
-		}
-	}
-	return Clip;
+	const float Speed = float(GetVelocity().Size2D()) / 600.f;
+	const float Clock = GetWorld()->GetTimeSeconds();
+	Stride = FMath::FInterpTo(Stride, bGround ? FMath::Min(Speed, 1.f) * (IsCrouched() ? 1.5f : 1.f) : 0.f, Dt, 9.f);
+	// in time with the footsteps: one step each 0.36 s at a run
+	Bob += Dt * 8.73f * FMath::Clamp(Speed, 0.35f, 1.2f);
+	const float Side = FMath::Sin(Bob), Fall = FMath::Cos(Bob * 2.f), Calm = Scope ? 0.f : 1.f - 0.6f * Stride;
+	const FVector2D Breath(FMath::Sin(Clock * 0.83f) * 0.07f * Calm, FMath::Sin(Clock * 1.6f) * 0.11f * Calm);
+	const float Low = Drift.X > 0.f ? float(Drift.X) : 0.f;
+	View->SetRelativeLocation(FVector(-Kick * 35.f - Low * 0.9f, Side * 0.75f * Stride + Sway.X * 0.32f - Drift.Y * 0.55f + Breath.X, Fall * 0.42f * Stride + Breath.Y + Sway.Y * 0.28f + Land * 0.22f - Low * 0.45f - Drift.Z * 0.9f));
+	View->SetRelativeRotation(FRotator(KickRot * 6.f + Sway.Y - Fall * 0.35f * Stride - Drift.Z * 1.6f + Land * 0.12f, Sway.X + Side * 0.45f * Stride, Sway.X * 1.5f + Side * 0.7f * Stride + Drift.Y * 2.2f + KickRoll * KickRot));
 }
 
 void ABSCharacter::TickBody(float Dt)
@@ -1207,6 +1265,18 @@ void ABSCharacter::TickBody(float Dt)
 	const bool bGround = GetCharacterMovement()->IsMovingOnGround();
 	const bool bMine = IsSeen();
 	UBSAssets* As = UBSAssets::Get(this);
+	if (bDead && Limp > 0.f)
+	{
+		// the last strength leaves him within a second
+		Limp = FMath::Max(0.f, Limp - Dt / 0.75f);
+		const float K = Limp * Limp;
+		GetMesh()->SetAllMotorsAngularDriveParams(9000.f * K, 700.f * K, 0.f);
+		if (Limp <= 0.f)
+		{
+			GetMesh()->SetAllMotorsAngularPositionDrive(false, false);
+			GetMesh()->SetAngularDamping(0.7f);
+		}
+	}
 	if (!As || bDead)
 	{
 		return;
@@ -1233,13 +1303,12 @@ void ABSCharacter::TickBody(float Dt)
 	{
 		return;
 	}
-	float Rate = 1.f;
-	const FName Clip = Pose(V, GetActorRotation(), bGround, IsCrouched(), bReloading, Def().Slot, Rate);
-	An->Play(As->Clip(IsCT(), Clip), Rate, true);
-	An->Move(float(FRotator::NormalizeAxis(LookRot().Pitch)), GetActorRotation().UnrotateVector(V) / 100.f, bGround, Dt);
-	if (Health < SeenHealth - 0.5f)
-	{
-		An->Flinch(SeenHealth - Health > 60.f);
-	}
-	SeenHealth = Health;
+	ReloadT = bReloading ? ReloadT + Dt : 0.f;
+	FBSMotion M;
+	M.bCT = IsCT(); M.bGround = bGround; M.bCrouch = IsCrouched(); M.bBusy = UseSince > 0.f;
+	M.Pitch = float(FRotator::NormalizeAxis(LookRot().Pitch)); M.Yaw = float(GetActorRotation().Yaw);
+	M.Vel = V;
+	M.Item = FMath::Min<int32>(Held, BSGuns::Num - 1);
+	M.Reload = bReloading && Def().Reload > 0.f ? FMath::Min(1.f, ReloadT / Def().Reload) : -1.f;
+	An->Drive(As, M, Dt);
 }

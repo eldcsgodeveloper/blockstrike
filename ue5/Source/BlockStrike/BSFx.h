@@ -34,10 +34,13 @@ public:
 	/** Something came apart: 0 cardboard, 1 pottery, 2 lamp, 3 wood, 4 glass. Size 1 is about half a metre. */
 	void Shatter(const FVector& At, uint8 Kind, float Size);
 	void Case(const FVector& At, const FVector& V, int32 Gun);
+	/** Shows one of everything for a moment, behind a black screen, so the graphics card has met it all before the first shot. */
+	void Light(const FVector& At, float Lumens, float Radius, float Life);
+	bool bDry = false;
+	void Rehearse(const FVector& Eye, const FVector& Look);
 	void Mark(const TCHAR* Material, const FVector& At, const FVector& Normal, float Size, float Life = 60.f);
 
 private:
-	void Light(const FVector& At, float Lumens, float Radius, float Life);
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Cards;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Cases;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Lamp;

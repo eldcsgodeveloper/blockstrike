@@ -1,6 +1,9 @@
 #include "BSAssets.h"
 #include "BSProfile.h"
 #include "BSWorld.h"
+#include "BSRig.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -43,6 +46,91 @@ void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		MapId = TEXT("dunes");
 	}
+	FString Line;
+	FParse::Value(FCommandLine::Get(), TEXT("BSMaps="), Line, false);
+	if (!IsRunningCommandlet() && !IsRunningDedicatedServer() && !Line.Contains(TEXT("cold")))
+	{
+		Warm();
+	}
+}
+
+bool UBSAssets::WarmStep(float Ms)
+{
+	const double T0 = FPlatformTime::Seconds();
+	const bool bWas = bProbe;
+	bProbe = false;
+	while (Queue.Num() || QueueFin.Num())
+	{
+		if (QueueFin.Num())
+		{
+			const TPair<FString, FString> F = QueueFin.Pop();
+			if (F.Value == TEXT("glove"))
+			{
+				Material(TEXT("M_Glove_") + F.Key);
+			}
+			else
+			{
+				Finished(F.Key, F.Value);
+			}
+		}
+		else
+		{
+			Load(Queue.Pop());
+		}
+		if ((FPlatformTime::Seconds() - T0) * 1000.0 > Ms)
+		{
+			break;
+		}
+	}
+	bProbe = bWas;
+	return !Queue.Num() && !QueueFin.Num();
+}
+
+void UBSAssets::Warm()
+{
+	IAssetRegistry& Reg = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	const TArray<FString> Dirs = { TEXT("/Game/BS/Sounds"), TEXT("/Game/BS/Soldiers"), TEXT("/Game/BS/Materials"), TEXT("/Game/BS/Mesh"), TEXT("/Game/BS/UI") };
+	Reg.ScanPathsSynchronous(Dirs);
+	TArray<FAssetData> All;
+	for (const FString& D : Dirs)
+	{
+		Reg.GetAssetsByPath(FName(*D), All, true);
+	}
+	TArray<FString> Paths;
+	for (const FAssetData& A : All)
+	{
+		const FString N = A.AssetName.ToString(), P = A.PackagePath.ToString();
+		const bool bMesh = P.EndsWith(TEXT("/Mesh")), bMat = P.EndsWith(TEXT("/Materials")), bUi = P.EndsWith(TEXT("/UI"));
+		if (bMesh ? N.StartsWith(TEXT("TP_")) || N.StartsWith(TEXT("FP_")) || N.StartsWith(TEXT("VM_")) || N == TEXT("P_smoke") || N == TEXT("P_he") || N == TEXT("P_flash") || N == TEXT("P_charge")
+			: bUi ? N.StartsWith(TEXT("ic_")) : bMat ? N.StartsWith(TEXT("MI_Mark")) || N == TEXT("M_Fx") || N == TEXT("M_Brass") || N == TEXT("M_Cloud") || N == TEXT("M_Crack") || N == TEXT("M_Finish") : P == TEXT("/Game/BS/Sounds") || P.StartsWith(TEXT("/Game/BS/Soldiers/")))
+		{
+			Paths.Add(A.PackageName.ToString());
+		}
+	}
+	for (const FString& P : Paths)
+	{
+		// how many takes each sound has, so nothing asks the disk later
+		FString Name, Num;
+		if (P.StartsWith(TEXT("/Game/BS/Sounds/")) && FPackageName::GetShortName(P).Split(TEXT("_"), &Name, &Num, ESearchCase::CaseSensitive, ESearchDir::FromEnd) && Num.IsNumeric())
+		{
+			int32& N = Takes.FindOrAdd(Name);
+			N = FMath::Min(8, FMath::Max(N, FCString::Atoi(*Num) + 1));
+		}
+	}
+	UBSRig::Warm();
+	Queue = MoveTemp(Paths);
+}
+
+void UBSAssets::WarmFinish(const FString& Skin, const FString& Gun)
+{
+	const FBSSkin* S = Skin.IsEmpty() ? nullptr : UBSProfile::Find(Skin);
+	const FString Key = S ? S->Id + TEXT("|") + Gun : FString();
+	if (!S || Asked.Contains(Key))
+	{
+		return;
+	}
+	Asked.Add(Key);
+	QueueFin.Emplace(S->Id, Gun);
 }
 
 void UBSAssets::OnNetError(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Text)
@@ -61,9 +149,14 @@ UObject* UBSAssets::Load(const FString& Path)
 	UObject* O = nullptr;
 	if (FPackageName::DoesPackageExist(Path))
 	{
+		const double T0 = FPlatformTime::Seconds();
 		O = StaticLoadObject(UObject::StaticClass(), nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path)));
+		if (bProbe && Slow.Len() < 600)
+		{
+			Slow += FString::Printf(TEXT(" %s(%.0f)"), *FPackageName::GetShortName(Path), (FPlatformTime::Seconds() - T0) * 1000.0);
+		}
 	}
-	if (!O)
+	if (!O && !Path.EndsWith(TEXT("_mask")))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Block Strike: missing asset %s"), *Path);
 	}
@@ -138,13 +231,8 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 	UGameplayStatics::PlaySoundAtLocation(Context, S, Loc, Volume, Pitch, 0.f, At);
 }
 
-void UBSAssets::Paint(UStaticMeshComponent* C, const FString& Skin, const FString& Gun)
+UMaterialInstanceDynamic* UBSAssets::Finished(const FString& Skin, const FString& Gun)
 {
-	const UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
-	if (!M)
-	{
-		return;
-	}
 	const FBSSkin* S = Skin.IsEmpty() ? nullptr : UBSProfile::Find(Skin);
 	UMaterialInstanceDynamic* D = nullptr;
 	if (S)
@@ -184,6 +272,17 @@ void UBSAssets::Paint(UStaticMeshComponent* C, const FString& Skin, const FStrin
 		}
 		D = Kept_;
 	}
+	return D;
+}
+
+void UBSAssets::Paint(UStaticMeshComponent* C, const FString& Skin, const FString& Gun)
+{
+	const UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
+	if (!M)
+	{
+		return;
+	}
+	UMaterialInstanceDynamic* D = Finished(Skin, Gun);
 	const TArray<FStaticMaterial>& L = M->GetStaticMaterials();
 	for (int32 I = 0; I < L.Num(); ++I)
 	{

@@ -23,6 +23,19 @@ public:
 	static UBSAssets* Get(const UObject* Context);
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
+	/** Lists every weapon, sound, move and effect, so they can be read before the match and not in the middle of a fight. */
+	void Warm();
+	/** Reads on for about this long; true when nothing is left. */
+	bool WarmStep(float Ms);
+	/** The same for one finish that somebody in this match wears. */
+	void WarmFinish(const FString& Skin, const FString& Gun);
+	/** What had to be fetched on the spot since this was last asked, for the frame test. */
+	FString TakeSlow() { FString S = MoveTemp(Slow); Slow.Reset(); return S; }
+	/** A test: measure frame times. */
+	bool bProbe = false;
+	/** A test: pictures of every move and of falls. */
+	bool bMotion = false;
+
 	UStaticMesh* Mesh(const FString& Name);
 	USkeletalMesh* Soldier(bool bCT);
 	USkeletalMesh* Skin(const FString& Name);
@@ -65,6 +78,11 @@ public:
 
 private:
 	UObject* Load(const FString& Path);
+	TArray<FString> Queue;
+	TArray<TPair<FString, FString>> QueueFin;
+	class UMaterialInstanceDynamic* Finished(const FString& Skin, const FString& Gun);
+	FString Slow;
+	TSet<FString> Asked;
 
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<UObject>> Kept;
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<USoundAttenuation>> Falloff;

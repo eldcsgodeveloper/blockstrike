@@ -2,6 +2,7 @@
 #include "BSAssets.h"
 #include "BSCharacter.h"
 #include "BSFx.h"
+#include "Engine/Engine.h"
 #include "BSGame.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
@@ -277,6 +278,31 @@ void ABSWorld::Build(const FString& Id)
 			break;
 		}
 	}
+	const TArray<TSharedPtr<FJsonValue>>* Air_;
+	if (Map->Json->TryGetArrayField(TEXT("air"), Air_))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Air_)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& A = V->AsArray();
+			if (A.Num() > 5)
+			{
+				Vents.Add({ FName(*A[0]->AsString()), FVector(A[1]->AsNumber(), A[2]->AsNumber(), A[3]->AsNumber()), float(A[4]->AsNumber()), float(A[5]->AsNumber()), FMath::FRand() * float(A[4]->AsNumber()) });
+			}
+		}
+	}
+	double D_ = 0.0;
+	Wisp = Map->Json->TryGetNumberField(TEXT("wisp"), D_) ? float(D_) : 0.f;
+	Motes = Map->Json->TryGetNumberField(TEXT("motes"), D_) ? float(D_) : 0.f;
+	bLeaves = Id == TEXT("villa");
+	const float Share = Map->Json->TryGetNumberField(TEXT("flicker"), D_) ? float(D_) : 0.f;
+	FRandomStream Rs(LampLights.Num() + 5);
+	for (int32 I = 0; I < LampLights.Num(); ++I)
+	{
+		if (Rs.FRand() < Share)
+		{
+			Bad.Emplace(I, 0.f);
+		}
+	}
 	UE_LOG(LogTemp, Display, TEXT("Block Strike: map %s built in %.1f s, %d boxes, %d lamps"), *Id, FPlatformTime::Seconds() - T0, Map->Boxes.Num(), LampLights.Num());
 }
 
@@ -364,6 +390,14 @@ void ABSWorld::Props()
 		{
 			C->SetCullDistances(4500, 6000);
 		}
+		double Far = 0.0;
+		if (O->TryGetNumberField(TEXT("far"), Far) && Far > 0.0)
+		{
+			C->SetCullDistances(int32(Far * 0.8), int32(Far));
+		}
+		// cloth and plants move in the wind; their shadows don't have to be drawn again for it
+		C->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Static;
+		C->WorldPositionOffsetDisableDistance = 5000;
 		C->RegisterComponent();
 		const TArray<float> I = Floats(O, TEXT("i"));
 		for (int32 K = 0; K + 12 < I.Num(); K += 13)
@@ -749,9 +783,128 @@ void ABSWorld::TickDoors(float Dt)
 	}
 }
 
+void ABSWorld::TickAir(float Dt)
+{
+	const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+	ABSFx* Fx = Pc ? ABSFx::Get(this) : nullptr;
+	if (!Fx)
+	{
+		return;
+	}
+	FVector Eye;
+	FRotator Look;
+	Pc->GetPlayerViewPoint(Eye, Look);
+	const float Now = GetWorld()->GetTimeSeconds();
+	auto R = [](float A, float B) { return FMath::FRandRange(A, B); };
+	const FVector Wind(0.9f, 0.35f, 0.f);
+	for (FVentAt& V : Vents)
+	{
+		if ((V.Next -= Dt) > 0.f)
+		{
+			continue;
+		}
+		V.Next = V.Every * R(0.7f, 1.3f);
+		const float D = float(FVector::Dist(V.At, Eye));
+		if (D > (V.Kind == TEXT("smoke") ? 9000.f : 3500.f))
+		{
+			continue;
+		}
+		ABSFx::FOpt O;
+		O.bThin = true; O.Spin = R(-0.4f, 0.4f); O.Drag = 0.9f;
+		if (V.Kind == TEXT("smoke"))
+		{
+			O.Col = FLinearColor(0.5f, 0.5f, 0.52f); O.Alpha = 0.32f; O.Drag = 0.5f;
+			Fx->Puff(TEXT("dust"), V.At, FVector(Wind) * 0.7f + FVector(R(-0.1f, 0.1f), R(-0.1f, 0.1f), R(0.9f, 1.3f)), R(4.5f, 6.f), 0.35f * V.Size, 2.6f * V.Size, O);
+		}
+		else if (V.Kind == TEXT("steam"))
+		{
+			O.Col = FLinearColor(0.85f, 0.87f, 0.9f); O.Alpha = 0.2f;
+			Fx->Puff(TEXT("dust"), V.At + FVector(R(-12.f, 12.f), R(-12.f, 12.f), 0.f), FVector(Wind) * 0.25f + FVector(0.f, 0.f, R(0.7f, 1.1f)), R(1.8f, 2.8f), 0.18f * V.Size, 1.25f * V.Size, O);
+		}
+		else if (V.Kind == TEXT("jet"))
+		{
+			// a leaking joint lets go for half a second
+			O.Col = FLinearColor(0.9f, 0.91f, 0.93f); O.Alpha = 0.3f; O.Drag = 2.2f;
+			const FVector Out = FVector(R(-0.5f, 0.5f), R(-0.5f, 0.5f), -0.9f);
+			for (int32 I = 0; I < 9; ++I)
+			{
+				O.Late = I * 0.06f;
+				Fx->Puff(TEXT("dust"), V.At, Out * R(1.8f, 2.8f) * V.Size, R(0.6f, 1.1f), 0.08f, 0.75f * V.Size, O);
+			}
+		}
+		else if (V.Kind == TEXT("spark"))
+		{
+			O = ABSFx::FOpt();
+			O.bAdd = true; O.Gravity = 9.8f; O.Drag = 0.6f; O.Heat = 5.f; O.Stretch = 0.02f; O.Col = FLinearColor(1.f, 0.75f, 0.4f);
+			for (int32 I = 0; I < 14; ++I)
+			{
+				O.Late = R(0.f, 0.12f);
+				Fx->Puff(TEXT("streak"), V.At, FVector(R(-1.6f, 1.6f), R(-1.6f, 1.6f), R(-0.4f, 1.8f)), R(0.3f, 0.8f), 0.012f, 0.008f, O);
+			}
+			Fx->Light(V.At, 900.f, 500.f, 0.12f);
+			if (UBSAssets* As = D < 1800.f ? UBSAssets::Get(this) : nullptr)
+			{
+				As->Play(this, TEXT("imp_metal"), V.At, 0.12f, false, 1600.f);
+			}
+		}
+		else if (V.Kind == TEXT("drip"))
+		{
+			O = ABSFx::FOpt();
+			O.Gravity = 9.8f; O.Drag = 0.05f; O.Col = FLinearColor(0.55f, 0.6f, 0.65f); O.Alpha = 0.6f; O.Stretch = 0.03f;
+			Fx->Puff(TEXT("streak"), V.At + FVector(R(-120.f, 120.f), R(-40.f, 40.f), 0.f), FVector(0.f, 0.f, -0.3f), 0.95f, 0.012f, 0.012f, O);
+		}
+	}
+	if (Wisp > 0.f && (WispT -= Dt) <= 0.f)
+	{
+		WispT = (bLeaves ? 0.5f : 0.3f) / Wisp * R(0.6f, 1.4f);
+		const FVector P = Eye + FRotator(0.f, Look.Yaw + R(-75.f, 75.f), 0.f).Vector() * R(500.f, 1900.f);
+		FHitResult H;
+		if (GetWorld()->LineTraceSingleByObjectType(H, P + FVector(0.f, 0.f, 120.f), P - FVector(0.f, 0.f, 500.f), FCollisionObjectQueryParams(ECC_WorldStatic)) && H.ImpactNormal.Z > 0.8f)
+		{
+			ABSFx::FOpt O;
+			if (bLeaves)
+			{
+				O.Col = FMath::FRand() < 0.4f ? FLinearColor(0.5f, 0.08f, 0.22f) : FLinearColor(0.22f, 0.2f, 0.06f); O.Gravity = 0.5f; O.Drag = 0.3f; O.Spin = R(-5.f, 5.f); O.Floor = float(H.ImpactPoint.Z) / 100.f + 0.02f;
+				Fx->Puff(TEXT("splint"), H.ImpactPoint + FVector(0.f, 0.f, R(150.f, 420.f)), Wind * R(0.6f, 1.6f) + FVector(R(-0.4f, 0.4f), R(-0.4f, 0.4f), 0.1f), 5.f, 0.035f, 0.035f, O);
+			}
+			else
+			{
+				O.Col = FLinearColor(0.72f, 0.58f, 0.4f); O.Alpha = FMath::Min(0.16f, 0.07f + 0.03f * Wisp); O.bThin = true; O.Drag = 0.25f; O.Spin = R(-0.5f, 0.5f);
+				Fx->Puff(TEXT("dust"), H.ImpactPoint + FVector(0.f, 0.f, 18.f), Wind * R(1.6f, 3.4f) + FVector(0.f, 0.f, R(0.f, 0.15f)), R(1.6f, 2.8f), 0.5f, R(1.6f, 2.6f), O);
+			}
+		}
+	}
+	if (Motes > 0.f && (MoteT -= Dt) <= 0.f)
+	{
+		MoteT = 0.16f / Motes;
+		ABSFx::FOpt O;
+		O.Col = FLinearColor(0.9f, 0.85f, 0.75f); O.Alpha = 0.4f; O.Drag = 0.02f; O.bThin = true;
+		const float S = R(0.004f, 0.009f);
+		Fx->Puff(TEXT("glow"), Eye + FRotator(R(-25.f, 25.f), Look.Yaw + R(-55.f, 55.f), 0.f).Vector() * R(120.f, 600.f), FVector(R(-0.08f, 0.08f), R(-0.08f, 0.08f), R(-0.05f, 0.04f)), R(3.f, 6.f), S, S, O);
+	}
+	for (TPair<int32, float>& B : Bad)
+	{
+		UPointLightComponent* L = LampLights.IsValidIndex(B.Key) ? LampLights[B.Key].Get() : nullptr;
+		if (!L || L->Intensity <= 0.f)
+		{
+			continue; // shot out
+		}
+		if (Now > B.Value + 0.9f)
+		{
+			B.Value = Now + R(2.f, 11.f);
+			L->SetIntensity(LampFull[B.Key]);
+		}
+		else if (Now > B.Value)
+		{
+			L->SetIntensity(LampFull[B.Key] * (FMath::Sin(Now * 61.f + B.Key) + FMath::Sin(Now * 23.f) > 0.1f ? 1.f : 0.12f));
+		}
+	}
+}
+
 void ABSWorld::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	TickAir(Dt);
 	TickDoors(Dt);
 	if (const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>())
 	{
@@ -759,6 +912,10 @@ void ABSWorld::Tick(float Dt)
 		{
 			Round = Gs->Round;
 			Mend();
+			if (GEngine)
+			{
+				GEngine->ForceGarbageCollection(false); // while everybody stands still
+			}
 		}
 	}
 	if (UBSAssets* As = Air ? UBSAssets::Get(this) : nullptr)

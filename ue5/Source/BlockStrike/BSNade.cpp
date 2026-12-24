@@ -185,6 +185,7 @@ void ABSNade::Go()
 			if (Open)
 			{
 				E->DeathDir = (O - C).GetSafeNormal();
+				E->DeathForce = 200;
 				E->Hurt(FMath::Min(50.f, FMath::RoundToFloat(50.f * FMath::Pow(1.f - D / 7.f, 0.8f) * (0.35f + 0.13f * Open))), By, false, BSGuns::HE, 0);
 			}
 		}

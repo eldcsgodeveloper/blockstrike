@@ -3,7 +3,9 @@
 #include "BSGuns.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Async/Async.h"
 #include "Dom/JsonObject.h"
+#include "Misc/ScopeLock.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
@@ -17,6 +19,8 @@ TArray<FName> UBSRig::Bones;
 
 TSharedPtr<UBSRig::FSet> UBSRig::Load(int32 Item)
 {
+	static FCriticalSection Door;
+	FScopeLock Lock(&Door);
 	static TMap<int32, TSharedPtr<FSet>> Kept;
 	static TSharedPtr<FJsonObject> Index;
 	if (const TSharedPtr<FSet>* K = Kept.Find(Item))
@@ -83,6 +87,11 @@ TSharedPtr<UBSRig::FSet> UBSRig::Load(int32 Item)
 	}
 	Kept.Add(Item, S);
 	return S;
+}
+
+void UBSRig::Warm()
+{
+	Async(EAsyncExecution::ThreadPool, []() { for (int32 I = 0; I < BSGuns::Num; ++I) { Load(I); } });
 }
 
 bool UBSRig::Has(FName Clip) const

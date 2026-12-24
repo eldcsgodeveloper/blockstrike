@@ -34,6 +34,8 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
+#include "RenderTimer.h"
+#include "DynamicRHI.h"
 #include "UnrealClient.h"
 #include "Widgets/SWeakWidget.h"
 
@@ -52,6 +54,24 @@ void ABSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 
 void ABSPlayerState::OnRep_Worn()
 {
+	if (UBSAssets* As = UBSAssets::Get(this))
+	{
+		for (const FString& W : Worn)
+		{
+			FString Weapon, Id;
+			for (int32 I = 0; W.Split(TEXT("="), &Weapon, &Id) && I < BSGuns::Num; ++I)
+			{
+				if (UBSProfile::WeaponKey(I) == Weapon)
+				{
+					As->WarmFinish(Id, BSGuns::List[I].Key);
+				}
+			}
+			if (Weapon == TEXT("glove"))
+			{
+				As->WarmFinish(Id, Weapon);
+			}
+		}
+	}
 	if (ABSCharacter* C = Cast<ABSCharacter>(GetPawn()))
 	{
 		C->Repaint();
@@ -113,6 +133,7 @@ void ABSGameState::OnRep_MapId()
 	{
 		Built = GetWorld()->SpawnActor<ABSWorld>();
 		Built->Build(MapId);
+		ABSFx::Get(this);
 	}
 }
 
@@ -417,6 +438,7 @@ ABSBot* ABSGameMode::SpawnBot(uint8 Team, int32 N)
 					S->Worn.Add(P.Key + TEXT("=") + P.Value[FMath::RandHelper(P.Value.Num())]);
 				}
 			}
+			S->OnRep_Worn();
 		}
 	}
 	return Bot;
@@ -779,6 +801,7 @@ void ABSGameMode::Explode()
 		if (!E->bDead && D < 18.f)
 		{
 			E->DeathDir = (E->GetActorLocation() - C).GetSafeNormal();
+			E->DeathForce = 200;
 			E->Hurt(500.f * FMath::Square(1.f - D / 18.f), nullptr, false, BSGuns::Bomb, 0);
 		}
 	}
@@ -1320,7 +1343,8 @@ void ABSPlayerController::BeginPlay()
 				if (FParse::Value(FCommandLine::Get(), TEXT("BSMaps="), Line, false))
 				{
 					One = Line.Split(TEXT(","), &One, &Rest) ? One : Line;
-					As->bSoak = One.RemoveFromEnd(TEXT("+"));
+					As->bSoak = One.RemoveFromEnd(TEXT("+")) || (As->bProbe = One.RemoveFromEnd(TEXT("~")));
+					As->bMotion = One.RemoveFromEnd(TEXT("@"));
 					As->bInMatch = !One.RemoveFromEnd(TEXT("#"));
 					// always from the start: the level that is open now is only the menu's
 					{
@@ -1746,6 +1770,49 @@ void ABSPlayerController::Spectate(float Dt)
 void ABSPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
+	if (UBSAssets* Lib = Curtain < 0.f && IsLocalController() ? UBSAssets::Get(this) : nullptr)
+	{
+		Lib->WarmStep(0.f); // one thing a frame: the menu, and finishes of men who join
+	}
+	if (Curtain >= 0.f)
+	{
+		// the first second of a map happens behind black: every effect is drawn once there
+		const float WasC = Curtain;
+		Curtain += FMath::Min(Dt, 0.1f);
+		UBSAssets* Lib = UBSAssets::Get(this);
+		const ABSGameState* Here = GetWorld()->GetGameState<ABSGameState>();
+		if (Lib && !Lib->bInMatch)
+		{
+			Curtain = -1.f;
+		}
+		else if (!Here || !Here->Map().IsValid())
+		{
+			Curtain = 0.f;
+		}
+		else if (PlayerCameraManager && WasC == 0.f)
+		{
+			PlayerCameraManager->SetManualCameraFade(1.f, FLinearColor::Black, false);
+		}
+		else if (WasC < 0.25f && !(Lib && Lib->WarmStep(50.f)))
+		{
+			Curtain = 0.1f;
+		}
+		else if (WasC < 0.25f && Curtain >= 0.25f)
+		{
+			FVector At;
+			FRotator To;
+			GetPlayerViewPoint(At, To);
+			if (ABSFx* Fx = ABSFx::Get(this))
+			{
+				Fx->Rehearse(At, FRotator(0.f, To.Yaw, 0.f).Vector());
+			}
+		}
+		else if (Curtain > 1.2f && PlayerCameraManager)
+		{
+			PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.5f, FLinearColor::Black);
+			Curtain = -1.f;
+		}
+	}
 	KillT = FMath::Max(0.f, KillT - Dt);
 	if (bShots && FPlatformTime::Seconds() - GStartTime > 1200.0)
 	{
@@ -1777,7 +1844,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			}
 			return;
 		}
-		X && X->bSoak ? TickSoak(Dt) : TickShots(Dt);
+		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : TickShots(Dt);
 		return;
 	}
 	const UBSAssets* As = UBSAssets::Get(this);
@@ -2045,10 +2112,13 @@ void ABSPlayerController::NextOnTour()
 	if (FParse::Value(FCommandLine::Get(), TEXT("BSMaps="), Line, false)) { Line.ParseIntoArray(List, TEXT(",")); }
 	++As->Tour;
 	ShotT = -1000.f;
+	List.Remove(TEXT("cold"));
 	if (List.IsValidIndex(As->Tour))
 	{
 		As->MapId = List[As->Tour];
-		As->bSoak = As->MapId.RemoveFromEnd(TEXT("+"));
+		As->bProbe = As->bMotion = false;
+		As->bSoak = As->MapId.RemoveFromEnd(TEXT("+")) || (As->bProbe = As->MapId.RemoveFromEnd(TEXT("~")));
+		As->bMotion = As->MapId.RemoveFromEnd(TEXT("@"));
 		As->bInMatch = !As->MapId.RemoveFromEnd(TEXT("#"));
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
 	}
@@ -2118,6 +2188,177 @@ void ABSPlayerController::MenuCam(float Dt)
 	Lens->SetActorLocationAndRotation(At * 100.f, (To - At).Rotation());
 }
 
+/** Bots play a normal match at the screen's own size while every frame is timed. The log gets the summary and every stutter, with what was going on. */
+void ABSPlayerController::TickProbe(float Dt)
+{
+	struct FRow { float Ms, Game, Draw, Rhi, Gpu; };
+	static TArray<FRow> Rows;
+	static double Last = 0.0;
+	UBSAssets* As = UBSAssets::Get(this);
+	const double Now = FPlatformTime::Seconds();
+	const bool bFirst = ShotT == 0.f;
+	ShotT += Dt;
+	const FString What = As->TakeSlow();
+	if (bFirst)
+	{
+		Rows.Reset();
+		const FIntPoint Size = GEngine->GetGameUserSettings()->GetDesktopResolution();
+		ConsoleCommand(FString::Printf(TEXT("r.SetRes %dx%dwf"), Size.X, Size.Y));
+		ConsoleCommand(TEXT("t.MaxFPS 0"));
+		ConsoleCommand(TEXT("r.VSync 0"));
+	}
+	const float Ms = float((Now - Last) * 1000.0);
+	Last = Now;
+	if (ShotT > 5.f)
+	{
+		const FRow R = { Ms, float(FPlatformTime::ToMilliseconds(GGameThreadTime)), float(FPlatformTime::ToMilliseconds(GRenderThreadTime)), float(FPlatformTime::ToMilliseconds(GRHIThreadTime)), float(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles())) };
+		Rows.Add(R);
+		if (Ms > 24.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("Block Strike: stutter %s at %.1f s: %.0f ms (game %.0f, draw %.0f, rhi %.0f, gpu %.0f)%s"), *As->MapId, ShotT, Ms, R.Game, R.Draw, R.Rhi, R.Gpu, *What);
+		}
+		else if (!What.IsEmpty())
+		{
+			UE_LOG(LogTemp, Display, TEXT("Block Strike: fetched late at %.1f s:%s"), ShotT, *What);
+		}
+	}
+	if (ShotT > 80.f && Rows.Num() > 100)
+	{
+		FVector2D Size(0.f, 0.f);
+		GetWorld()->GetGameViewport()->GetViewportSize(Size);
+		ConsoleCommand(TEXT("r.ProfileGPU.ShowUI 0"));
+		ConsoleCommand(TEXT("ProfileGPU"));
+		TArray<float> M;
+		FRow Sum = { 0.f, 0.f, 0.f, 0.f, 0.f };
+		int32 Over25 = 0, Over50 = 0;
+		for (const FRow& R : Rows)
+		{
+			M.Add(R.Ms); Sum.Ms += R.Ms; Sum.Game += R.Game; Sum.Draw += R.Draw; Sum.Rhi += R.Rhi; Sum.Gpu += R.Gpu;
+			Over25 += R.Ms > 25.f; Over50 += R.Ms > 50.f;
+		}
+		M.Sort();
+		const float N = float(M.Num());
+		float Worst = 0.f;
+		const int32 One = FMath::Max(1, M.Num() / 100);
+		for (int32 I = 0; I < One; ++I) { Worst += M[M.Num() - 1 - I]; }
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: FRAMES %s %.0fx%.0f avg %.0f fps, slowest 1%% %.0f fps, ms p50 %.1f p95 %.1f p99 %.1f max %.0f, over 25 ms %d, over 50 ms %d of %d; mean game %.1f draw %.1f rhi %.1f gpu %.1f"), *As->MapId, Size.X, Size.Y, 1000.f * N / Sum.Ms, 1000.f * One / Worst, M[M.Num() / 2], M[M.Num() * 95 / 100], M[M.Num() * 99 / 100], M.Last(), Over25, Over50, M.Num(), Sum.Game / N, Sum.Draw / N, Sum.Rhi / N, Sum.Gpu / N);
+		NextOnTour();
+	}
+}
+
+/** Every move of a soldier, one after another high above the map, and then a few falls on the ground. */
+void ABSPlayerController::TickMotion(float Dt)
+{
+	struct FCase { const TCHAR* Name; int32 Item; float Way, Speed, Pitch; bool bCrouch, bReload; };
+	static const FCase Cases[] = { { TEXT("idle_ak"), 0, 0.f, 0.f, 0.f, false, false }, { TEXT("idle_g3"), 1, 0.f, 0.f, 0.f, false, false }, { TEXT("idle_m4"), 2, 0.f, 0.f, 25.f, false, false }, { TEXT("idle_g36"), 3, 0.f, 0.f, -25.f, false, false }, { TEXT("idle_awp"), 4, 0.f, 0.f, 0.f, false, false }, { TEXT("idle_r700"), 5, 0.f, 0.f, 0.f, false, false }, { TEXT("idle_deagle"), 6, 0.f, 0.f, 0.f, false, false },
+		{ TEXT("run_f"), 0, 0.f, 600.f, 0.f, false, false }, { TEXT("run_fr"), 0, 45.f, 600.f, 0.f, false, false }, { TEXT("run_r"), 0, 90.f, 600.f, 0.f, false, false }, { TEXT("run_br"), 0, 135.f, 600.f, 0.f, false, false }, { TEXT("run_b"), 0, 180.f, 600.f, 0.f, false, false }, { TEXT("run_l"), 0, -90.f, 600.f, 0.f, false, false }, { TEXT("walk_f"), 2, 0.f, 200.f, 0.f, false, false }, { TEXT("walk_l"), 2, -90.f, 200.f, 0.f, false, false },
+		{ TEXT("crouch"), 0, 0.f, 0.f, 0.f, true, false }, { TEXT("crouch_l"), 0, -90.f, 200.f, 0.f, true, false }, { TEXT("reload_ak"), 0, 0.f, 0.f, 0.f, false, true }, { TEXT("reload_run"), 2, 0.f, 600.f, 0.f, false, true }, { TEXT("run_knife"), 7, 0.f, 700.f, 0.f, false, false }, { TEXT("run_deagle"), 6, 30.f, 640.f, 0.f, false, false } };
+	static const struct { const TCHAR* Bone; float Way; uint8 Force; } Falls[] = { { TEXT("Head"), 180.f, 100 }, { TEXT("Spine1"), 180.f, 40 }, { TEXT("LeftLeg"), 180.f, 60 }, { TEXT("Spine2"), 90.f, 110 }, { TEXT("Hips"), 0.f, 200 } };
+	UBSAssets* As = UBSAssets::Get(this);
+	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
+	if (!Me || ShotT < -1.f)
+	{
+		return;
+	}
+	ShotT += Dt;
+	const float T = ShotT - 12.f;
+	Me->Health = 100.f;
+	if (T < 0.f)
+	{
+		return;
+	}
+	if (!Views.Num())
+	{
+		TickShots(-1.f);
+	}
+	if (!Lens)
+	{
+		Lens = GetWorld()->SpawnActor<ACameraActor>();
+		Lens->GetCameraComponent()->SetFieldOfView(46.f);
+		Lens->GetCameraComponent()->bConstrainAspectRatio = false;
+	}
+	if (GetViewTarget() != Lens.Get())
+	{
+		SetViewTarget(Lens);
+	}
+	const int32 K = FMath::FloorToInt32(T / 1.5f), Num = UE_ARRAY_COUNT(Cases);
+	const float In = T - K * 1.5f;
+	auto Snap = [](const FString& N) { FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / (N + TEXT(".png")), false, false); };
+	static TWeakObjectPtr<ABSPuppet> Man;
+	static FVector At;
+	static TWeakObjectPtr<ABSCharacter> Fallen;
+	if (K < Num)
+	{
+		const FCase& C = Cases[K];
+		if (!Man.IsValid())
+		{
+			Man = GetWorld()->SpawnActor<ABSPuppet>();
+			At = Me->GetActorLocation() + FVector(0.f, 0.f, 6000.f);
+			ShotN = -1;
+		}
+		const float Yaw = 40.f;
+		const FVector V = FRotator(0.f, Yaw + C.Way, 0.f).Vector() * C.Speed;
+		At += V * Dt;
+		FBSMan X;
+		X.P = At; X.Look = FRotator(C.Pitch, Yaw, 0.f); X.Held = uint8(C.Item); X.Team = K % 2; X.bCrouch = C.bCrouch; X.bReload = C.bReload && In > 0.1f;
+		Man->Set(X, V, Dt, false);
+		const FVector Eye = At + FRotator(0.f, Yaw + 52.f, 0.f).Vector() * 330.f + FVector(0.f, 0.f, 130.f);
+		Lens->SetActorLocationAndRotation(Eye, (At + FVector(0.f, 0.f, 92.f) - Eye).Rotation());
+		const int32 Want = K * 2 + (In > 1.32f ? 2 : In > 1.f ? 1 : 0);
+		if (Want > ShotN && Want % 2 + (In > 1.32f ? 1 : 0) > 0 && In > 1.f)
+		{
+			ShotN = Want;
+			Snap(FString::Printf(TEXT("m_%s_%d"), C.Name, In > 1.32f ? 1 : 0));
+		}
+		return;
+	}
+	const float T2 = T - Num * 1.5f;
+	const int32 F = FMath::FloorToInt32(T2 / 4.f);
+	const float In2 = T2 - F * 4.f;
+	if (F >= int32(UE_ARRAY_COUNT(Falls)))
+	{
+		NextOnTour();
+		return;
+	}
+	const FVector Spot = Views[0].GetLocation() + Views[0].Rotator().Vector() * 420.f;
+	Me->SetActorLocation(Spot + FVector(0.f, 0.f, 4000.f));
+	if (Doing != F)
+	{
+		Doing = F;
+		ShotN = 0;
+		Fallen = nullptr;
+		if (Man.IsValid())
+		{
+			Man->Destroy();
+		}
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+		{
+			if (*It != Me && !It->bDead)
+			{
+				Fallen = *It;
+				if (AController* Mind = It->GetController())
+				{
+					Mind->UnPossess();
+				}
+				It->SetActorLocationAndRotation(Spot, FRotator(0.f, 40.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+				break;
+			}
+		}
+	}
+	const FVector Eye = Spot + FRotator(0.f, 40.f + 65.f, 0.f).Vector() * 420.f + FVector(0.f, 0.f, 60.f);
+	Lens->SetActorLocationAndRotation(Eye, (Spot - FVector(0.f, 0.f, 20.f) - Eye).Rotation());
+	static const float When[] = { 1.15f, 1.35f, 1.7f, 3.6f };
+	if (Fallen.IsValid() && !Fallen->bDead && In2 > 1.f)
+	{
+		Fallen->Drop(FRotator(0.f, 40.f + Falls[F].Way, 0.f).Vector(), Falls[F].Bone, Falls[F].Force);
+	}
+	if (ShotN < 4 && In2 > When[ShotN])
+	{
+		Snap(FString::Printf(TEXT("m_fall%d_%d"), F, ShotN));
+		++ShotN;
+	}
+}
+
 /** Bots play each other at three times the speed; we look over their shoulders and take a picture now and then. */
 void ABSPlayerController::TickSoak(float Dt)
 {
@@ -2127,8 +2368,15 @@ void ABSPlayerController::TickSoak(float Dt)
 	{
 		return;
 	}
-	UGameplayStatics::SetGlobalTimeDilation(this, 3.f);
-	ShotT += Dt / 3.f;
+	if (As->bProbe)
+	{
+		TickProbe(Dt);
+	}
+	else
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, 3.f);
+		ShotT += Dt / 3.f;
+	}
 	const ABSKillCam* Cam = ABSKillCam::Get(this);
 	if (!(Cam && Cam->IsOn()))
 	{
@@ -2144,6 +2392,10 @@ void ABSPlayerController::TickSoak(float Dt)
 				}
 			}
 		}
+	}
+	if (As->bProbe)
+	{
+		return;
 	}
 	const int32 K = FMath::FloorToInt32(ShotT / 9.f);
 	if (K > ShotN || (Cam && Cam->IsOn() && Doing == -1 && ShotT > 20.f))

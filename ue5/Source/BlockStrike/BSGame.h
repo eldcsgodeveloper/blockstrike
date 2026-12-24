@@ -255,6 +255,10 @@ private:
 	int32 ShotN = 0, Frames = 0, Doing = -1;
 	bool bBoom = false;
 	void TickSoak(float Dt);
+	void TickProbe(float Dt);
+	void TickMotion(float Dt);
+	/** How long the map has been loading behind black; below 0 is over. */
+	float Curtain = 0.f;
 	/** Two copies of the game on one PC play each other and write down what they see. 1 hosts, 2 joins. */
 	void TickNet(float Dt);
 	int32 NetRole_ = 0;

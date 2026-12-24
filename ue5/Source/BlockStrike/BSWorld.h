@@ -89,5 +89,13 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Dome;
 	UPROPERTY() TObjectPtr<class UAudioComponent> Air;
 	float AirK = 0.f, AirNow = 0.f, ThunderT = 15.f;
+	/** Steam, chimney smoke, leaking pipes, sparks and drips that belong to the place. */
+	struct FVentAt { FName Kind; FVector At; float Every, Size, Next; };
+	TArray<FVentAt> Vents;
+	/** Lamps that are about to go: which, and until when each is in a bad spell. */
+	TArray<TPair<int32, float>> Bad;
+	float WispT = 0.f, MoteT = 0.f, Wisp = 0.f, Motes = 0.f;
+	bool bLeaves = false;
+	void TickAir(float Dt);
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Doors;
 };

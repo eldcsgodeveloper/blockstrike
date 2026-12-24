@@ -39,7 +39,7 @@ private:
 	UPROPERTY() TObjectPtr<UBSRig> Rig;
 	int32 Held = -1, Shots = -1;
 	bool bDown = false;
-	float Eye = 172.f;
+	float Eye = 172.f, ReloadT = 0.f;
 };
 
 /** Records everybody and plays the last kill of a round back through the killer's eyes. Every machine does it for itself. */

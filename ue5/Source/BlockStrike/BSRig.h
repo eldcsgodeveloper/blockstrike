@@ -15,6 +15,8 @@ class UBSRig : public USceneComponent
 
 public:
 	void Hold(int32 Item, bool bCT);
+	/** Reads every recorded move in the background. */
+	static void Warm();
 	void Play(FName Clip, float Rate = 1.f);
 	void Step(float Dt);
 	void Show(bool bOn);

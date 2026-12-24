@@ -72,7 +72,7 @@ def sounds():
         if s and f.startswith('amb_') and 'thunder' not in f: s.set_editor_property('looping', True)
     EAL.save_directory('/Game/BS/Sounds')
 
-def master(name, blend, gun=False, skin=False, decal=False):
+def master(name, blend, gun=False, sway=False, skin=False, decal=False):
     path = '/Game/BS/Materials/' + name
     if EAL.does_asset_exist(path):
         m = EAL.load_asset(path); MEL.delete_all_material_expressions(m)
@@ -115,7 +115,7 @@ def master(name, blend, gun=False, skin=False, decal=False):
         MEL.connect_material_property(mask, 'R', P.MP_AMBIENT_OCCLUSION)
     elif not skin:
         vc = ex(unreal.MaterialExpressionVertexColor, -1200, -800); one = ex(unreal.MaterialExpressionConstant3Vector, -1200, -950, constant=unreal.LinearColor(1, 1, 1, 1))
-        base = op(MUL, base, '', lerp(one, '', vc, '', scalar('VC', 0.0, -1200, -700), '', -850, -800), '', -600, -350)
+        paint = lerp(one, '', vc, '', scalar('VC', 0.0, -1200, -700), '', -850, -800); base = op(MUL, base, '', paint, '', -600, -350)
         pi = ex(unreal.MaterialExpressionPerInstanceCustomData3Vector, -850, -950, const_default_value=unreal.LinearColor(1, 1, 1, 1)); base = op(MUL, base, '', pi, '', -480, -420)
         if blend != unreal.BlendMode.BLEND_TRANSLUCENT:
             # rain: open ground and tops go darker and shinier, with puddles in the low spots
@@ -133,8 +133,17 @@ def master(name, blend, gun=False, skin=False, decal=False):
         # what is held right in front of the eyes never goes quite black: a little light of its own, measured against the picture's exposure
         inv = ex(unreal.MaterialExpressionEyeAdaptationInverse, -500, 500); fill = op(MUL, inv, '', scalar('Fill', 0.0, -500, 600), '', -300, 500); MEL.connect_material_property(op(MUL, base, '', fill, '', -150, 450), '', P.MP_EMISSIVE_COLOR)
     if not gun and not skin:
-        MEL.connect_material_property(op(MUL, vec('Glow', (0, 0, 0), -850, 500), '', scalar('GlowK', 0.0, -850, 650), '', -600, 500), '', P.MP_EMISSIVE_COLOR)
+        MEL.connect_material_property(op(MUL, op(MUL, vec('Glow', (0, 0, 0), -850, 500), '', scalar('GlowK', 0.0, -850, 650), '', -600, 500), '', paint, '', -450, 500), '', P.MP_EMISSIVE_COLOR)
     if blend == unreal.BlendMode.BLEND_MASKED: MEL.connect_material_property(Map, 'A', P.MP_OPACITY_MASK)
+    if sway:
+        m.set_editor_property('two_sided', True)
+        # wind: cloth moves as a whole (Sway above 0), plants bend more the higher up (below 0). A material of its own, because moving surfaces cost more to draw
+        c = ex(unreal.MaterialExpressionCustom, -500, 1300, code='float a = T * 1.25 + dot(P.xy, float2(.006, .0045)), b = T * 2.9 + dot(P.xy, float2(.021, .017)); float M = K > 0 ? 1 : saturate(L.z / 45); return float3(sin(a) + .4 * sin(b), cos(a * .8) + .4 * cos(b * 1.1), (K > 0 ? .5 : 0) * sin(a * 1.4 + 1)) * abs(K) * M;'); c.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        L = []
+        for nm in ('T', 'P', 'L', 'K'): q = unreal.CustomInput(); q.set_editor_property('input_name', nm); L.append(q)
+        c.set_editor_property('inputs', L)
+        for nm, e in (('T', ex(unreal.MaterialExpressionTime, -800, 1300)), ('P', ex(unreal.MaterialExpressionWorldPosition, -800, 1400, world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)), ('L', ex(unreal.MaterialExpressionLocalPosition, -800, 1500)), ('K', scalar('Sway', 2.0, -800, 1600))): MEL.connect_material_expressions(e, '', c, nm)
+        MEL.connect_material_property(c, '', P.MP_WORLD_POSITION_OFFSET)
     if blend == unreal.BlendMode.BLEND_TRANSLUCENT:
         m.set_editor_property('translucency_lighting_mode', unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING); MEL.connect_material_property(op(MUL, Map, 'A', scalar('Opacity', 1.0, -850, 800), '', -600, 800), '', P.MP_OPACITY)
     if skin: MEL.set_base_material_usage(m, unreal.MaterialUsage.MATUSAGE_SKELETAL_MESH, True) if hasattr(MEL, 'set_base_material_usage') else m.set_editor_property('used_with_skeletal_mesh', True)
@@ -193,9 +202,12 @@ def materials():
     B = unreal.BlendMode; world_materials()
     M = {'opaque': master('M_Surf', B.BLEND_OPAQUE), 'masked': master('M_Masked', B.BLEND_MASKED), 'translucent': master('M_Trans', B.BLEND_TRANSLUCENT), 'gun': master('M_Gun', B.BLEND_OPAQUE, gun=True), 'skin': master('M_Skin', B.BLEND_OPAQUE, skin=True), 'skinmask': master('M_SkinMask', B.BLEND_MASKED, skin=True)}
     master('M_BulletHole', B.BLEND_TRANSLUCENT, decal=True)
+    SWAY = {'opaque': master('M_SurfSway', B.BLEND_OPAQUE, sway=True), 'masked': master('M_MaskedSway', B.BLEND_MASKED, sway=True)}
     for name, d in MAN['materials'].items():
         soldier = name.startswith('S_')
         par = M['gun'] if d.get('gun') else (M['skin'] if d['mode'] == 'opaque' else M['skinmask']) if soldier or d.get('skin') else M[d['mode']]
+        moves = 3.0 if name == 'M_K_cloth' else -2.2 if d['mode'] == 'masked' and any(k in name for k in ('grass', 'weed', 'plant', 'fern', 'shrub', 'leaves', 'bush', 't_olive', 't_broad', 't_pine', 't_tree', 't_firsnow')) and 'potted' not in name else 0
+        if moves: par = SWAY[d['mode']]
         path = '/Game/BS/Materials/I/MI_' + name
         if EAL.does_asset_exist(path) and 'rematerial' not in only and name in MAPS['materials'] and 'materials' not in only: INST[name] = EAL.load_asset(path); continue
         mi = EAL.load_asset(path) if EAL.does_asset_exist(path) else TOOLS.create_asset('MI_' + name, '/Game/BS/Materials/I', unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
@@ -209,6 +221,7 @@ def materials():
         if d.get('win'): c, rough = [0.012, 0.015, 0.018], 0.06
         MEL.set_material_instance_vector_parameter_value(mi, 'Color', unreal.LinearColor(c[0], c[1], c[2], 1))
         MEL.set_material_instance_scalar_parameter_value(mi, 'Rough', rough); MEL.set_material_instance_scalar_parameter_value(mi, 'Metal', metal if d.get('arm') or not d.get('map') or d.get('gun') else metal)
+        if moves: MEL.set_material_instance_scalar_parameter_value(mi, 'Sway', moves)
         if d.get('gun') or d.get('skin'): MEL.set_material_instance_scalar_parameter_value(mi, 'Fill', 0.06 if d.get('skin') and 'arms' in name else 0.025 if d.get('gun') else 0.0)
         if not d.get('gun') and not soldier and not d.get('skin'):
             MEL.set_material_instance_scalar_parameter_value(mi, 'VC', 1.0 if d['vc'] else 0.0)
@@ -320,7 +333,7 @@ return float4(g, hole);""".replace('UPV', '-1')
 def guns():
     """weapons part by part, and the first-person arms"""
     n = 0
-    for f in VM['files']:
+    for f in VM['files'] if 'arms' not in only else []:
         d = '/Game/BS/Mesh/Raw_' + f[:-4]; glb(IMP + 'Meshes/' + f, d, False)
         for m in assets(d, unreal.StaticMesh):
             name = m.get_name(); dress(m); to = '/Game/BS/Mesh/' + name
@@ -557,7 +570,7 @@ if 'all' in only: only = []
 def want(n): return not only or n in only
 if want('textures') or 'retex' in only: textures()
 if 'sounds' in only or not EAL.does_directory_exist('/Game/BS/Sounds'): sounds()
-if want('materials') or want('maps') or 'guns' in only or 'soldiers' in only or 'skins' in only: materials()
+if want('materials') or want('maps') or 'guns' in only or 'arms' in only or 'soldiers' in only or 'skins' in only: materials()
 if want('maps'): map_meshes()
 if 'rooms' in only or not only: rooms()
 if 'fx' in only: fx_materials()
@@ -565,7 +578,7 @@ if 'moving' in only: moving()
 if 'gloves' in only: gloves()
 if 'ui' in only or 'reui' in only: ui()
 if 'finishes' in only or 'refinish' in only: finishes()
-if 'guns' in only: guns()
+if 'guns' in only or 'arms' in only: guns()
 if 'soldiers' in only: soldiers()
 elif 'clips' in only or 'skins' in only: soldiers(False)
 if want('level') or want('maps'): level()

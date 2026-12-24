@@ -176,10 +176,66 @@ void ABSFx::Mark(const TCHAR* Material, const FVector& At, const FVector& Normal
 	}
 	FRotator Rt = (-Normal).Rotation();
 	Rt.Roll = R(0.f, 360.f);
-	if (UDecalComponent* D = UGameplayStatics::SpawnDecalAtLocation(this, M, FVector(FMath::Clamp(Size * 0.4f, 4.f, 40.f), Size * 0.5f, Size * 0.5f), At, Rt, Life))
+	if (UDecalComponent* D = UGameplayStatics::SpawnDecalAtLocation(this, M, FVector(FMath::Clamp(Size * 0.4f, 4.f, 40.f), Size * 0.5f, Size * 0.5f), At, Rt, bDry ? 0.7f : Life))
 	{
 		D->SetFadeScreenSize(0.002f);
 	}
+}
+
+void ABSFx::Rehearse(const FVector& Eye, const FVector& Look)
+{
+	UBSAssets* As = UBSAssets::Get(this);
+	if (!As)
+	{
+		return;
+	}
+	const FVector P = Eye + Look * 420.f, Up(0.f, 0.f, 1.f);
+	bDry = true; // whatever marks this leaves are gone before the screen clears
+	Hit(P, -Look, 0); Hit(P, -Look, 1); Hit(P, -Look, 2);
+	Blood(P, Look, true);
+	Muzzle(P, Look, 0, false); Muzzle(P, Look, 0, true);
+	Tracer(P, P + Look * 900.f);
+	HeBlast(P); FlashPop(P); BigBlast(P); Shatter(P, 4, 0.7f);
+	Case(P, Up * 100.f, 0);
+	Light(P, 4000.f, 900.f, 0.3f);
+	const FVector Down(P.X, P.Y, P.Z);
+	FHitResult H;
+	const FVector At = GetWorld()->LineTraceSingleByChannel(H, Down, Down - Up * 900.f, ECC_Visibility) ? FVector(H.ImpactPoint) : Down;
+	for (int32 I = 0; I <= 16; ++I)
+	{
+		if (UMaterialInterface* M = As->Material(I == 16 ? FString(TEXT("M_Crack")) : FString::Printf(TEXT("MI_Mark_%d"), I)))
+		{
+			if (UDecalComponent* D = UGameplayStatics::SpawnDecalAtLocation(this, M, FVector(20.f, 30.f, 30.f), At, FRotator(-90.f, I * 20.f, 0.f), 0.7f))
+			{
+				D->SetFadeScreenSize(0.0001f);
+			}
+		}
+	}
+	// a wisp of the smoke grenade's cloud, and the things that are thrown, dropped and planted
+	AActor* Tray = GetWorld()->SpawnActor<AActor>();
+	Tray->SetRootComponent(NewObject<USceneComponent>(Tray, TEXT("Root")));
+	Tray->GetRootComponent()->RegisterComponent();
+	UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(Tray);
+	C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
+	C->SetMaterial(0, As->Material(TEXT("M_Cloud")));
+	C->SetCastShadow(false);
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->NumCustomDataFloats = 6;
+	C->SetTranslucentSortPriority(3);
+	C->SetBoundsScale(6.f);
+	C->RegisterComponent();
+	C->AddInstance(FTransform(FRotator(90.f, 0.f, 0.f), P, FVector(1.f)), true);
+	int32 K = 0;
+	for (const TCHAR* N : { TEXT("P_smoke"), TEXT("P_he"), TEXT("P_flash"), TEXT("P_charge"), TEXT("TP_ak"), TEXT("TP_g3"), TEXT("TP_m4"), TEXT("TP_g36"), TEXT("TP_awp"), TEXT("TP_r700"), TEXT("TP_deagle"), TEXT("TP_karambit"), TEXT("TP_he"), TEXT("TP_flash"), TEXT("TP_nade") })
+	{
+		UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(Tray);
+		M->SetStaticMesh(As->Mesh(N));
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetWorldLocation(P + FVector(0.f, 0.f, -120.f + 16.f * K++));
+		M->RegisterComponent();
+	}
+	Tray->SetLifeSpan(0.8f);
+	bDry = false;
 }
 
 // ---------------------------------------------------------------- recipes, in metres like the originals
