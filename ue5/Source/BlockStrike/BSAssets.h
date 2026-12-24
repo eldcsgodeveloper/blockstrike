@@ -35,6 +35,10 @@ public:
 	bool bProbe = false;
 	/** A test: pictures of every move and of falls. */
 	bool bMotion = false;
+	/** Pictures of weapons at work, stopped at exact moments. */
+	bool bFilm = false;
+	/** Taking the pictures for the menu's cards. */
+	bool bCards = false;
 	/** A test: pictures of every page of the menu. */
 	bool bPages = false;
 

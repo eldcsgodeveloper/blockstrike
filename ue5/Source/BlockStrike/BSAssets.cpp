@@ -39,9 +39,9 @@ void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		GEngine->OnNetworkFailure().AddUObject(this, &UBSAssets::OnNetError);
 	}
-	GConfig->GetString(TEXT("BlockStrike"), TEXT("Map"), MapId, GGameUserSettingsIni);
-	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Mode"), PlayMode, GGameUserSettingsIni);
-	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Level"), Level, GGameUserSettingsIni);
+	GConfig->GetString(TEXT("BlockStrike"), TEXT("Map"), MapId, BSSave::Ini());
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Mode"), PlayMode, BSSave::Ini());
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Level"), Level, BSSave::Ini());
 	PlayMode = FMath::Clamp(PlayMode, 0, 3);
 	if (!FBSMap::Find(MapId) || FBSMap::Find(MapId)->Team == 2)
 	{

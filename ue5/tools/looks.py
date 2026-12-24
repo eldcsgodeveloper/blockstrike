@@ -31,6 +31,15 @@ for k,e,b,q in (('alpine',1.2,.5,2.4),('alpine_snow',.5,.6,2.4),('harbor',.2,.5,
 L['hanok'].update(evMin=-1.0,bias=.7,lamp=600,skyLight=2.2)
 L['alpine'].update(pano='pano_alpine',panoTop=20,panoK=1.5)
 L['villa'].update(pano='pano_villa',panoTop=11,panoK=1.0)
+# the mood of each place: tint of its shadows and of its light, contrast, how much colour is left
+MOOD=dict(dunes=([.90,.98,1.13],[1.05,1.0,.93],1.09,.88,6050),souk=([.90,.97,1.14],[1.06,1.0,.91],1.09,.92,6050),storm=([.98,.96,.98],[1.06,1.0,.88],1.1,.86,6500),
+ harbor=([.90,.99,1.10],[1.0,1.0,.99],1.1,.84,6350),harbor_night=([.86,.98,1.16],[1.07,1.0,.90],1.1,.94,6400),alpine=([.90,.98,1.13],[1.04,1.0,.95],1.08,.88,6400),alpine_snow=([.91,.99,1.10],[1.0,1.0,1.0],1.08,.82,6500),
+ villa=([.91,.98,1.12],[1.05,1.0,.93],1.08,.93,6250),foundry=([.90,1.0,1.09],[1.08,1.0,.87],1.12,.86,6400),tramline=([.92,1.0,1.06],[1.02,1.0,.95],1.12,.78,6350),tramline_rain=([.88,1.0,1.10],[1.03,1.0,.93],1.12,.78,6350),
+ hanok=([.92,.96,1.12],[1.05,1.0,.92],1.07,.82,6400),castle=([.91,.98,1.11],[1.06,1.0,.91],1.09,.9,6350),office=([.93,1.0,1.06],[1.02,1.0,.97],1.08,.88,6300),tube=([.91,1.01,1.05],[1.04,1.0,.92],1.09,.88,6350),killhouse=([.92,1.0,1.06],[1.04,1.0,.94],1.1,.86,6350))
+for k,(sh,hi,con,sat,tmp) in MOOD.items(): L[k].update(shTone=sh,hiTone=hi,con=con,sat=sat,temp=tmp)
+for k in ('dunes','souk'): L[k]['sunCol']=hx('#fff0dc'); L[k]['fogCol']=hx('#c4b89c')
+for k in L: L[k]['lift']=.74
+for k in ('dunes','souk','villa','castle','foundry'): L[k]['skyLight']=2.8; L[k]['sun']=round(L[k]['sun']*1.08,2)
 L['duel']=dict(L['dunes'])
 for k,v in L.items():
     d=D(SH.get(k,k))

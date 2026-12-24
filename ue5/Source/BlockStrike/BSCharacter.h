@@ -100,6 +100,7 @@ public:
 	int32 Mags[BSGuns::Num], Reserves[BSGuns::Num];
 	/** Grenades left: high explosive, flash, smoke. */
 	int32 Nades[3] = { 1, 1, 1 };
+	float WantReload = -1.f;
 	float Shot = 0.f, ReloadLeft = 0.f, HitMark = 0.f, HurtFlash = 0.f, Spread = 0.12f, Shake = 0.f, LensNow = 0.f;
 	FVector HurtFrom = FVector::ZeroVector;
 	bool bHitHead = false;
@@ -137,6 +138,7 @@ public:
 
 private:
 	void Fire();
+	void Nudge(const FBSGun& G);
 	void StartThrow(bool bSoft);
 	void Shoot(const FVector& O, const FBSPath& P);
 	void TickView(float Dt);
@@ -160,10 +162,11 @@ private:
 	bool bFire = false, bTrigger = false, bResume = false, bSoftThrow = false, bWasSeen = false;
 	int32 LastSlot = 1, ScopeWas = 0, SwingN = 0;
 	float ServerSwing = 0.f, ThrowT = 0.f;
-	float NextFire = 0.f, LastShot = -9.f, JumpAsked = 0.f, LandT = -9.f, EyeH = 172.f, Kick = 0.f, KickRot = 0.f, Bob = 0.f, StepT = 0.f, FlashT = 0.f, DeadT = 0.f, ServerNext = 0.f, CaseT = -1.f;
+	float NextFire = 0.f, LastShot = -9.f, JumpAsked = 0.f, LandT = -9.f, EyeH = 172.f, Roll = 0.f, RollV = 0.f, Zip = 0.f, Smoke = 0.f, WispT = 0.f, CueT = -1.f, Bob = 0.f, StepT = 0.f, FlashT = 0.f, DeadT = 0.f, ServerNext = 0.f, CaseT = -1.f;
 	FVector2D Sway = FVector2D::ZeroVector, SwayV = FVector2D::ZeroVector;
 	FVector Drift = FVector::ZeroVector;
-	float LastFeet = 0.f, StepOff = 0.f, Land = 0.f, LandV = 0.f, FallV = 0.f, Stride = 0.f, KickRoll = 0.f;
+	float LastFeet = 0.f, StepOff = 0.f, Land = 0.f, LandV = 0.f, FallV = 0.f, Stride = 0.f;
 	bool bWasOn = true;
+	FName CueOf;
 	FRotator LastRot = FRotator::ZeroRotator, Punch = FRotator::ZeroRotator;
 };

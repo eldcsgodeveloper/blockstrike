@@ -7,7 +7,7 @@ A separate game from the browser one. The owner's copy lives in `D:\Games\BlockS
   - `BSGuns.h` weapon numbers, `BSNade` grenades, smoke, the bomb and dropped guns, `BSFx` particles, marks, cases and glass.
   - `BSGame` the match (Bomb, Team, Free for all, Kill House), spawns, bot takeover and the test tour; `BSBot` the bots; `BSKillCam`.
   - `BSWorld` builds a map at runtime from `Content/Data/Maps/<id>.json` and `looks.json`; doors, breakables, weather.
-  - `BSHud`, `BSMenu`, `BSProfile` (`Saved/Profile.json`), `BSMarket` (the host's `Saved/Market.json`), `BSOnline` (Epic peer-to-peer, six-letter code).
+  - `BSHud`, `BSMenu`, `BSProfile` (`%LOCALAPPDATA%/BlockStrike/Profile.json`, shared by every copy on a PC, with a `.bak`; settings beside it; tour and test runs never write there), `BSMarket` (the host's `Saved/Market.json`), `BSOnline` (Epic peer-to-peer, six-letter code).
 - `tools/export*.mjs` photograph and measure the browser game into `export/`; `tools/pack*.py`, `sounds.py`, `looks.py`, `merge_ai.py` and `fx2hlsl.py` (finish shaders, GLSL to HLSL) turn that into `Import/` and `Content/Data`.
 - `Setup/build_map.py` runs inside Unreal and imports `Import/` in stages. Writes `Saved/import_report.json`.
 - `tools/code.sh "<stages>" "<maps>"` packs code for the owner's PC. `Setup/2 Build Game.bat` unpacks `Setup/Parts/*.zip`, compiles, runs the stages and takes pictures into `Saved/Shots`. A map with `+` in the list is a 100-second bot match at three times speed, logged as `Block Strike: ...` in `Saved/shots_log.txt`.
@@ -40,3 +40,11 @@ Notes from the first builds:
 - `M_Gun`: normal strength, worn edges and grime are per material (`gunmat` decides by the material's kind), stage `regun`. `M_Skin` adds a weave and a soft edge to cloth, judged by its roughness.
 - `BSShow` lights the viewer with its own lamps only; the map's sky is switched off there, or the finishes look chalky.
 - Low delay: NVIDIA Reflex (engine plugin) is switched on in `QuickMouse`. Harbor at night: 39.6 ms from mouse to picture without it, 20.6 with. A `~` probe measures the first half without it and the second with it, and logs "DELAY".
+- Shooting: `tools/muzzles.py` measures every gun's barrel tip, direction and case port from the models into `Content/Data/muzzles.json`. Flash, tracer, light, smoke and cases all start there (`UBSRig::Ports`, `Where`), never from made-up numbers: run it again after changing a gun. Automatic guns and the pistol recoil on springs (`UBSRig::Shoot`); only bolt rifles play the recorded `fire` move.
+- First-person moves can be written here without the browser game: `tools/anim`. `karclips.py` holds the karambit's (Counter-Strike 2 style), `gunclips.py` the gun inspects, `bake.py` writes them. `kit.sheet` draws frames offline. `kar0`/`gun0.pkl.gz` are the recordings they start from. M9, Butterfly and Flip stay as they are: the owner likes them.
+- Finishes made for this engine: `tools/lux.py` (HLSL, `Setup/lux.json`, stage `lux`), collection Masterworks (`mw_*`, case `masters`). Tune them with `node luxview.mjs [part of id]`, which draws them flat in Chrome: far quicker than an import. Bodies must stay inside their own braces, because Unreal pastes them into a scope that already has `n` and `w`.
+- Cards in the menu: a tour map with `=` photographs every weapon and finish in the studio into `Import/UI`; stage `reui` then imports them. Do both after changing a finish, a gun or the studio's lamps.
+- A tour map with `$` films guns firing and inspecting and the karambit's moves with time almost stopped (`f_*.png`). Quote it in bash.
+- A picture tour that crashes leaves the game's crash window open, which locks the DLL: the next build fails at the link step until that window is closed.
+- Mood: `tools/looks.py`, `MOOD`: a tint for shadows and one for light, contrast, colour and white point per map.
+- `NearClipPlane` is 1.5: first-person things are drawn at 0.4 scale, and at 5 the sleeve was cut open.

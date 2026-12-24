@@ -3,7 +3,13 @@
 #include "Dom/JsonObject.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Async/Async.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -81,7 +87,40 @@ namespace
 		}
 		return B;
 	}
-	FString File() { return FPaths::ProjectSavedDir() / TEXT("Profile.json"); }
+	FString File() { return BSSave::Folder() / TEXT("Profile.json"); }
+}
+
+FString BSSave::Folder()
+{
+	static const FString F = FString(FPlatformProcess::UserSettingsDir()) / TEXT("BlockStrike");
+	return F;
+}
+
+bool BSSave::IsTest()
+{
+	FString Net;
+	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("BSShots")) || FParse::Value(FCommandLine::Get(), TEXT("BSNet="), Net) || IsRunningCommandlet();
+	return bTest;
+}
+
+const FString& BSSave::Ini()
+{
+	static FString Path;
+	if (Path.IsEmpty())
+	{
+		Path = Folder() / TEXT("Settings.ini");
+		if (!FPaths::FileExists(Path))
+		{
+			TArray<FString> L;
+			GConfig->GetSection(TEXT("BlockStrike"), L, GGameUserSettingsIni);
+			FString Text = TEXT("[BlockStrike]\r\n");
+			for (const FString& S : L) { if (!S.StartsWith(TEXT("Tuned"))) { Text += S + TEXT("\r\n"); } }
+			FFileHelper::SaveStringToFile(Text, *Path);
+		}
+		Path = FConfigCacheIni::NormalizeConfigIniPath(Path);
+		GConfig->LoadFile(Path);
+	}
+	return Path;
 }
 
 UBSProfile* UBSProfile::Get(const UObject* Context)
@@ -161,11 +200,80 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	Pid = FGuid::NewGuid().ToString();
-	FString Text;
-	TSharedPtr<FJsonObject> J;
-	if (!FFileHelper::LoadFileToString(Text, *File()) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
+	const FString Mine = File(), Good = Mine + TEXT(".bak");
+	if (!Read(Mine, false) && !Read(Good, false))
+	{
+		// the first start with one folder for all: gather up what the copies on this PC had each saved for themselves
+		const FString Here = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Profile.json")), Packed = FString(FPlatformProcess::UserSettingsDir()) / TEXT("BlockStrikeUE/Saved/Profile.json");
+		bool bAny = Read(Here, false);
+		if (!FPaths::IsSamePath(Here, Packed)) { bAny = Read(Packed, bAny) || bAny; }
+		// evenings when nobody fired a shot that counted were pictures being taken, not matches
+		Log.RemoveAll([](const FBSLog& L) { return L.Kills == 0 && L.Deaths == 0; });
+		bDirty = bAny;
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: profile gathered: %d coins, %d finishes, %d kills"), Coins, Items.Num(), Kills);
+	}
+	Total = FMath::Max3(Total, Played, Log.Num());
+	TotalWins = FMath::Min(Total, FMath::Max3(TotalWins, Wins, Log.FilterByPredicate([](const FBSLog& L) { return L.Result == TEXT("W"); }).Num()));
+	if (BSSave::IsTest()) { bPretend = true; Pid = FGuid::NewGuid().ToString(); }
+	Tick_ = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) { Flush(false); return true; }), 0.5f);
+}
+
+void UBSProfile::Deinitialize()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(Tick_);
+	Flush(true);
+	Super::Deinitialize();
+}
+
+void UBSProfile::Flush(bool bNow)
+{
+	if (!bDirty || bPretend || (!bNow && FPlatformTime::Seconds() - WroteAt < 3.0))
 	{
 		return;
+	}
+	bDirty = false;
+	WroteAt = FPlatformTime::Seconds();
+	auto Write = [Out = Text()]()
+	{
+		static FCriticalSection Door;
+		FScopeLock Lock(&Door);
+		// written beside the old one and only then put in its place: a crash or a power cut can't leave half a file
+		const FString Mine = File(), New = Mine + TEXT(".new");
+		IFileManager& M = IFileManager::Get();
+		if (!FFileHelper::SaveStringToFile(Out, *New, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			UE_LOG(LogTemp, Error, TEXT("Block Strike: the profile could not be saved to %s"), *New);
+			return;
+		}
+		if (M.FileExists(*Mine)) { M.Move(*(Mine + TEXT(".bak")), *Mine, true, true); }
+		M.Move(*Mine, *New, true, true);
+	};
+	if (bNow) { Write(); } else { Async(EAsyncExecution::ThreadPool, MoveTemp(Write)); }
+}
+
+/** bMore: added to what is already there. */
+bool UBSProfile::Read(const FString& Path, bool bMore)
+{
+	FString Text;
+	TSharedPtr<FJsonObject> J;
+	if (!FFileHelper::LoadFileToString(Text, *Path) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
+	{
+		return false;
+	}
+	if (bMore)
+	{
+		UBSProfile* O = NewObject<UBSProfile>(GetOuter());
+		if (!O->Read(Path, false)) { return false; }
+		Coins += O->Coins; Kills += O->Kills; Deaths += O->Deaths;
+		if (O->Played > Played) { Mmr = O->Mmr; Peak = O->Peak; Played = O->Played; Wins = O->Wins; LastChange = O->LastChange; }
+		if (Name.IsEmpty()) { Name = O->Name; }
+		for (const FBSOwned& I : O->Items) { if (!Items.ContainsByPredicate([&I](const FBSOwned& Q) { return Q.Uid == I.Uid; })) { Items.Add(I); } }
+		for (const auto& E : O->Equipped) { if (!Equipped.Contains(E.Key)) { Equipped.Add(E.Key, E.Value); } }
+		for (const auto& E : O->Counts) { int32& V = Counts.FindOrAdd(E.Key); V = E.Key == TEXT("khw") ? FMath::Max(V, E.Value) : V + E.Value; }
+		Log.Append(O->Log); Log.StableSort([](const FBSLog& A, const FBSLog& B) { return A.When > B.When; });
+		Runs.Append(O->Runs); Runs.StableSort([](const FBSRun& A, const FBSRun& B) { return A.Wave != B.Wave ? A.Wave > B.Wave : A.Kills > B.Kills; });
+		Receipts.Append(O->Receipts);
+		return true;
 	}
 	auto Num = [&J](const TCHAR* K, int32& V) { double D; if (J->TryGetNumberField(K, D)) { V = int32(D); } };
 	Num(TEXT("coins"), Coins);
@@ -176,6 +284,8 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 	Num(TEXT("last"), LastChange);
 	Num(TEXT("kills"), Kills);
 	Num(TEXT("deaths"), Deaths);
+	Num(TEXT("total"), Total);
+	Num(TEXT("totalwins"), TotalWins);
 	J->TryGetStringField(TEXT("name"), Name);
 	J->TryGetStringField(TEXT("pid"), Pid);
 	TArray<FString> Got;
@@ -222,11 +332,11 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 			Counts.Add(FString(P.Key), int32(P.Value->AsNumber()));
 		}
 	}
+	return true;
 }
 
-void UBSProfile::Save() const
+FString UBSProfile::Text() const
 {
-	if (bPretend) { return; }
 	TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
 	J->SetNumberField(TEXT("coins"), Coins);
 	J->SetNumberField(TEXT("mmr"), Mmr);
@@ -236,6 +346,8 @@ void UBSProfile::Save() const
 	J->SetNumberField(TEXT("last"), LastChange);
 	J->SetNumberField(TEXT("kills"), Kills);
 	J->SetNumberField(TEXT("deaths"), Deaths);
+	J->SetNumberField(TEXT("total"), Total);
+	J->SetNumberField(TEXT("totalwins"), TotalWins);
 	J->SetStringField(TEXT("name"), Name);
 	J->SetStringField(TEXT("pid"), Pid);
 	TArray<TSharedPtr<FJsonValue>> Rc;
@@ -289,14 +401,9 @@ void UBSProfile::Save() const
 	}
 	J->SetObjectField(TEXT("equip"), E);
 	J->SetObjectField(TEXT("counts"), C);
-	FString Text;
-	FJsonSerializer::Serialize(J, TJsonWriterFactory<>::Create(&Text));
-	// written beside the old one first, so a crash can never leave half a file
-	const FString New = File() + TEXT(".new");
-	if (FFileHelper::SaveStringToFile(Text, *New, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-	{
-		IFileManager::Get().Move(*File(), *New, true, true);
-	}
+	FString Out;
+	FJsonSerializer::Serialize(J, TJsonWriterFactory<>::Create(&Out));
+	return Out;
 }
 
 /** Applied once, however often the host sends it. */
@@ -453,7 +560,10 @@ void UBSProfile::Count(const FString& Key, int32 N)
 /** Elo on the averages, as in the browser game: placement matches move twice as far, a clear score a little more. */
 void UBSProfile::Note(const FBSLog& L)
 {
+	if (L.Kills == 0 && L.Deaths == 0 && L.Change == 0) { return; } // looked in and left
 	Log.Insert(L, 0);
+	++Total;
+	TotalWins += L.Result == TEXT("W") ? 1 : 0;
 	Log.SetNum(FMath::Min(Log.Num(), 40));
 	Save();
 }

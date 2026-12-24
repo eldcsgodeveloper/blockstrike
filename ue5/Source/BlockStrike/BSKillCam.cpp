@@ -77,23 +77,34 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 	if (bEyes)
 	{
 		Rig->Step(Dt);
+		Rig->SetRelativeLocationAndRotation(Rig->Push, Rig->Twist.Quaternion() * FRotator(0.f, 90.f, 0.f).Quaternion());
 	}
 	if (Shots >= 0 && Shots != M.Shots && G.Slot < 3)
 	{
-		const FVector O = Camera->GetComponentLocation(), Fw = M.Look.Vector(), Rt = FRotationMatrix(M.Look).GetUnitAxis(EAxis::Y);
+		const FVector O = Camera->GetComponentLocation(), Fw = M.Look.Vector();
 		if (ABSFx* Fx = ABSFx::Get(this))
 		{
 			FHitResult H;
 			const FVector End = GetWorld()->LineTraceSingleByChannel(H, O, O + Fw * 9000.f, ECC_Visibility) ? FVector(H.ImpactPoint) : O + Fw * 9000.f;
-			Fx->Muzzle(O + Fw * 125.f + Rt * 16.f - FVector(0.f, 0.f, 12.f), Fw, M.Held, bEyes);
-			Fx->Tracer(O + Fw * 80.f + Rt * 18.f - FVector(0.f, 0.f, 15.f), End);
+			FVector At = O + Fw * 40.f - FVector(0.f, 0.f, 9.f), Bore = Fw;
+			if (const FBSPort* Pt = bEyes ? nullptr : UBSRig::Ports(M.Held, false))
+			{
+				At = Gun->GetComponentTransform().TransformPosition(Pt->Tip);
+			}
+			else if (bEyes && !M.Scope)
+			{
+				Rig->Where(Camera, false, At, Bore);
+				Rig->Shoot();
+			}
+			Fx->Muzzle(At, Bore, M.Held, bEyes);
+			Fx->Tracer(At, End, bEyes);
 		}
 		if (UBSAnim* Kicked = Cast<UBSAnim>(Body->GetAnimInstance()))
 		{
 			Kicked->Shot();
 		}
 		As->Play(this, FString(bEyes ? TEXT("own_") : TEXT("near_")) + G.Snd, O, 0.8f, bEyes, 9000.f);
-		if (bEyes)
+		if (bEyes && G.bSniper)
 		{
 			Rig->Play(TEXT("fire"));
 		}

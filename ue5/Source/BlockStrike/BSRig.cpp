@@ -1,6 +1,7 @@
 #include "BSRig.h"
 #include "BSAssets.h"
 #include "BSGuns.h"
+#include "Camera/CameraComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Async/Async.h"
@@ -89,6 +90,106 @@ TSharedPtr<UBSRig::FSet> UBSRig::Load(int32 Item)
 	return S;
 }
 
+const FBSPort* UBSRig::Ports(int32 Item, bool bFirst)
+{
+	static TMap<int32, FBSPort> L[2];
+	static bool bRead = false;
+	if (!bRead)
+	{
+		bRead = true;
+		FString Text;
+		TSharedPtr<FJsonObject> J;
+		if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("Data/muzzles.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) && J.IsValid())
+		{
+			for (int32 I = 0; I < BSGuns::Num; ++I)
+			{
+				const TSharedPtr<FJsonObject>* G;
+				if (!J->TryGetObjectField(BSGuns::List[I].Key, G))
+				{
+					continue;
+				}
+				for (int32 K = 0; K < 2; ++K)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& A = (*G)->GetArrayField(K ? TEXT("fp") : TEXT("tp"));
+					auto V = [&A](int32 N) { return FVector(A[N * 3]->AsNumber(), A[N * 3 + 1]->AsNumber(), A[N * 3 + 2]->AsNumber()); };
+					FBSPort& P = L[K].Add(I);
+					P.Tip = V(0); P.Dir = V(1); P.Port = V(2); P.Side = V(3); P.Up = V(4);
+					P.Bolt = float((*G)->GetNumberField(TEXT("bolt")));
+				}
+			}
+		}
+	}
+	return L[bFirst ? 1 : 0].Find(Item);
+}
+
+bool UBSRig::Where(const UCameraComponent* Eye, bool bPort, FVector& At, FVector& Dir) const
+{
+	const FBSPort* P = Ports(Item, true);
+	if (!P || !Eye || !Parts.Num() || !Parts[0]->GetStaticMesh())
+	{
+		return false;
+	}
+	const FTransform& X = Parts[0]->GetComponentTransform();
+	FVector L = Eye->GetComponentTransform().InverseTransformPositionNoScale(X.TransformPosition(bPort ? P->Port : P->Tip));
+	const float K = Eye->FirstPersonScale, W = K * FMath::Tan(FMath::DegreesToRadians(Eye->FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(Eye->FirstPersonFieldOfView * 0.5f));
+	L.X *= K; L.Y *= W; L.Z *= W;
+	At = Eye->GetComponentTransform().TransformPositionNoScale(L);
+	Dir = X.TransformVectorNoScale(bPort ? P->Side : P->Dir);
+	return true;
+}
+
+void UBSRig::Shoot()
+{
+	const FBSGun& G = BSGuns::List[FMath::Clamp(Item, 0, BSGuns::Num - 1)];
+	const FBSPort* P = Ports(Item, true);
+	UBSAssets* As = UBSAssets::Get(this);
+	if (!P || !As || !Parts.Num())
+	{
+		return;
+	}
+	// the shock: straight back into the shoulder, the barrel up, and a little twist that is never the same
+	const bool bPistol = G.Slot == 2;
+	const float Back = G.bSniper ? 150.f : bPistol ? 95.f : G.bQuiet ? 62.f : 84.f, Lift = G.bSniper ? 105.f : bPistol ? 205.f : G.bQuiet ? 24.f : 38.f;
+	const float Tired = 1.f + 0.25f * FMath::Min(Heat, 4.f) / 4.f;
+	PushV += FVector(-Back, FMath::FRandRange(-10.f, 10.f), FMath::FRandRange(2.f, 12.f)) * Tired;
+	TwistV += FVector(Lift * Tired, FMath::FRandRange(-22.f, 22.f) * (bPistol ? 1.6f : 1.f), FMath::FRandRange(-60.f, 60.f) * (G.bSniper ? 1.4f : 1.f));
+	Slide = 1.f;
+	Heat = FMath::Min(Heat + 1.f, 12.f);
+	FireT = 0.f;
+	FireLen = G.bSniper ? 0.06f : 0.042f;
+	// the flash hangs on the barrel, so it can't be anywhere else: a star seen from behind and two tongues along the bore
+	UMaterialInterface* M = As->Material(TEXT("M_Flash"));
+	if (!M)
+	{
+		return;
+	}
+	while (Fires.Num() < 3)
+	{
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(GetOwner());
+		C->SetupAttachment(Parts[0]);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+		C->SetCastShadow(false);
+		C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
+		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(M, this);
+		C->SetMaterial(0, D);
+		C->SetTranslucentSortPriority(5);
+		C->RegisterComponent();
+		Fires.Add(C);
+		FirePaint.Add(D);
+	}
+	const float Size = G.bSniper ? 46.f : bPistol ? 30.f : G.bQuiet ? 7.f : 25.f, Roll = FMath::FRandRange(0.f, 360.f), Vary = FMath::FRandRange(0.75f, 1.2f);
+	const FQuat Along = FRotationMatrix::MakeFromXZ(P->Dir, P->Up).ToQuat();
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const float Len = I ? Size * 1.7f * Vary : Size * Vary, Wide = I ? Size * 0.85f * Vary : Len;
+		const FQuat Q = I ? Along * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Roll + I * 90.f)) : Along * FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Roll)) * FQuat(FVector::RightVector, UE_HALF_PI);
+		Fires[I]->SetRelativeTransform(FTransform(Q, P->Tip + P->Dir * (I ? Len * 0.42f : 1.5f), FVector(Len, Wide, 100.f) / 100.f));
+		FirePaint[I]->SetVectorParameterValue(TEXT("Tile"), I ? FLinearColor(8.f + 2.f * FMath::RandHelper(2), 10.f, 0.f) : FLinearColor(8.f + 2.f * FMath::RandHelper(4), 8.f, 0.f));
+		FirePaint[I]->SetScalarParameterValue(TEXT("Heat"), G.bQuiet ? 0.5f : I ? 5.f : 7.f);
+	}
+}
+
 void UBSRig::Warm()
 {
 	Async(EAsyncExecution::ThreadPool, []() { for (int32 I = 0; I < BSGuns::Num; ++I) { Load(I); } });
@@ -154,7 +255,10 @@ void UBSRig::Hold(int32 InItem, bool bCT)
 	}
 	Paint(Worn);
 	Now = NAME_None;
-	Blend = 0.f;
+	Blend = Slide = Heat = 0.f;
+	FireT = 9.f;
+	bOpen = false;
+	Push = PushV = TwistV = TwistP = FVector::ZeroVector;
 	Arms->SetVisibility(bShown);
 	Step(0.f);
 }
@@ -252,11 +356,25 @@ void UBSRig::Play(FName Clip, float Rate)
 	if (Arms && Clip != TEXT("draw"))
 	{
 		From = Arms->BoneSpaceTransforms;
+		FromP.Reset();
+		for (const UStaticMeshComponent* C : Parts) { FromP.Add(C->GetRelativeTransform()); }
 		Blend = 1.f;
 	}
 	Now = Clip;
 	Speed = Rate;
 	T = 0.f;
+}
+
+void UBSRig::Stop()
+{
+	if ((Now == TEXT("inspect") || Now == TEXT("draw")) && Arms)
+	{
+		From = Arms->BoneSpaceTransforms;
+		FromP.Reset();
+		for (const UStaticMeshComponent* C : Parts) { FromP.Add(C->GetRelativeTransform()); }
+		Blend = 1.f;
+		Now = NAME_None;
+	}
 }
 
 void UBSRig::Step(float Dt)
@@ -276,6 +394,27 @@ void UBSRig::Step(float Dt)
 		}
 	}
 	Blend = FMath::Max(0.f, Blend - Dt * 14.f);
+	// springs in small steps, so they feel the same at any frame rate
+	{
+		const FBSGun& G = BSGuns::List[FMath::Clamp(Item, 0, BSGuns::Num - 1)];
+		const float Stiff = G.bSniper ? 120.f : G.Slot == 2 ? 190.f : 330.f, Damp = G.bSniper ? 15.f : G.Slot == 2 ? 19.f : 24.f;
+		const int32 N = FMath::Clamp(FMath::CeilToInt32(Dt / 0.004f), 1, 16);
+		const float H = FMath::Min(Dt, 0.064f) / N;
+		for (int32 I = 0; I < N; ++I)
+		{
+			PushV += (Push * -Stiff - PushV * Damp) * H; Push += PushV * H;
+			TwistV += (TwistP * -Stiff - TwistV * Damp) * H; TwistP += TwistV * H;
+		}
+		Twist = FRotator(TwistP.X, TwistP.Y, TwistP.Z);
+		Slide = FMath::Max(0.f, Slide - Dt / (G.Slot == 2 ? 0.095f : 0.075f));
+		Heat = FMath::Max(0.f, Heat - Dt * 5.f);
+	}
+	FireT += Dt;
+	for (int32 I = 0; I < Fires.Num(); ++I)
+	{
+		const bool bLit = bShown && FireT <= FireLen;
+		if (Fires[I]->IsVisible() != bLit) { Fires[I]->SetVisibility(bLit); }
+	}
 	if (C)
 	{
 		Pose(*C, T * 30.f, Blend);
@@ -305,30 +444,18 @@ void UBSRig::Pose(const FClip& C, float Frame, float Mix)
 		}
 		Out[Map[I]] = X;
 	}
-	if (Item == BSGuns::Karambit && Now != TEXT("stab") && Arms->GetSkinnedAsset())
-	{
-		// the wrist turns so far here that the sleeve wrung itself thin at the elbow: let the upper sleeve follow the forearm
-		const FReferenceSkeleton& R = Arms->GetSkinnedAsset()->GetRefSkeleton();
-		for (const TCHAR* Side : { TEXT("Left"), TEXT("Right") })
-		{
-			const int32 Up = R.FindBoneIndex(FName(*FString::Printf(TEXT("%sArm"), Side))), Fore = R.FindBoneIndex(FName(*FString::Printf(TEXT("%sForeArm"), Side)));
-			if (!Out.IsValidIndex(Up) || !Out.IsValidIndex(Fore) || R.GetParentIndex(Fore) != Up)
-			{
-				continue;
-			}
-			const FTransform Rest = R.GetRefBonePose()[Fore];
-			// in the space of the upper arm's parent
-			FTransform F = Out[Fore] * Out[Up];
-			F.SetScale3D(FVector::OneVector);
-			Out[Up] = Rest.Inverse() * F;
-			Out[Fore] = Rest;
-		}
-	}
 	Arms->MarkRefreshTransformDirty();
 	Arms->RefreshBoneTransforms();
+	const FBSPort* Pt = Ports(Item, true);
+	// the bolt goes back at once and forward a little slower; the recorded moves only say where it rests
+	const float Rear = !Pt || Pt->Bolt <= 0.f ? 0.f : bOpen && Now.IsNone() ? 1.f : Slide > 0.f ? (Slide > 0.65f ? (1.f - Slide) / 0.35f : Slide / 0.65f) : 0.f;
 	for (int32 I = 0; I < Np && Parts.IsValidIndex(I); ++I)
 	{
-		Parts[I]->SetRelativeLocationAndRotation(FVector(FMath::Lerp(C.PPos[A * Np + I], C.PPos[B * Np + I], K)), FQuat(FQuat4f::Slerp(C.PRot[A * Np + I], C.PRot[B * Np + I], K)));
+		FQuat Pq(FQuat4f::Slerp(C.PRot[A * Np + I], C.PRot[B * Np + I], K));
+		FVector Pp(FMath::Lerp(C.PPos[A * Np + I], C.PPos[B * Np + I], K));
+		if (Mix > 0.f && FromP.IsValidIndex(I)) { Pp = FMath::Lerp(Pp, FromP[I].GetLocation(), Mix); Pq = FQuat::Slerp(Pq, FromP[I].GetRotation(), Mix); }
+		if (I == 2 && Rear > 0.f) { Pp -= Pq.RotateVector(Pt->Dir) * Pt->Bolt * Rear; }
+		Parts[I]->SetRelativeLocationAndRotation(Pp, Pq);
 		const bool bSee = bShown && C.PVis[A * Np + I] != 0;
 		if (Parts[I]->IsVisible() != bSee)
 		{

@@ -7,7 +7,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
-static FString MarketFile() { return FPaths::ProjectSavedDir() / TEXT("Market.json"); }
+static FString MarketFile() { return BSSave::Folder() / TEXT("Market.json"); }
 
 FBSMarket& FBSMarket::Get()
 {

@@ -16,6 +16,7 @@
 #include "BSNade.h"
 #include "BSOnline.h"
 #include "BSProfile.h"
+#include "BSShow.h"
 #include "BSWorld.h"
 #include "Components/CapsuleComponent.h"
 #include "InputCoreTypes.h"
@@ -35,6 +36,9 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Performance/LatencyMarkerModule.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#endif
 #include "Performance/MaxTickRateHandlerModule.h"
 #include "TimerManager.h"
 #include "RenderTimer.h"
@@ -1151,6 +1155,7 @@ void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead, int
 	if (Vs)
 	{
 		++Vs->Deaths;
+		if (ABSPlayerController* Vp = Cast<ABSPlayerController>(Vc)) { Vp->ClientDeed(TEXT("dth"), 1); }
 	}
 	if (Ks && Ks != Vs)
 	{
@@ -1378,6 +1383,8 @@ void ABSPlayerController::BeginPlay()
 					One = Line.Split(TEXT(","), &One, &Rest) ? One : Line;
 					As->bSoak = One.RemoveFromEnd(TEXT("+")) || (As->bProbe = One.RemoveFromEnd(TEXT("~")));
 					As->bMotion = One.RemoveFromEnd(TEXT("@"));
+					As->bFilm = One.RemoveFromEnd(TEXT("$"));
+					As->bCards = One.RemoveFromEnd(TEXT("="));
 					As->bPages = One.RemoveFromEnd(TEXT("!"));
 					As->bInMatch = !One.RemoveFromEnd(TEXT("#")) && !As->bPages;
 					// always from the start: the level that is open now is only the menu's
@@ -1405,29 +1412,29 @@ void ABSPlayerController::LoadMouse()
 	{
 		PlayerInput->SetMouseSensitivity(1.f, 1.f);
 	}
-	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Mouse"), Sens, GGameUserSettingsIni);
-	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("MouseScope"), ScopeSens, GGameUserSettingsIni);
-	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, GGameUserSettingsIni);
-	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Knife"), Knife, GGameUserSettingsIni);
+	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Mouse"), Sens, BSSave::Ini());
+	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("MouseScope"), ScopeSens, BSSave::Ini());
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, BSSave::Ini());
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Knife"), Knife, BSSave::Ini());
 	if (UBSAssets* As = UBSAssets::Get(this))
 	{
 		float V = As->Loudness;
-		GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Volume"), V, GGameUserSettingsIni);
-		GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Ambience"), As->Ambience, GGameUserSettingsIni);
+		GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Volume"), V, BSSave::Ini());
+		GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Ambience"), As->Ambience, BSSave::Ini());
 		for (int32 I = 0; I < 6; ++I)
 		{
-			GConfig->GetFloat(TEXT("BlockStrike"), *FString::Printf(TEXT("Sound%d"), I), As->Kinds[I], GGameUserSettingsIni);
+			GConfig->GetFloat(TEXT("BlockStrike"), *FString::Printf(TEXT("Sound%d"), I), As->Kinds[I], BSSave::Ini());
 			As->Kinds[I] = FMath::Clamp(As->Kinds[I], 0.f, 1.f);
 		}
 		FString Cross;
-		if (GConfig->GetString(TEXT("BlockStrike"), TEXT("Crosshair"), Cross, GGameUserSettingsIni))
+		if (GConfig->GetString(TEXT("BlockStrike"), TEXT("Crosshair"), Cross, BSSave::Ini()))
 		{
 			As->Cross.Read(Cross);
 		}
-		GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Fov"), As->Fov, GGameUserSettingsIni);
+		GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Fov"), As->Fov, BSSave::Ini());
 		As->Fov = FMath::Clamp(As->Fov, 60.f, 90.f);
-		GConfig->GetBool(TEXT("BlockStrike"), TEXT("ShowFps"), As->bFps, GGameUserSettingsIni);
-		GConfig->GetBool(TEXT("BlockStrike"), TEXT("WheelJumps"), As->bWheelJumps, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("BlockStrike"), TEXT("ShowFps"), As->bFps, BSSave::Ini());
+		GConfig->GetBool(TEXT("BlockStrike"), TEXT("WheelJumps"), As->bWheelJumps, BSSave::Ini());
 		As->SetVolume(FMath::Clamp(V, 0.f, 1.f));
 	}
 	Rifle = FMath::Clamp(Rifle, 0, int32(BSGuns::R700));
@@ -1439,24 +1446,24 @@ void ABSPlayerController::LoadMouse()
 
 void ABSPlayerController::SaveMouse() const
 {
-	GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Mouse"), Sens, GGameUserSettingsIni);
-	GConfig->SetFloat(TEXT("BlockStrike"), TEXT("MouseScope"), ScopeSens, GGameUserSettingsIni);
+	GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Mouse"), Sens, BSSave::Ini());
+	GConfig->SetFloat(TEXT("BlockStrike"), TEXT("MouseScope"), ScopeSens, BSSave::Ini());
 	if (const UBSAssets* As = UBSAssets::Get(this))
 	{
-		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Volume"), As->Loudness, GGameUserSettingsIni);
-		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Ambience"), As->Ambience, GGameUserSettingsIni);
+		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Volume"), As->Loudness, BSSave::Ini());
+		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Ambience"), As->Ambience, BSSave::Ini());
 		for (int32 I = 0; I < 6; ++I)
 		{
-			GConfig->SetFloat(TEXT("BlockStrike"), *FString::Printf(TEXT("Sound%d"), I), As->Kinds[I], GGameUserSettingsIni);
+			GConfig->SetFloat(TEXT("BlockStrike"), *FString::Printf(TEXT("Sound%d"), I), As->Kinds[I], BSSave::Ini());
 		}
-		GConfig->SetString(TEXT("BlockStrike"), TEXT("Crosshair"), *As->Cross.Code(), GGameUserSettingsIni);
-		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Fov"), As->Fov, GGameUserSettingsIni);
-		GConfig->SetBool(TEXT("BlockStrike"), TEXT("ShowFps"), As->bFps, GGameUserSettingsIni);
-		GConfig->SetBool(TEXT("BlockStrike"), TEXT("WheelJumps"), As->bWheelJumps, GGameUserSettingsIni);
+		GConfig->SetString(TEXT("BlockStrike"), TEXT("Crosshair"), *As->Cross.Code(), BSSave::Ini());
+		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Fov"), As->Fov, BSSave::Ini());
+		GConfig->SetBool(TEXT("BlockStrike"), TEXT("ShowFps"), As->bFps, BSSave::Ini());
+		GConfig->SetBool(TEXT("BlockStrike"), TEXT("WheelJumps"), As->bWheelJumps, BSSave::Ini());
 	}
-	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, GGameUserSettingsIni);
-	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Knife"), Knife, GGameUserSettingsIni);
-	GConfig->Flush(false, GGameUserSettingsIni);
+	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, BSSave::Ini());
+	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Knife"), Knife, BSSave::Ini());
+	GConfig->Flush(false, BSSave::Ini());
 }
 
 void ABSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
@@ -1697,6 +1704,12 @@ void ABSPlayerController::ClientDeed_Implementation(const FString& What, int32 N
 		P->Run({ N, Me->Kills, With, When });
 		return;
 	}
+	if (What == TEXT("dth"))
+	{
+		++P->Deaths;
+		P->Save();
+		return;
+	}
 	if (What == TEXT("khw"))
 	{
 		// the longest run counts, not the sum
@@ -1890,7 +1903,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			}
 			return;
 		}
-		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : TickShots(Dt);
+		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : X && X->bFilm ? TickFilm(Dt) : X && X->bCards ? TickCards(Dt) : TickShots(Dt);
 		return;
 	}
 	const UBSAssets* As = UBSAssets::Get(this);
@@ -2154,7 +2167,7 @@ void ABSPlayerController::TickNet(float Dt)
 /** Tour only: every page of the menu, one after the other. */
 void ABSPlayerController::TickPages()
 {
-	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:eclipse"), TEXT("page:3"), TEXT("page:4"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("look:awp_dragon"), TEXT("look:ak_fire"), TEXT("look:m4_reactor"), TEXT("look:deagle_kintsugi"), TEXT("look:kar_fade"), TEXT("look:ak_"), TEXT("case:kar_fade"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3") };
+	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("look:mw_awp_opal"), TEXT("look:mw_ak_deep"), TEXT("look:mw_m4_wave"), TEXT("look:mw_m4_carbon"), TEXT("look:mw_dg_rose"), TEXT("look:mw_ak_turned"), TEXT("look:mw_awp_meteor"), TEXT("look:mw_awp_jade"), TEXT("look:mw_dg_titan"), TEXT("look:mw_kar_damascus"), TEXT("look:mw_bf_abalone"), TEXT("look:mw_st_opal"), TEXT("look:awp_dragon"), TEXT("look:ak_fire"), TEXT("look:m4_reactor"), TEXT("look:deagle_kintsugi"), TEXT("look:kar_fade"), TEXT("look:ak_"), TEXT("case:kar_fade"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3") };
 	const float Each = 1.7f, At = ShotT - 8.f;
 	const int32 K = FMath::FloorToInt32(At / Each);
 	if (At < 0.f || !Menu.IsValid())
@@ -2210,6 +2223,8 @@ void ABSPlayerController::NextOnTour()
 		As->bProbe = As->bMotion = false;
 		As->bSoak = As->MapId.RemoveFromEnd(TEXT("+")) || (As->bProbe = As->MapId.RemoveFromEnd(TEXT("~")));
 		As->bMotion = As->MapId.RemoveFromEnd(TEXT("@"));
+		As->bFilm = As->MapId.RemoveFromEnd(TEXT("$"));
+		As->bCards = As->MapId.RemoveFromEnd(TEXT("="));
 		As->bPages = As->MapId.RemoveFromEnd(TEXT("!"));
 		As->bInMatch = !As->MapId.RemoveFromEnd(TEXT("#")) && !As->bPages;
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
@@ -2387,6 +2402,123 @@ void ABSPlayerController::TickProbe(float Dt)
 		auto Fps = [&](int32 A, int32 B) { double T = 0.0; for (int32 I = A; I < B; ++I) { T += Rows[I].Ms; } return 1000.0 * (B - A) / FMath::Max(1.0, T); };
 		UE_LOG(LogTemp, Display, TEXT("Block Strike: DELAY %s mouse to picture %.1f ms queued, %.1f ms with low delay; %.0f and %.0f fps"), *As->MapId, Late[0] / FMath::Max(1, LateN[0]), Late[1] / FMath::Max(1, LateN[1]), Fps(0, Rows.Num() / 2), Fps(Rows.Num() / 2, Rows.Num()));
 		NextOnTour();
+	}
+}
+
+/** The pictures on the menu's cards, taken in the studio with the finishes as this engine draws them: Import/UI/<finish>.png, for the next import. */
+void ABSPlayerController::TickCards(float Dt)
+{
+	static int32 K = 0;
+	static float Wait = 0.f;
+	static TArray<TPair<FString, FString>> L; // file, finish
+	static TArray<int32> It;
+	ABSShow* S = ABSShow::Get(this);
+	if (!S || GetWorld()->GetTimeSeconds() < 12.f) { return; }
+	if (!L.Num())
+	{
+		for (int32 I = 0; I < BSGuns::HE; ++I)
+		{
+			const bool bTwin = UBSProfile::WeaponKey(I) != BSGuns::List[I].Key;
+			L.Add({ (bTwin ? UBSProfile::WeaponKey(I) + TEXT("_") + (I == BSGuns::G3 ? TEXT("g3") : I == BSGuns::G36 ? TEXT("36") : TEXT("r7")) : FString(TEXT("def_")) + BSGuns::List[I].Key), FString() });
+			It.Add(I);
+		}
+		for (const FString& Id : UBSProfile::Order())
+		{
+			const FString W = UBSProfile::Find(Id)->Weapon;
+			for (int32 I = 0; I < BSGuns::HE; ++I) { if (W == BSGuns::List[I].Key) { L.Add({ Id, Id }); It.Add(I); } }
+		}
+		S->Put(It[0], L[0].Value); S->Sit(); Wait = 0.f;
+	}
+	S->Look();
+#if WITH_EDITOR
+	if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) { Wait = 0.f; }
+#endif
+	Wait += float(FApp::GetDeltaTime());
+	if (Wait < (K ? 0.55f : 3.f)) { return; }
+	if (!S->Photo(FPaths::ProjectDir() / TEXT("Import/UI") / L[K].Key + TEXT(".png"))) { UE_LOG(LogTemp, Error, TEXT("Block Strike: no picture of %s"), *L[K].Key); }
+	Wait = 0.f;
+	if (++K >= L.Num()) { UE_LOG(LogTemp, Display, TEXT("Block Strike: %d cards"), K); K = 0; L.Reset(); It.Reset(); NextOnTour(); return; }
+	S->Put(It[K], L[K].Value); S->Sit();
+}
+
+/** Weapons at work: "item, what, seconds in, how many shots, seen from outside". Time almost stands still for each picture. */
+void ABSPlayerController::TickFilm(float Dt)
+{
+	struct FShot { int32 Item; const TCHAR* Do; float At; int32 N; bool bOut; const TCHAR* Skin; };
+	static const FShot L[] = {
+		{ BSGuns::AK, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.045f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.012f, 8, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.35f, 8, false, TEXT("") },
+		{ BSGuns::M4, TEXT("fire"), 0.012f, 4, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.06f, 1, false, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.7f, 1, false, TEXT("") }, { BSGuns::G3, TEXT("fire"), 0.012f, 2, false, TEXT("") },
+		{ BSGuns::AK, TEXT("fire"), 0.012f, 2, true, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.012f, 1, true, TEXT("") },
+		{ BSGuns::AK, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("inspect"), 2.9f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::AWP, TEXT("inspect"), 1.2f, 0, false, TEXT("awp_dragon") }, { BSGuns::Deagle, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::Deagle, TEXT("inspect"), 2.1f, 0, false, TEXT("") },
+		{ BSGuns::Karambit, TEXT("idle"), 0.5f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("draw"), 0.4f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("slash"), 0.17f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("stab"), 0.2f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 0.95f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 2.4f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 3.5f, 0, false, TEXT("kar_fade") } };
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
+	if (!Gs || Gs->Phase == EBSPhase::Freeze || !Me || Me->bDead) { return; }
+	if (!Views.Num()) { TickShots(-1.f); }
+	static int32 K, Stage, Shot0;
+	static float Wall, T0;
+	if (ShotT < 0.f || Dt <= 0.f) { ShotT = 0.f; K = Stage = 0; Wall = 0.f; for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (*It != Me) { It->SetActorTickEnabled(false); It->SetActorLocation(FVector(0.f, 0.f, -3000.f)); } } }
+	Wall += float(FApp::GetDeltaTime());
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (K >= UE_ARRAY_COUNT(L)) { UGameplayStatics::SetGlobalTimeDilation(this, 1.f); NextOnTour(); return; }
+	const FShot& S = L[K];
+	Me->Health = 100.f;
+	Me->SetActorLocation(Views[0].GetLocation());
+	SetControlRotation(Views[0].Rotator());
+	const FString Do = S.Do;
+	if (Stage == 0)
+	{
+		if (K == 0 && Wall < 14.f) { return; }
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+		if (ABSPlayerState* Ps = GetPlayerState<ABSPlayerState>()) { const FBSSkin* Sk = UBSProfile::Find(S.Skin); Ps->Worn.Reset(); if (Sk) { Ps->Worn.Add(Sk->Weapon + TEXT("=") + Sk->Id); } }
+		if (S.bOut)
+		{
+			if (!Lens) { Lens = GetWorld()->SpawnActor<ACameraActor>(); Lens->GetCameraComponent()->bConstrainAspectRatio = false; }
+			Lens->GetCameraComponent()->SetFieldOfView(60.f);
+			const FRotator Turn(0.f, Views[0].Rotator().Yaw + 62.f, 0.f);
+			const FVector Eye = Me->GetActorLocation() + Views[0].Rotator().Vector() * 60.f + Turn.Vector() * 230.f + FVector(0.f, 0.f, 45.f);
+			Lens->SetActorLocationAndRotation(Eye, (Me->GetActorLocation() + Views[0].Rotator().Vector() * 60.f + FVector(0.f, 0.f, 35.f) - Eye).Rotation());
+			SetViewTarget(Lens);
+		}
+		else if (GetViewTarget() != Me) { SetViewTarget(Me); }
+		Me->Mags[S.Item] = 30;
+		if (Do == TEXT("draw")) { Me->Equip(BSGuns::AK); } else { Me->Equip(S.Item); }
+		Me->Repaint();
+		Stage = 1; Wall = 0.f;
+	}
+	else if (Stage == 1 && Wall > 2.2f)
+	{
+		Stage = 2;
+		T0 = Now;
+		Shot0 = Me->ShotCount;
+		UGameplayStatics::SetGlobalTimeDilation(this, Do == TEXT("fire") ? 0.3f : 0.5f);
+		if (Do == TEXT("inspect")) { Me->Inspect(); }
+		else if (Do == TEXT("draw")) { Me->Equip(S.Item); }
+		else if (Do == TEXT("stab")) { Me->Aim(); }
+	}
+	else if (Stage == 2)
+	{
+		if (Do == TEXT("fire"))
+		{
+			const bool bAll = uint8(Me->ShotCount - Shot0) >= S.N;
+			if (!bAll) { Me->WantFire(false); Me->WantFire(true); T0 = Now; } else { Me->WantFire(false); }
+		}
+		else if (Do == TEXT("slash")) { Me->WantFire(Now == T0 || Now - T0 < 0.05f); }
+		if (Now - T0 >= S.At)
+		{
+			Me->WantFire(false);
+			Stage = 3; Wall = 0.f;
+			UGameplayStatics::SetGlobalTimeDilation(this, 0.0002f);
+		}
+	}
+	else if (Stage == 3 && Wall > 0.35f)
+	{
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("f_%02d_%s_%s%s.png"), K, BSGuns::List[S.Item].Key, S.Do, S.bOut ? TEXT("_out") : TEXT("")), true, false);
+		Stage = 4; Wall = 0.f;
+	}
+	else if (Stage == 4 && Wall > 0.25f)
+	{
+		Stage = 0; ++K;
 	}
 }
 

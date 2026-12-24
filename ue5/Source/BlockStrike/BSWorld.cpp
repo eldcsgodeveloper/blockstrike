@@ -489,6 +489,8 @@ void ABSWorld::Light()
 		D->SetLightColor(Colour(L, TEXT("sunCol"), FLinearColor(1.f, 0.9f, 0.78f)));
 		D->SetLightSourceAngle(Num(TEXT("sunSize"), 0.6));
 		D->SetVolumetricScatteringIntensity(Num(TEXT("sunFog"), 1.0));
+		D->ContactShadowLength = 0.035f;
+		D->ContactShadowCastingIntensity = 0.8f;
 		D->RegisterComponent();
 	}
 	UExponentialHeightFogComponent* F = Add<UExponentialHeightFogComponent>(TEXT("Fog"));
@@ -511,7 +513,7 @@ void ABSWorld::Light()
 	BS_SET(AutoExposureBias, Num(TEXT("bias"), 0.0));
 	BS_SET(AutoExposureSpeedUp, 4.f);
 	BS_SET(AutoExposureSpeedDown, 2.5f);
-	BS_SET(LocalExposureShadowContrastScale, Num(TEXT("lift"), 0.72));
+	BS_SET(LocalExposureShadowContrastScale, Num(TEXT("lift"), 0.8));
 	BS_SET(LocalExposureHighlightContrastScale, 0.85f);
 	BS_SET(BloomIntensity, Num(TEXT("bloom"), 0.35));
 	BS_SET(VignetteIntensity, 0.3f);
@@ -521,6 +523,15 @@ void ABSWorld::Light()
 	BS_SET(WhiteTemp, Num(TEXT("temp"), 6500.0));
 	BS_SET(ColorSaturation, FVector4(1.f, 1.f, 1.f, Num(TEXT("sat"), 0.95)));
 	BS_SET(ColorContrast, FVector4(1.f, 1.f, 1.f, Num(TEXT("con"), 1.04)));
+	// the mood: shadows lean one way, light the other
+	const FLinearColor Sh = Colour(L, TEXT("shTone"), FLinearColor::White), Hi = Colour(L, TEXT("hiTone"), FLinearColor::White);
+	BS_SET(ColorGainShadows, FVector4(Sh.R, Sh.G, Sh.B, 1.f));
+	BS_SET(ColorGainHighlights, FVector4(Hi.R, Hi.G, Hi.B, 1.f));
+	BS_SET(ColorCorrectionShadowsMax, 0.16f);
+	BS_SET(ColorCorrectionHighlightsMin, 0.42f);
+	BS_SET(FilmToe, Num(TEXT("toe"), 0.55));
+	BS_SET(Sharpen, 0.35f);
+	BS_SET(LensFlareIntensity, 0.f);
 #undef BS_SET
 	P->RegisterComponent();
 

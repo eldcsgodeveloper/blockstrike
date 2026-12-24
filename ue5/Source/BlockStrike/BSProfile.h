@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "BSProfile.generated.h"
 
@@ -23,7 +24,17 @@ struct FBSLog { FString Mode, Map, Result, Score; int32 Kills = 0, Deaths = 0, C
 struct FBSRun { int32 Wave = 0, Kills = 0; FString With; int64 When = 0; };
 struct FBSOwned { FString Uid, Skin; };
 
-/** What this player owns and has done. Kept in Saved/Profile.json on his own PC. */
+/** Where this player's things are kept: one folder for every copy of the game on this PC, so a new version or the packed one carries on where the last left off. */
+namespace BSSave
+{
+	FString Folder();
+	/** The settings file; made from the old one the first time. */
+	const FString& Ini();
+	/** A test run: it may look, but nothing is written. */
+	bool IsTest();
+}
+
+/** What this player owns and has done. Kept in BSSave::Folder()/Profile.json, with the last good copy beside it. */
 UCLASS()
 class UBSProfile : public UGameInstanceSubsystem
 {
@@ -32,6 +43,7 @@ class UBSProfile : public UGameInstanceSubsystem
 public:
 	static UBSProfile* Get(const UObject* Context);
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	static const TMap<FString, FBSSkin>& Skins();
 	static const TArray<FString>& Order(); // the finishes in the order they were listed
@@ -47,7 +59,9 @@ public:
 	/** "Gold II", its colour, and how far through it. */
 	static FString RankName(int32 Mmr, bool bPlaced, FLinearColor* Colour = nullptr, float* Part = nullptr);
 
-	void Save() const;
+	/** Written a moment later and off the game's own thread, so a kill never waits for the disk. */
+	void Save() { bDirty = true; }
+	void Flush(bool bNow);
 	/** A test: nothing is written. */
 	bool bPretend = false;
 	void AddCoins(int32 N, const FString& Why);
@@ -67,6 +81,8 @@ public:
 	TArray<FBSLog> Log;
 	TArray<FBSRun> Runs;
 	bool Placed() const { return Played >= 5; }
+	/** Every kind of match; Played and Wins are the ranked ones. */
+	int32 Total = 0, TotalWins = 0;
 
 	int32 Coins = 300, Mmr = 1000, Peak = 1000, Played = 0, Wins = 0, LastChange = 0, Kills = 0, Deaths = 0;
 	FString Name;
@@ -80,4 +96,11 @@ public:
 	TMap<FString, int32> Counts;
 	/** Shown on screen for a moment. */
 	TArray<TPair<FString, float>> Notes;
+
+private:
+	bool Read(const FString& Path, bool bMore);
+	FString Text() const;
+	bool bDirty = false;
+	double WroteAt = 0.0;
+	FTSTicker::FDelegateHandle Tick_;
 };

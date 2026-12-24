@@ -181,7 +181,8 @@ void ABSCharacter::Equip(int32 G)
 	}
 	Held = (uint8)G;
 	ReloadLeft = 0.f;
-	Shot = 0.f;
+	WantReload = -1.f;
+	Shot = Smoke = 0.f;
 	Scope = 0;
 	bResume = false;
 	const bool bFast = IsKnife() || IsNade();
@@ -273,6 +274,7 @@ FRotator ABSCharacter::LookRot() const
 
 void ABSCharacter::Aim()
 {
+	if (Rig->Clip() == TEXT("inspect") && !IsKnife()) { Rig->Stop(); }
 	if (IsKnife())
 	{
 		Swing(true);
@@ -444,6 +446,7 @@ void ABSCharacter::Swing(bool bHard)
 		return;
 	}
 	NextFire = Now + (bHard ? 1.f : 0.45f);
+	Zip = FMath::Min(Zip + (bHard ? 0.5f : 0.2f), 1.2f);
 	Rig->Play(bHard ? TEXT("stab") : ++SwingN % 2 ? TEXT("slash1") : TEXT("slash2"));
 	UBSAssets* As = UBSAssets::Get(this);
 	if (As)
@@ -457,12 +460,15 @@ void ABSCharacter::Swing(bool bHard)
 	const bool bWall = GetWorld()->LineTraceSingleByChannel(Hit, O, O + D * Reach, ECC_Visibility, Q);
 	const float Max = bWall ? Hit.Distance : Reach;
 	ABSCharacter* Victim = nullptr;
+	float Closest = 60.f;
 	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 	{
-		if (IsEnemy(*It) && !It->bDead && FMath::PointDistToSegment(It->GetActorLocation() + FVector(0.f, 0.f, 25.f), O, O + D * Max) < 60.f)
+		// of two men side by side, the one the blade points at
+		const float Off = IsEnemy(*It) && !It->bDead ? float(FMath::PointDistToSegment(It->GetActorLocation() + FVector(0.f, 0.f, 25.f), O, O + D * Max)) : 1000.f;
+		if (Off < Closest)
 		{
+			Closest = Off;
 			Victim = *It;
-			break;
 		}
 	}
 	ServerFire(O, O + D * (Victim ? float(FVector::Dist(O, Victim->GetActorLocation())) : Max), Victim, bHard ? 5 : 4, 0);
@@ -523,10 +529,18 @@ int32 ABSCharacter::RayHit(const FVector& O, const FVector& D, float Max, float&
 
 void ABSCharacter::StartReload()
 {
-	if (bDead || ReloadLeft > 0.f || Def().Slot > 2 || Mags[Held] >= Def().Mag || Reserves[Held] <= 0 || GetWorld()->GetTimeSeconds() < NextFire || UseSince > 0.f)
+	if (bDead || ReloadLeft > 0.f || Def().Slot > 2 || Mags[Held] >= Def().Mag || Reserves[Held] <= 0 || UseSince > 0.f)
 	{
+		WantReload = -1.f;
 		return;
 	}
+	if (GetWorld()->GetTimeSeconds() < NextFire)
+	{
+		// asked while the action is still working or the gun still coming up: done as soon as it can be
+		if (WantReload < 0.f) { WantReload = NextFire; }
+		return;
+	}
+	WantReload = -1.f;
 	ReloadLeft = Def().Reload;
 	Scope = 0;
 	bResume = false;
@@ -677,7 +691,17 @@ void ABSCharacter::Shoot(const FVector& O, const FBSPath& P)
 	const FBSGun& G = Def();
 	const FVector Fw = LookRot().Vector(), Rt = FRotationMatrix(LookRot()).GetUnitAxis(EAxis::Y), Up(0.f, 0.f, 1.f);
 	const bool bSeen = IsSeen();
-	const FVector Start = O + Fw * 80.f + Rt * (bSeen ? 18.f : 22.f) - Up * (bSeen ? 15.f : 25.f);
+	// from the end of the barrel as it is drawn: in these hands, or in his
+	FVector Start = O + Fw * 60.f + Rt * 12.f - Up * 14.f, Bore = Fw;
+	if (bSeen ? !Rig->Where(Camera, false, Start, Bore) || Scope != 0 : false)
+	{
+		Start = O + Fw * 40.f - Up * 9.f; // through the scope there is no gun to see
+	}
+	if (const FBSPort* Pt = bSeen ? nullptr : UBSRig::Ports(Held, false))
+	{
+		Start = BodyGun->GetComponentTransform().TransformPosition(Pt->Tip);
+		Bore = BodyGun->GetComponentTransform().TransformVectorNoScale(Pt->Dir);
+	}
 	for (const FBSPath::FThrough& W : P.Walls)
 	{
 		Fx->Hit(W.In, W.Normal, W.bMetal ? 2 : 1);
@@ -699,8 +723,11 @@ void ABSCharacter::Shoot(const FVector& O, const FBSPath& P)
 			}
 		}
 	}
-	Fx->Tracer(Start, P.End);
-	Fx->Muzzle(bSeen ? O + Fw * 125.f + Rt * 16.f - Up * 12.f : Start + Fw * 20.f, Fw, Held, bSeen);
+	Fx->Tracer(Start, P.End, bSeen);
+	Fx->Muzzle(Start, Bore, Held, bSeen);
+	Flash->SetWorldLocation(Start + Bore * (bSeen ? 34.f : 14.f));
+	if (bSeen && Scope == 0) { Rig->Shoot(); }
+	Smoke = FMath::Min(Smoke + (G.bSniper ? 1.6f : G.bQuiet ? 0.3f : 0.22f), 1.8f);
 	ABSSmoke::Carve(GetWorld(), O, P.End, G.bSniper ? 110.f : 80.f);
 	++ShotCount;
 	FlashT = 0.045f;
@@ -746,10 +773,9 @@ void ABSCharacter::Fire()
 	Shoot(O, P);
 	ServerFire(O, P.End, P.Victim, (uint8)P.Part, Flags);
 
-	Kick = FMath::Min(Kick + G.Kick, 0.12f);
-	KickRot = FMath::Min(KickRot + G.KickRot, 0.32f);
-	KickRoll = FMath::FRandRange(-9.f, 9.f);
-	Rig->Play(TEXT("fire"));
+	Nudge(G);
+	// only a bolt that is worked by hand needs the hands to move; the rest is springs
+	if (G.bSniper) { Rig->Play(TEXT("fire")); } else { Rig->Stop(); }
 	if (G.bSniper && Scope)
 	{
 		// the scope drops for the bolt, then comes back
@@ -844,9 +870,17 @@ void ABSCharacter::MultiFire_Implementation(FVector_NetQuantize Start, FVector_N
 	Shoot(Start, P);
 	if (IsSeen())
 	{
-		Rig->Play(TEXT("fire"));
-		KickRot = FMath::Min(KickRot + Def().KickRot, 0.32f);
+		Nudge(Def());
+		if (Def().bSniper) { Rig->Play(TEXT("fire")); }
 	}
+}
+
+/** The head takes a little of every shot. */
+void ABSCharacter::Nudge(const FBSGun& G)
+{
+	const float K = G.bSniper ? 1.f : G.Slot == 2 ? 0.7f : G.bQuiet ? 0.22f : 0.34f;
+	RollV += FMath::FRandRange(14.f, 26.f) * (FMath::RandBool() ? 1.f : -1.f) * K;
+	Zip = FMath::Min(Zip + K, 1.2f);
 }
 
 void ABSCharacter::MultiHit_Implementation(FVector_NetQuantize At, FVector_NetQuantizeNormal Dir, bool bHead)
@@ -1066,6 +1100,10 @@ void ABSCharacter::Tick(float Dt)
 		{
 			EquipSlot(LastSlot == 4 ? 1 : LastSlot);
 		}
+		if (WantReload >= 0.f && Now >= NextFire)
+		{
+			StartReload();
+		}
 		if (bBusy)
 		{
 		}
@@ -1121,7 +1159,7 @@ void ABSCharacter::TickView(float Dt)
 	Shake = FMath::Max(0.f, Shake - Dt * 0.8f);
 	BlindLeft = FMath::Max(0.f, BlindLeft - Dt);
 	Punch = FMath::RInterpTo(Punch, FRotator::ZeroRotator, Dt, 9.f);
-	Flash->SetIntensity(FlashT > 0.f && !Def().bQuiet ? 6000.f : 0.f);
+	Flash->SetIntensity(FlashT > 0.f && !Def().bQuiet ? (Rig && Rig->IsVisible() ? 2600.f : 6000.f) : 0.f);
 	const FRotator Look = LookRot();
 	if (CaseT > 0.f)
 	{
@@ -1130,12 +1168,55 @@ void ABSCharacter::TickView(float Dt)
 		{
 			if (ABSFx* Fx = ABSFx::Get(this))
 			{
-				const FVector Fw = Look.Vector(), Rt = FRotationMatrix(Look).GetUnitAxis(EAxis::Y);
-				Fx->Case(EyePos() + Fw * 45.f + Rt * 14.f - FVector(0.f, 0.f, 12.f), GetVelocity() + Rt * FMath::FRandRange(180.f, 260.f) + FVector(0.f, 0.f, FMath::FRandRange(120.f, 200.f)) - Fw * 30.f, Held);
+				// out of the port, whichever side it is on
+				FVector At, Out;
+				const bool bOwn = IsSeen() && Scope == 0 && Rig->Where(Camera, true, At, Out);
+				const FBSPort* Pt = bOwn ? nullptr : UBSRig::Ports(Held, false);
+				if (Pt)
+				{
+					At = BodyGun->GetComponentTransform().TransformPosition(Pt->Port);
+					Out = BodyGun->GetComponentTransform().TransformVectorNoScale(Pt->Side);
+				}
+				if (bOwn || Pt)
+				{
+					const float V = Def().bSniper ? 0.7f : 1.f;
+					Fx->Case(At, GetVelocity() + (Out * FMath::FRandRange(150.f, 230.f) + FVector(0.f, 0.f, FMath::FRandRange(110.f, 180.f)) - Look.Vector() * FMath::FRandRange(-10.f, 45.f)) * V, Held, bOwn);
+				}
 			}
 		}
 	}
 	const bool bSeen = IsSeen();
+	if (IsMine() && Rig->Busy())
+	{
+		// what a hand does with a weapon can be heard: when in the move, what, how loud
+		struct FCue { int32 Item; const TCHAR* Clip; float T; const TCHAR* Snd; float Vol; };
+		static const FCue Cues[] = {
+			{ BSGuns::Karambit, TEXT("draw"), 0.14f, TEXT("blade_swish"), 0.12f }, { BSGuns::Karambit, TEXT("draw"), 0.36f, TEXT("blade_swish"), 0.12f }, { BSGuns::Karambit, TEXT("draw"), 0.56f, TEXT("foot_gear"), 0.45f },
+			{ BSGuns::Karambit, TEXT("inspect"), 0.4f, TEXT("blade_swish"), 0.09f }, { BSGuns::Karambit, TEXT("inspect"), 0.7f, TEXT("blade_swish"), 0.1f }, { BSGuns::Karambit, TEXT("inspect"), 1.0f, TEXT("blade_swish"), 0.1f }, { BSGuns::Karambit, TEXT("inspect"), 1.38f, TEXT("foot_gear"), 0.45f }, { BSGuns::Karambit, TEXT("inspect"), 2.95f, TEXT("foot_gear"), 0.2f }, { BSGuns::Karambit, TEXT("inspect"), 4.25f, TEXT("blade_swish"), 0.1f }, { BSGuns::Karambit, TEXT("inspect"), 4.58f, TEXT("foot_gear"), 0.45f },
+			{ BSGuns::Deagle, TEXT("inspect"), 1.74f, TEXT("blade_swish"), 0.08f }, { BSGuns::Deagle, TEXT("inspect"), 2.05f, TEXT("blade_swish"), 0.09f }, { BSGuns::Deagle, TEXT("inspect"), 2.58f, TEXT("foot_gear"), 0.5f },
+			{ -1, TEXT("inspect"), 0.2f, TEXT("foot_gear"), 0.3f }, { -1, TEXT("inspect"), 1.95f, TEXT("foot_gear"), 0.35f }, { -1, TEXT("inspect"), 3.75f, TEXT("foot_gear"), 0.3f } };
+		const float To = Rig->At(), From = To < CueT || Rig->Clip() != CueOf ? -1.f : CueT;
+		for (const FCue& Q : Cues)
+		{
+			if ((Q.Item == Held || (Q.Item < 0 && Def().Slot < 3 && Held != BSGuns::Deagle)) && Rig->Clip() == Q.Clip && Q.T > From && Q.T <= To)
+			{
+				UBSAssets::Get(this)->Play(this, Q.Snd, FVector::ZeroVector, Q.Vol, true);
+			}
+		}
+		CueT = To;
+		CueOf = Rig->Clip();
+	}
+	// a barrel that has just worked keeps smoking for a moment
+	Smoke = FMath::Max(0.f, Smoke - Dt * 0.55f);
+	if (Smoke > 0.35f && !bDead && Def().Slot < 3 && FlashT <= 0.f && (WispT -= Dt) <= 0.f && Scope == 0)
+	{
+		WispT = 0.045f;
+		FVector At, Out;
+		if (ABSFx* Fx = bSeen && Rig->Where(Camera, false, At, Out) ? ABSFx::Get(this) : nullptr)
+		{
+			Fx->Wisp(At, GetVelocity(), FMath::Min(1.f, Smoke - 0.3f));
+		}
+	}
 	if (bSeen != bWasSeen)
 	{
 		bWasSeen = bSeen;
@@ -1202,16 +1283,23 @@ void ABSCharacter::TickView(float Dt)
 	const float Qt = GetWorld()->GetTimeSeconds() * 38.f;
 	const FVector Jolt = Shake > 0.f ? FVector(FMath::Sin(Qt * 0.9f) + 0.5f * FMath::Sin(Qt * 2.1f + 1.f), FMath::Sin(Qt * 1.1f + 2.f) + 0.5f * FMath::Sin(Qt * 1.9f), FMath::Sin(Qt + 4.f) + 0.5f * FMath::Sin(Qt * 2.3f + 3.f)) * 5.f * Shake * Shake : FVector::ZeroVector;
 	Camera->SetRelativeLocation(FVector(0.f, 0.f, EyeH + StepOff + Land * 0.55f - GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) + Jolt);
+	{
+		const int32 N = FMath::Clamp(FMath::CeilToInt32(Dt / 0.006f), 1, 12);
+		const float H = FMath::Min(Dt, 0.07f) / N;
+		for (int32 I = 0; I < N; ++I) { RollV += (Roll * -420.f - RollV * 20.f) * H; Roll += RollV * H; }
+		Zip *= FMath::Exp(-Dt * 16.f);
+	}
 	float RP, RY;
 	Pattern(Shot, RP, RY);
-	Camera->SetWorldRotation(FRotator(FMath::Clamp(float(FRotator::NormalizeAxis(Look.Pitch)) + RP * 0.5f + Punch.Pitch, -89.f, 89.f), Look.Yaw + RY * 0.5f + Punch.Yaw, Jolt.X * 0.2f));
+	Camera->SetWorldRotation(FRotator(FMath::Clamp(float(FRotator::NormalizeAxis(Look.Pitch)) + RP * 0.5f + Punch.Pitch, -89.f, 89.f), Look.Yaw + RY * 0.5f + Punch.Yaw, Jolt.X * 0.2f + Roll));
 
 	// the scope closes in over a few frames
 	const float Lens = Scope == 1 ? 54.f : Scope == 2 ? 21.2f : UBSAssets::Get(this) ? UBSAssets::Get(this)->FovWide() : 102.5f;
 	LensNow = LensNow <= 0.f || FMath::Abs(LensNow - Lens) < 0.2f ? Lens : FMath::Lerp(LensNow, Lens, 1.f - FMath::Exp(-Dt * 38.f));
-	Camera->SetFieldOfView(LensNow);
+	Camera->SetFieldOfView(LensNow - Zip * 0.9f);
 	Rig->Hold(Held, IsCT());
 	Rig->Show(Scope == 0);
+	Rig->Open(Def().Slot == 2 && Mags[Held] == 0 && IsLocallyControlled());
 	Rig->Step(Dt);
 	if (const ABSPlayerState* Own = GetPlayerState<ABSPlayerState>())
 	{
@@ -1219,8 +1307,6 @@ void ABSCharacter::TickView(float Dt)
 	}
 
 	// the hands do the work; this only lets the gun trail the mouse, move with the steps and take the shock of a shot
-	Kick = FMath::FInterpTo(Kick, 0.f, Dt, 11.f);
-	KickRot = FMath::FInterpTo(KickRot, 0.f, Dt, 9.f);
 	const float Speed = float(GetVelocity().Size2D()) / 600.f;
 	const float Clock = GetWorld()->GetTimeSeconds();
 	Stride = FMath::FInterpTo(Stride, bGround ? FMath::Min(Speed, 1.f) * (IsCrouched() ? 1.5f : 1.f) : 0.f, Dt, 9.f);
@@ -1229,8 +1315,12 @@ void ABSCharacter::TickView(float Dt)
 	const float Side = FMath::Sin(Bob), Fall = FMath::Cos(Bob * 2.f), Calm = Scope ? 0.f : 1.f - 0.6f * Stride;
 	const FVector2D Breath(FMath::Sin(Clock * 0.83f) * 0.07f * Calm, FMath::Sin(Clock * 1.6f) * 0.11f * Calm);
 	const float Low = Drift.X > 0.f ? float(Drift.X) : 0.f;
-	View->SetRelativeLocation(FVector(-Kick * 35.f - Low * 0.9f, Side * 0.75f * Stride + Sway.X * 0.32f - Drift.Y * 0.55f + Breath.X, Fall * 0.42f * Stride + Breath.Y + Sway.Y * 0.28f + Land * 0.22f - Low * 0.45f - Drift.Z * 0.9f));
-	View->SetRelativeRotation(FRotator(KickRot * 6.f + Sway.Y - Fall * 0.35f * Stride - Drift.Z * 1.6f + Land * 0.12f, Sway.X + Side * 0.45f * Stride, Sway.X * 1.5f + Side * 0.7f * Stride + Drift.Y * 2.2f + KickRoll * KickRot));
+	const FVector Off(-Low * 0.9f, Side * 0.75f * Stride + Sway.X * 0.32f - Drift.Y * 0.55f + Breath.X, Fall * 0.42f * Stride + Breath.Y + Sway.Y * 0.28f + Land * 0.22f - Low * 0.45f - Drift.Z * 0.9f);
+	const FRotator Lean(Sway.Y - Fall * 0.35f * Stride - Drift.Z * 1.6f + Land * 0.12f, Sway.X + Side * 0.45f * Stride, Sway.X * 1.5f + Side * 0.7f * Stride + Drift.Y * 2.2f);
+	// the kick turns the gun about the shoulder it rests on, not about the eye
+	const FVector Butt(6.f, 15.f, -20.f);
+	const FQuat Kq = Rig->Twist.Quaternion(), Lq = Lean.Quaternion();
+	View->SetRelativeLocationAndRotation(Off + Lq.RotateVector(Rig->Push + Butt - Kq.RotateVector(Butt)), Lq * Kq);
 }
 
 void ABSCharacter::TickBody(float Dt)

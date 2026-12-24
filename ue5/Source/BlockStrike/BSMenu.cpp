@@ -74,7 +74,10 @@ namespace
 		SLATE_BEGIN_ARGS(SShow) {}
 			SLATE_ARGUMENT(TWeakObjectPtr<ABSPlayerController>, Owner)
 		SLATE_END_ARGS()
-		void Construct(const FArguments& A) { Owner = A._Owner; SetCursor(EMouseCursor::GrabHand); }
+		void Construct(const FArguments& A) { Owner = A._Owner; SetCursor(EMouseCursor::GrabHand); Top() = SharedThis(this); }
+		/** There is one camera: when a close-up opens over a page that shows a weapon too, the close-up has it. */
+		static TWeakPtr<SShow>& Top() { static TWeakPtr<SShow> T; return T; }
+		bool IsTop() const { const TSharedPtr<SShow> T = Top().Pin(); return !T.IsValid() || T.Get() == this; }
 		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(960.f, 480.f); }
 		virtual void Tick(const FGeometry&, const double, const float) override { if (ABSShow* S = Studio()) { S->Look(); } Invalidate(EInvalidateWidgetReason::Paint); }
 		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
@@ -84,7 +87,7 @@ namespace
 			{
 				// the film is as wide and high as the place it is shown in
 				const FVector2D Px = FVector2D(G.GetLocalSize()) * double(G.GetAccumulatedLayoutTransform().GetScale());
-				S->Frame(FIntPoint(int32(Px.X), int32(Px.Y)));
+				if (IsTop()) { S->Frame(FIntPoint(int32(Px.X), int32(Px.Y))); }
 				FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), S->Brush(), ESlateDrawEffect::NoBlending, FLinearColor::White);
 			}
 			return Layer + 1;
@@ -93,10 +96,17 @@ namespace
 		virtual FReply OnMouseButtonUp(const FGeometry&, const FPointerEvent&) override { return FReply::Handled().ReleaseMouseCapture(); }
 		virtual FReply OnMouseMove(const FGeometry&, const FPointerEvent& E) override
 		{
-			if (HasMouseCapture()) { if (ABSShow* S = Studio()) { S->Turn(E.GetCursorDelta()); } return FReply::Handled(); }
+			if (HasMouseCapture()) { if (ABSShow* S = Studio()) { E.IsMouseButtonDown(EKeys::RightMouseButton) ? S->Slide(E.GetCursorDelta()) : S->Turn(E.GetCursorDelta()); } return FReply::Handled(); }
 			return FReply::Unhandled();
 		}
-		virtual FReply OnMouseWheel(const FGeometry&, const FPointerEvent& E) override { if (ABSShow* S = Studio()) { S->Zoom(E.GetWheelDelta()); } return FReply::Handled(); }
+		virtual FReply OnMouseWheel(const FGeometry& G, const FPointerEvent& E) override
+		{
+			// closer to whatever the mouse is on
+			const FVector2D At = FVector2D(G.AbsoluteToLocal(E.GetScreenSpacePosition())) / FVector2D(G.GetLocalSize()) * 2.0 - FVector2D(1.0, 1.0);
+			if (ABSShow* S = Studio()) { S->Zoom(E.GetWheelDelta(), At); }
+			return FReply::Handled();
+		}
+		virtual FReply OnMouseButtonDoubleClick(const FGeometry&, const FPointerEvent&) override { if (ABSShow* S = Studio()) { S->Rest(); } return FReply::Handled(); }
 	private:
 		ABSShow* Studio() const { return ABSShow::Get(Owner.Get()); }
 		TWeakObjectPtr<ABSPlayerController> Owner;
@@ -114,17 +124,17 @@ namespace
 	FString Title(const FString& Key) { for (const FSlotRow& R : Slots) { if (Key == R.Key) { return R.Name; } } return Key; }
 
 	struct FShelf { const TCHAR* Name; TArray<const TCHAR*> Cases; };
-	const TArray<FShelf>& Shelves() { static const TArray<FShelf> L = { { TEXT("New"), { TEXT("eclipse"), TEXT("apex"), TEXT("gloves") } }, { TEXT("Moving"), { TEXT("kinetic"), TEXT("genesis") } }, { TEXT("Places"), { TEXT("dunes"), TEXT("frontier"), TEXT("metro") } }, { TEXT("Night and metal"), { TEXT("neon"), TEXT("phantom"), TEXT("forge") } } }; return L; }
+	const TArray<FShelf>& Shelves() { static const TArray<FShelf> L = { { TEXT("New"), { TEXT("masters"), TEXT("eclipse"), TEXT("gloves") } }, { TEXT("Moving"), { TEXT("apex"), TEXT("kinetic"), TEXT("genesis") } }, { TEXT("Places"), { TEXT("dunes"), TEXT("frontier"), TEXT("metro") } }, { TEXT("Night and metal"), { TEXT("neon"), TEXT("phantom"), TEXT("forge") } } }; return L; }
 	/** The second colour of a case, and what is said about it. */
 	FLinearColor Under(const FString& Id)
 	{
-		static const TMap<FString, uint32> M = { { TEXT("dunes"), 0xc2410c }, { TEXT("neon"), 0x7a2cff }, { TEXT("metro"), 0x1f3c88 }, { TEXT("frontier"), 0x2d5e8c }, { TEXT("forge"), 0x5b5f66 }, { TEXT("phantom"), 0xb14bff }, { TEXT("kinetic"), 0x7a2cff }, { TEXT("genesis"), 0xc99a3a }, { TEXT("eclipse"), 0x1d2238 }, { TEXT("apex"), 0x1c5a3a }, { TEXT("gloves"), 0x5d4c34 } };
+		static const TMap<FString, uint32> M = { { TEXT("masters"), 0x3a3226 }, { TEXT("dunes"), 0xc2410c }, { TEXT("neon"), 0x7a2cff }, { TEXT("metro"), 0x1f3c88 }, { TEXT("frontier"), 0x2d5e8c }, { TEXT("forge"), 0x5b5f66 }, { TEXT("phantom"), 0xb14bff }, { TEXT("kinetic"), 0x7a2cff }, { TEXT("genesis"), 0xc99a3a }, { TEXT("eclipse"), 0x1d2238 }, { TEXT("apex"), 0x1c5a3a }, { TEXT("gloves"), 0x5d4c34 } };
 		const uint32* C = M.Find(Id);
 		return BSHex(C ? *C : 0x222426);
 	}
 	FString Blurb(const FString& Id)
 	{
-		static const TMap<FString, const TCHAR*> M = { { TEXT("genesis"), TEXT("Every copy grows its own pattern, numbered 1 to 999.") }, { TEXT("kinetic"), TEXT("Every finish moves.") }, { TEXT("eclipse"), TEXT("Awakening cracks open brighter with every kill.") }, { TEXT("gloves"), TEXT("Worn with every gun and knife.") } };
+		static const TMap<FString, const TCHAR*> M = { { TEXT("masters"), TEXT("Steel, stone, glass and gold, made by hand.") }, { TEXT("genesis"), TEXT("Every copy grows its own pattern, numbered 1 to 999.") }, { TEXT("kinetic"), TEXT("Every finish moves.") }, { TEXT("eclipse"), TEXT("Awakening cracks open brighter with every kill.") }, { TEXT("gloves"), TEXT("Worn with every gun and knife.") } };
 		const TCHAR* const* T = M.Find(Id);
 		return T ? *T : TEXT("");
 	}
@@ -670,7 +680,7 @@ SBSMenu::W SBSMenu::PagePlay()
 SBSMenu::W SBSMenu::PageOnline()
 {
 	FString Last;
-	GConfig->GetString(TEXT("BlockStrike"), TEXT("LastAddress"), Last, GGameUserSettingsIni);
+	GConfig->GetString(TEXT("BlockStrike"), TEXT("LastAddress"), Last, BSSave::Ini());
 	const UBSAssets* As = UBSAssets::Get(Owner.Get());
 	const FBSMap::FEntry* M = As ? FBSMap::Find(As->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : As->MapId) : nullptr;
 	static const TCHAR* Modes[] = { TEXT("Ranked"), TEXT("Casual"), TEXT("Deathmatch"), TEXT("Kill House") };
@@ -1353,8 +1363,8 @@ SBSMenu::W SBSMenu::PageProfile()
 	if (!P->Placed()) { Part = P->Played / 5.f; }
 	auto Tile = [this](const FString& K, const FString& V) { return SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x111315, 0.94f)).Padding(FMargin(18.f, 13.f, 18.f, 12.f))[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[Say(V, Get(29.f, C6), Ink)] + SVerticalBox::Slot().AutoHeight()[Say(K, Get(13.f, B4), BSHex(0xa09d92))]]; };
 	TArray<W> Tiles;
-	Tiles.Add(Tile(TEXT("Matches"), FString::FromInt(P->Played)));
-	Tiles.Add(Tile(TEXT("Won"), FString::Printf(TEXT("%d%%"), P->Played ? FMath::RoundToInt32(100.f * P->Wins / P->Played) : 0)));
+	Tiles.Add(Tile(TEXT("Matches"), FString::FromInt(P->Total)));
+	Tiles.Add(Tile(TEXT("Won"), FString::Printf(TEXT("%d%%"), P->Total ? FMath::RoundToInt32(100.f * P->TotalWins / P->Total) : 0)));
 	Tiles.Add(Tile(TEXT("Kills"), FString::FromInt(P->Kills)));
 	Tiles.Add(Tile(TEXT("Kills per death"), FString::Printf(TEXT("%.2f"), float(P->Kills) / FMath::Max(1, P->Deaths))));
 	Tiles.Add(Tile(TEXT("Highest rating"), FString::FromInt(P->Peak)));
@@ -1651,10 +1661,10 @@ void SBSMenu::Start(bool bHost)
 			X->bInMatch = true;
 			X->bHosting = bHost;
 			X->LastProblem.Empty();
-			GConfig->SetString(TEXT("BlockStrike"), TEXT("Map"), *X->MapId, GGameUserSettingsIni);
-			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Mode"), X->PlayMode, GGameUserSettingsIni);
-			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Level"), X->Level, GGameUserSettingsIni);
-			GConfig->Flush(false, GGameUserSettingsIni);
+			GConfig->SetString(TEXT("BlockStrike"), TEXT("Map"), *X->MapId, BSSave::Ini());
+			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Mode"), X->PlayMode, BSSave::Ini());
+			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Level"), X->Level, BSSave::Ini());
+			GConfig->Flush(false, BSSave::Ini());
 			UGameplayStatics::OpenLevel(Who.Get(), TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + (X->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : X->MapId) + (X->PlayMode == UBSAssets::Deathmatch ? FString(TEXT("?bsmode=dm")) : X->PlayMode == UBSAssets::Ranked ? FString::Printf(TEXT("?bsrank=%d"), UBSProfile::Get(Who.Get()) ? UBSProfile::Get(Who.Get())->Mmr : 1000) : FString()) + FString::Printf(TEXT("?bslevel=%d"), X->Level) + (bHost ? TEXT("?listen") : TEXT("")));
 		}
 	};
@@ -1678,8 +1688,8 @@ void SBSMenu::Join()
 	{
 		return;
 	}
-	GConfig->SetString(TEXT("BlockStrike"), TEXT("LastAddress"), *Where, GGameUserSettingsIni);
-	GConfig->Flush(false, GGameUserSettingsIni);
+	GConfig->SetString(TEXT("BlockStrike"), TEXT("LastAddress"), *Where, BSSave::Ini());
+	GConfig->Flush(false, BSSave::Ini());
 	TWeakObjectPtr<ABSPlayerController> Who = Owner;
 	auto Go = [Who](const FString& To)
 	{

@@ -60,7 +60,10 @@ ABSFx* ABSFx::Get(const UObject* Context)
 	};
 	F->Cards = Batch(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")), As->Material(TEXT("M_Fx")), MaxCards, Nf);
 	F->Cards->SetTranslucentSortPriority(1);
-	F->Cases = Batch(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")), As->Material(TEXT("M_Brass")), MaxCases, 0);
+	for (const TCHAR* N : { TEXT("Case_rifle"), TEXT("Case_sniper"), TEXT("Case_pistol") })
+	{
+		F->Cases.Add(Batch(As->Mesh(N), As->Material(TEXT("M_Brass")), MaxCases, 0));
+	}
 	F->Shells.SetNum(MaxCases);
 	F->Lamp = NewObject<UPointLightComponent>(F);
 	F->Lamp->SetupAttachment(F->RootComponent);
@@ -147,13 +150,19 @@ void ABSFx::Tick(float Dt)
 			C.P += C.V * Dt;
 			C.R += C.S * Dt;
 		}
-		Cases->UpdateInstanceTransform(I, FTransform(C.R, C.P, FVector(0.011f, 0.011f, 0.04f)), true, false, true);
+		// your own leaves a gun that is drawn small, and grows to its true size on the way
+		C.K = FMath::Min(1.f, C.K + Dt * 1.6f);
+		Cases[C.Kind]->UpdateInstanceTransform(I, FTransform(C.R, C.P, FVector(C.K)), true, false, true);
 	}
 }
 
-void ABSFx::Case(const FVector& At, const FVector& V, int32 Gun)
+void ABSFx::Case(const FVector& At, const FVector& V, int32 Gun, bool bOwn)
 {
 	FCase& C = Shells[NextCase];
+	const int32 Kind = BSGuns::List[Gun].bSniper ? 1 : BSGuns::List[Gun].Slot == 2 ? 2 : 0;
+	if (C.Kind != Kind) { Cases[C.Kind]->UpdateInstanceTransform(NextCase, FTransform(FQuat::Identity, FVector(0.f, 0.f, -5000.f), FVector(0.001f)), true, false, true); }
+	C.Kind = Kind;
+	C.K = bOwn ? 0.4f : 1.f;
 	NextCase = (NextCase + 1) % MaxCases;
 	C.P = At;
 	C.V = V + FVector(J(25.f), J(25.f), J(25.f));
@@ -310,12 +319,11 @@ void ABSFx::Blood(const FVector& P, const FVector& D, bool bHead)
 void ABSFx::Muzzle(const FVector& P, const FVector& D, int32 Gun, bool bOwn)
 {
 	const FBSGun& G = BSGuns::List[Gun];
-	const float S = G.bSniper ? 0.85f : G.bQuiet ? 0.1f : 0.5f, K = G.bQuiet ? 0.25f : 1.f;
+	const float S = G.bSniper ? 0.34f : G.bQuiet ? 0.07f : 0.25f, K = G.bQuiet ? 0.25f : 1.f;
 	FOpt F; F.Heat = 5.f * K; F.bAdd = true;
-	if (!bOwn || !G.bQuiet)
+	if (!bOwn) // your own flash hangs on the gun itself (UBSRig::Shoot)
 	{
-		const float Z = bOwn ? 0.4f : 1.f;
-		Puff(TEXT("front"), P, FVector::ZeroVector, 0.055f, S * R(0.8f, 1.15f) * Z, S * 1.2f * Z, F);
+		Puff(TEXT("front"), P + D * 3.f, FVector::ZeroVector, 0.055f, S * R(0.8f, 1.15f), S * 1.2f, F);
 	}
 	if (!bOwn)
 	{
@@ -328,13 +336,28 @@ void ABSFx::Muzzle(const FVector& P, const FVector& D, int32 Gun, bool bOwn)
 		}
 	}
 	FOpt O; O.Col = FLinearColor(0.62f, 0.61f, 0.6f); O.Alpha = G.bSniper ? 0.34f : bOwn ? 0.13f : 0.22f; O.Drag = 3.6f; O.bThin = true; O.Spin = J(0.8f);
+	if (bOwn)
+	{
+		// small where it starts, because the gun is drawn close; it opens up as it drifts off
+		for (int32 I = 0; I < (G.bSniper ? 4 : 1); ++I)
+		{
+			Puff(TEXT("smoke"), P + D * 3.f, FVector(D.X * R(1.2f, 2.6f) + J(0.12f), D.Y * R(1.2f, 2.6f) + J(0.12f), D.Z * 2.f + R(0.08f, 0.25f)), R(0.6f, 1.1f), 0.03f, G.bSniper ? 0.7f : 0.36f, O);
+		}
+		return;
+	}
 	for (int32 I = 0; I < (G.bSniper ? 3 : 1); ++I)
 	{
-		Puff(bOwn ? TEXT("smoke") : TEXT("dust"), P, FVector(D.X * R(1.5f, 3.f) + J(0.3f), D.Y * R(1.5f, 3.f) + J(0.3f), D.Z * 2.f + R(0.15f, 0.45f)), R(0.7f, 1.2f), 0.1f, G.bSniper ? 1.1f : 0.62f, O);
+		Puff(TEXT("dust"), P, FVector(D.X * R(1.5f, 3.f) + J(0.3f), D.Y * R(1.5f, 3.f) + J(0.3f), D.Z * 2.f + R(0.15f, 0.45f)), R(0.7f, 1.2f), 0.1f, G.bSniper ? 1.1f : 0.62f, O);
 	}
 }
 
-void ABSFx::Tracer(const FVector& A, const FVector& B)
+void ABSFx::Wisp(const FVector& At, const FVector& V, float K)
+{
+	FOpt O; O.Col = FLinearColor(0.7f, 0.7f, 0.69f); O.Alpha = 0.075f * K; O.Drag = 1.2f; O.bThin = true; O.Spin = J(0.9f); O.Gravity = -0.12f;
+	Puff(TEXT("smoke"), At, FVector(V.X / 100.f * 0.55f + J(0.03f), V.Y / 100.f * 0.55f + J(0.03f), R(0.1f, 0.18f)), R(0.7f, 1.1f), 0.012f, 0.11f, O);
+}
+
+void ABSFx::Tracer(const FVector& A, const FVector& B, bool bOwn)
 {
 	const FVector D = (B - A).GetSafeNormal();
 	const float L = float(FVector::Dist(A, B)) / 100.f, V = 260.f, Len = FMath::Min(5.f, L * 0.4f);
@@ -342,8 +365,10 @@ void ABSFx::Tracer(const FVector& A, const FVector& B)
 	{
 		return;
 	}
-	FOpt O; O.Heat = 3.f; O.bAdd = true; O.Stretch = Len / 0.028f / V; O.Drag = 0.01f; O.Rot = 0.f;
-	Puff(TEXT("streak"), A + D * Len * 50.f, D * V, FMath::Max(0.03f, (L - Len) / V), 0.028f, 0.028f, O);
+	// thin where it leaves your own barrel, or a line of light as thick as a thumb would start in front of your nose
+	const float S0 = bOwn ? 0.006f : 0.024f, S1 = 0.03f;
+	FOpt O; O.Heat = 3.f; O.bAdd = true; O.Stretch = Len / S1 / V; O.Drag = 0.01f; O.Rot = 0.f;
+	Puff(TEXT("streak"), A + D * Len * 50.f * S0 / S1, D * V, FMath::Max(0.03f, (L - Len) / V), S0, S1, O);
 }
 
 void ABSFx::HeBlast(const FVector& C)
