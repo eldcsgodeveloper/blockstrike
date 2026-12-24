@@ -211,7 +211,10 @@ public:
 	/** Puts the map chosen in the menu behind it. */
 	void ShowMap();
 	void TestMenu() const;
+	void TickPages();
 	bool bMenu = false, bScores = false;
+	/** In the picture tour: 1 the scoreboard, 2 the equipment list, 3 the end of a match. */
+	int32 Pretend = 0;
 	/** Mouse speed as in the browser game (1 = 0.126 degrees a count), and how much of it is left in a scope. */
 	float Sens = 1.f, ScopeSens = 1.f;
 	void LoadMouse();
@@ -288,13 +291,27 @@ private:
 	/** Px is the height of the letters on a 1080-line screen. Align: 0 left, 1 middle, 2 right. Returns the width. */
 	float Say(const FString& S, float X, float Y, const FLinearColor& C, float Px, int32 Align = 0, bool bBold = true);
 	float Wide(const FString& S, float Px, bool bBold = true) const;
+	float Text(const FString& S, float X, float Y, const FLinearColor& C, const struct FSlateFontInfo& F, int32 Align = 0);
 	/** A white outline from the menu pictures, H high. Returns its width. */
 	float Icon(const FString& Name, float X, float Y, float H, const FLinearColor& C, int32 Align = 0);
 	void Plate(float X, float Y, float W, float H, float A = 0.55f);
-	void Scores();
+	void Ramp(float X, float Y, float W, float H, const FLinearColor& A, const FLinearColor& B, bool bAcross);
+	void Dot(float X, float Y, float R, const FLinearColor& C);
+	void Man(float X, float Y, float H, const FLinearColor& C);
+	void Body(const class ABSPlayerController* Pc, const class ABSGameState* Gs, const ABSCharacter* Me, bool bOther);
+	void Glass(const ABSCharacter* Me);
+	void Radar(const class ABSPlayerController* Pc, const class ABSGameState* Gs, const ABSCharacter* Me);
+	void End(const class ABSPlayerController* Pc, const class ABSGameState* Gs);
+	void Scores(float Top, float Al = 1.f);
 	void Top(const class ABSGameState* Gs);
 	void Feed(class ABSGameState* Gs);
 	void Pick(const class ABSPlayerController* Pc);
 	void Coin(float T, int32 Team);
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> Tube;
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> Ground;
+	FString GroundOf;
+	TMap<TWeakObjectPtr<const ABSCharacter>, float> Spotted;
+	TWeakObjectPtr<const ABSCharacter> Last_;
+	float NextLook = 0.f, HpShown = 100.f, HpTrail = 100.f, DoneT = 0.f, DoneSeen = -9.f;
 	float U = 1.f, Smooth = 60.f;
 };

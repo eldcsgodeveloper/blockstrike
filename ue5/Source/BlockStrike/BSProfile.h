@@ -48,6 +48,8 @@ public:
 	static FString RankName(int32 Mmr, bool bPlaced, FLinearColor* Colour = nullptr, float* Part = nullptr);
 
 	void Save() const;
+	/** A test: nothing is written. */
+	bool bPretend = false;
 	void AddCoins(int32 N, const FString& Why);
 	/** Pays for a case and draws from it. Returns an empty id when there aren't enough coins. */
 	FString Open(const FString& Case);

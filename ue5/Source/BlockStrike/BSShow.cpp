@@ -8,6 +8,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -23,7 +24,13 @@ ABSShow::ABSShow()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(RootComponent);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->SetForcedLodModel(1); // always the full model
 	Mesh->SetLightingChannels(false, true, false); // the sun of the map doesn't reach in here
+	Wall = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Wall"));
+	Wall->SetupAttachment(RootComponent);
+	Wall->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Wall->SetCastShadow(false);
+	Wall->SetRelativeRotation(FRotator(0.f, 90.f, 90.f)); // a sheet facing the camera
 	Camera = CreateDefaultSubobject<USceneCaptureComponent2D>(TEXT("Camera"));
 	Camera->SetupAttachment(RootComponent);
 	Camera->SetRelativeLocation(FVector(-160.f, 0.f, 0.f));
@@ -36,7 +43,7 @@ ABSShow::ABSShow()
 	Camera->ShowFlags.SetFog(false);
 	Camera->ShowFlags.SetAtmosphere(false);
 	Camera->ShowFlags.SetCloud(false);
-	Camera->ShowFlags.SetSkyLighting(false);
+	Camera->ShowFlags.SetSkyLighting(false); // lit by the lamps below alone, so it looks the same whatever map is loaded
 	Camera->ShowFlags.SetBloom(false);
 	Camera->ShowFlags.SetLumenGlobalIllumination(false);
 	Camera->ShowFlags.SetLumenReflections(false);
@@ -47,7 +54,9 @@ ABSShow::ABSShow()
 	P.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
 	P.AutoExposureApplyPhysicalCameraExposure = false;
 	P.bOverride_AutoExposureBias = true;
-	P.AutoExposureBias = 0.f;
+	P.AutoExposureBias = -1.1f;
+	P.bOverride_ColorContrast = true;
+	P.ColorContrast = FVector4(1.12f, 1.12f, 1.12f, 1.f);
 	P.bOverride_VignetteIntensity = true;
 	P.VignetteIntensity = 0.f;
 	P.bOverride_LocalExposureHighlightContrastScale = true;
@@ -57,10 +66,11 @@ ABSShow::ABSShow()
 	// key from above and the left, two long strips for the edges, one low fill
 	struct FLamp { FVector At; float W, H, I; FLinearColor C; };
 	const FLamp L[] = {
-		{ FVector(-90.f, -90.f, 120.f), 110.f, 70.f, 5.f, FLinearColor(1.f, 0.95f, 0.88f) },
-		{ FVector(60.f, 0.f, 130.f), 220.f, 26.f, 6.f, FLinearColor(0.86f, 0.93f, 1.f) },
-		{ FVector(-120.f, 110.f, 10.f), 60.f, 130.f, 3.2f, FLinearColor(0.75f, 0.86f, 1.f) },
-		{ FVector(-90.f, 0.f, -110.f), 200.f, 60.f, 2.f, FLinearColor(1.f, 0.85f, 0.68f) } };
+		{ FVector(-110.f, -100.f, 110.f), 90.f, 60.f, 9.f, FLinearColor(1.f, 0.95f, 0.88f) }, // key
+		{ FVector(50.f, 0.f, 130.f), 240.f, 22.f, 16.f, FLinearColor(0.86f, 0.93f, 1.f) },     // a strip above and behind, along the top edge
+		{ FVector(-150.f, 0.f, 70.f), 260.f, 14.f, 5.f, FLinearColor(1.f, 1.f, 1.f) },          // a long thin one in front: the line of light on a barrel
+		{ FVector(-120.f, 130.f, 0.f), 40.f, 130.f, 4.f, FLinearColor(0.7f, 0.84f, 1.f) },      // cool from the right
+		{ FVector(-70.f, 0.f, -120.f), 220.f, 50.f, 2.5f, FLinearColor(1.f, 0.82f, 0.62f) } };  // warm from below
 	for (int32 I = 0; I < UE_ARRAY_COUNT(L); ++I)
 	{
 		URectLightComponent* R = CreateDefaultSubobject<URectLightComponent>(*FString::Printf(TEXT("Lamp%d"), I));
@@ -106,6 +116,16 @@ void ABSShow::BeginPlay()
 	Film->UpdateResourceImmediate(true);
 	Camera->TextureTarget = Film;
 	Camera->ShowOnlyComponents.Add(Mesh);
+	Camera->ShowOnlyComponents.Add(Wall);
+	Wall->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
+	if (UBSAssets* As = UBSAssets::Get(this))
+	{
+		if (UMaterialInterface* M = As->Material(TEXT("M_Studio")))
+		{
+			WallPaint = UMaterialInstanceDynamic::Create(M, this);
+			Wall->SetMaterial(0, WallPaint);
+		}
+	}
 	Pic = MakeShared<FSlateBrush>();
 	Pic->SetResourceObject(Film);
 	Pic->ImageSize = FVector2D(1440.f, 720.f);
@@ -124,7 +144,8 @@ void ABSShow::Put(int32 Item, const FString& Finish)
 		Mesh->SetStaticMesh(As->Mesh(FString(TEXT("TP_")) + BSGuns::List[Item].Key));
 		Yaw = 0.f;
 		Pitch = 0.f;
-		Near = 1.f;
+		Near = NearGoal = 1.f;
+		YawV = 0.f;
 	}
 	Item_ = Item;
 	Finish_ = Finish;
@@ -159,21 +180,35 @@ void ABSShow::Put(int32 Item, const FString& Finish)
 		const FLie Use = Q ? *Q : FLie();
 		Pose = Use.Q;
 		Middle = Use.Mid;
-		// what the frame has to hold: the length across it, or the height at twice its share
-		Size = FMath::Max(Use.Half.Y, Use.Half.Z * 2.f);
+		Half = Use.Half;
 	}
 }
 
 void ABSShow::Turn(const FVector2D& By)
 {
 	Yaw -= float(By.X) * 0.45f;
+	YawV = -float(By.X) * 0.45f * 60.f;
 	Pitch = FMath::Clamp(Pitch + float(By.Y) * 0.35f, -70.f, 70.f);
 	Idle = 0.f;
 }
 
 void ABSShow::Zoom(float By)
 {
-	Near = FMath::Clamp(Near * (1.f - By * 0.1f), 0.4f, 1.2f);
+	NearGoal = FMath::Clamp(NearGoal * (1.f - By * 0.13f), 0.35f, 1.2f);
+	Idle = 0.f;
+}
+
+void ABSShow::Frame(const FIntPoint& Px)
+{
+	// a size of its own for every place it hangs, never more than it needs
+	const FIntPoint P(FMath::Clamp((Px.X + 7) / 8 * 8, 64, 2560), FMath::Clamp((Px.Y + 7) / 8 * 8, 64, 1440));
+	if (Film && P != Px_)
+	{
+		Px_ = P;
+		Film->ResizeTarget(P.X, P.Y);
+		Pic->ImageSize = FVector2D(P);
+	}
+	Aspect = float(Px_.X) / Px_.Y;
 }
 
 void ABSShow::Tick(float Dt)
@@ -193,6 +228,10 @@ void ABSShow::Tick(float Dt)
 		return;
 	}
 	Idle += Dt;
+	// let go of it and it runs on a little
+	if (Idle > 0.03f) { Yaw += YawV * Dt; YawV *= FMath::Exp(-Dt * 4.5f); }
+	Near = FMath::FInterpTo(Near, NearGoal, Dt, 10.f);
+	Now = FMath::Lerp(Now, Goal, 1.f - FMath::Exp(-Dt * 6.f));
 	if (Idle > 2.5f)
 	{
 		// left alone it swings slowly from side to side, never quite edge on
@@ -202,7 +241,12 @@ void ABSShow::Tick(float Dt)
 	const FQuat Q = FRotator(0.f, Yaw, 0.f).Quaternion();
 	const FQuat Tilt = FRotator(Pitch, 0.f, 0.f).Quaternion() * Q * Pose;
 	Mesh->SetRelativeLocationAndRotation(Tilt.RotateVector(-Middle), Tilt);
-	const float D = Size * 1.12f * Near / FMath::Tan(FMath::DegreesToRadians(12.f));
-	Camera->SetRelativeLocation(FVector(-D, 0.f, 0.f));
+	const float T = FMath::Tan(FMath::DegreesToRadians(12.f)), D = FMath::Max(Half.Y * 1.14f, Half.Z * 1.6f * Aspect) * Near / T;
+	const bool bWhole = Aspect > 1.5f && Px_.Y > 700; // over the whole screen the name stands below it
+	Camera->SetRelativeLocation(FVector(-D * (bWhole ? 1.18f : 1.f), 0.f, bWhole ? -float(Half.Y) * 0.09f : 0.f));
+	const float Back = 160.f, Wide = (D * (bWhole ? 1.18f : 1.f) + Back) * T * 2.f;
+	Wall->SetRelativeLocation(FVector(Back, 0.f, bWhole ? -float(Half.Y) * 0.09f : 0.f));
+	Wall->SetRelativeScale3D(FVector(Wide * 1.04f / 100.f, Wide * 1.04f / Aspect / 100.f, 1.f));
+	if (WallPaint) { WallPaint->SetVectorParameterValue(TEXT("Tint"), Now * 1.8f); }
 	Camera->CaptureScene();
 }

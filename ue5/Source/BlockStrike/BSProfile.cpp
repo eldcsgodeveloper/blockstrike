@@ -226,6 +226,7 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 
 void UBSProfile::Save() const
 {
+	if (bPretend) { return; }
 	TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
 	J->SetNumberField(TEXT("coins"), Coins);
 	J->SetNumberField(TEXT("mmr"), Mmr);

@@ -35,6 +35,8 @@ public:
 	bool bProbe = false;
 	/** A test: pictures of every move and of falls. */
 	bool bMotion = false;
+	/** A test: pictures of every page of the menu. */
+	bool bPages = false;
 
 	UStaticMesh* Mesh(const FString& Name);
 	USkeletalMesh* Soldier(bool bCT);

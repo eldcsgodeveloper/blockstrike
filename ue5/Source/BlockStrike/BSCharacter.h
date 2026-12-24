@@ -100,7 +100,7 @@ public:
 	int32 Mags[BSGuns::Num], Reserves[BSGuns::Num];
 	/** Grenades left: high explosive, flash, smoke. */
 	int32 Nades[3] = { 1, 1, 1 };
-	float Shot = 0.f, ReloadLeft = 0.f, HitMark = 0.f, HurtFlash = 0.f, Spread = 0.12f, Shake = 0.f;
+	float Shot = 0.f, ReloadLeft = 0.f, HitMark = 0.f, HurtFlash = 0.f, Spread = 0.12f, Shake = 0.f, LensNow = 0.f;
 	FVector HurtFrom = FVector::ZeroVector;
 	bool bHitHead = false;
 	/** Extra spread for bots, in degrees. */

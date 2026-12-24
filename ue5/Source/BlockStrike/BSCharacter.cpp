@@ -1,4 +1,5 @@
 #include "BSCharacter.h"
+#include "BSHits.h"
 #include "BSAnim.h"
 #include "BSAssets.h"
 #include "BSFx.h"
@@ -25,17 +26,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
-
-namespace
-{
-	// the browser game's hit capsules: from bone, to bone, radius in cm, part (1 body, 2 head, 3 leg)
-	struct FCap { const TCHAR* A; const TCHAR* B; float R; int32 Part; };
-	const FCap Caps[] = {
-		{ TEXT("Head"), TEXT("HeadTop_End"), 10.6f, 2 }, { TEXT("Neck"), TEXT("Head"), 7.8f, 1 }, { TEXT("Spine1"), TEXT("Spine2"), 16.8f, 1 }, { TEXT("Hips"), TEXT("Spine1"), 15.2f, 1 },
-		{ TEXT("LeftUpLeg"), TEXT("RightUpLeg"), 11.5f, 1 }, { TEXT("LeftArm"), TEXT("RightArm"), 10.8f, 1 }, { TEXT("LeftArm"), TEXT("LeftForeArm"), 7.f, 1 }, { TEXT("LeftForeArm"), TEXT("LeftHand"), 5.8f, 1 },
-		{ TEXT("RightArm"), TEXT("RightForeArm"), 7.f, 1 }, { TEXT("RightForeArm"), TEXT("RightHand"), 5.8f, 1 }, { TEXT("LeftUpLeg"), TEXT("LeftLeg"), 10.f, 3 }, { TEXT("LeftLeg"), TEXT("LeftFoot"), 8.2f, 3 },
-		{ TEXT("LeftFoot"), TEXT("LeftToeBase"), 5.6f, 3 }, { TEXT("RightUpLeg"), TEXT("RightLeg"), 10.f, 3 }, { TEXT("RightLeg"), TEXT("RightFoot"), 8.2f, 3 }, { TEXT("RightFoot"), TEXT("RightToeBase"), 5.6f, 3 } };
-}
 
 ABSCharacter::ABSCharacter(const FObjectInitializer& Init)
 	: Super(Init.SetDefaultSubobjectClass<UBSMovement>(ACharacter::CharacterMovementComponentName))
@@ -528,33 +518,7 @@ void ABSCharacter::Pattern(float S, float& Pitch, float& Yaw) const
 
 int32 ABSCharacter::RayHit(const FVector& O, const FVector& D, float Max, float& T) const
 {
-	const USkeletalMeshComponent* M = GetMesh();
-	int32 Best = 0;
-	if (!M->GetSkeletalMeshAsset())
-	{
-		return 0;
-	}
-	const FVector End = O + D * Max;
-	for (const FCap& C : Caps)
-	{
-		if (M->GetBoneIndex(C.A) == INDEX_NONE || M->GetBoneIndex(C.B) == INDEX_NONE)
-		{
-			continue;
-		}
-		const FVector A = M->GetSocketLocation(C.A), B = M->GetSocketLocation(C.B);
-		FVector P1, P2;
-		FMath::SegmentDistToSegmentSafe(O, End, A, B, P1, P2);
-		if (FVector::DistSquared(P1, P2) <= C.R * C.R)
-		{
-			const float Dist = FMath::Max(0.f, float((P1 - O) | D) - C.R * 0.7f);
-			if (!Best || Dist < T)
-			{
-				T = Dist;
-				Best = C.Part;
-			}
-		}
-	}
-	return Best;
+	return BSHits::Ray(GetMesh(), IsCT(), O, D, Max, T);
 }
 
 void ABSCharacter::StartReload()
@@ -1234,13 +1198,18 @@ void ABSCharacter::TickView(float Dt)
 		}
 	}
 	Drift = FMath::VInterpTo(Drift, bGround ? L : FVector(L.X * 0.4f, L.Y * 0.4f, FMath::Clamp(float(L.Z), -1.f, 1.f)), Dt, 7.f);
-	const FVector Jolt = Shake > 0.f ? FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 7.f * Shake * Shake : FVector::ZeroVector;
+	// a blast rocks the head: a few waves on top of each other, not a new random spot every frame
+	const float Qt = GetWorld()->GetTimeSeconds() * 38.f;
+	const FVector Jolt = Shake > 0.f ? FVector(FMath::Sin(Qt * 0.9f) + 0.5f * FMath::Sin(Qt * 2.1f + 1.f), FMath::Sin(Qt * 1.1f + 2.f) + 0.5f * FMath::Sin(Qt * 1.9f), FMath::Sin(Qt + 4.f) + 0.5f * FMath::Sin(Qt * 2.3f + 3.f)) * 5.f * Shake * Shake : FVector::ZeroVector;
 	Camera->SetRelativeLocation(FVector(0.f, 0.f, EyeH + StepOff + Land * 0.55f - GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) + Jolt);
 	float RP, RY;
 	Pattern(Shot, RP, RY);
 	Camera->SetWorldRotation(FRotator(FMath::Clamp(float(FRotator::NormalizeAxis(Look.Pitch)) + RP * 0.5f + Punch.Pitch, -89.f, 89.f), Look.Yaw + RY * 0.5f + Punch.Yaw, Jolt.X * 0.2f));
 
-	Camera->SetFieldOfView(Scope == 1 ? 54.f : Scope == 2 ? 21.2f : UBSAssets::Get(this) ? UBSAssets::Get(this)->FovWide() : 102.5f);
+	// the scope closes in over a few frames
+	const float Lens = Scope == 1 ? 54.f : Scope == 2 ? 21.2f : UBSAssets::Get(this) ? UBSAssets::Get(this)->FovWide() : 102.5f;
+	LensNow = LensNow <= 0.f || FMath::Abs(LensNow - Lens) < 0.2f ? Lens : FMath::Lerp(LensNow, Lens, 1.f - FMath::Exp(-Dt * 38.f));
+	Camera->SetFieldOfView(LensNow);
 	Rig->Hold(Held, IsCT());
 	Rig->Show(Scope == 0);
 	Rig->Step(Dt);

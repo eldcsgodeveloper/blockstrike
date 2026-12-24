@@ -1,4 +1,5 @@
 #include "BSAssets.h"
+#include "BSHits.h"
 #include "BSProfile.h"
 #include "BSWorld.h"
 #include "BSRig.h"
@@ -88,6 +89,7 @@ bool UBSAssets::WarmStep(float Ms)
 
 void UBSAssets::Warm()
 {
+	BSHits::Warm();
 	IAssetRegistry& Reg = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	const TArray<FString> Dirs = { TEXT("/Game/BS/Sounds"), TEXT("/Game/BS/Soldiers"), TEXT("/Game/BS/Materials"), TEXT("/Game/BS/Mesh"), TEXT("/Game/BS/UI") };
 	Reg.ScanPathsSynchronous(Dirs);
@@ -251,6 +253,7 @@ UMaterialInstanceDynamic* UBSAssets::Finished(const FString& Skin, const FString
 			Kept_->SetVectorParameterValue(TEXT("Q"), FLinearColor(S->Q[0], S->Q[1], S->Q[2], S->Q[3]));
 			Kept_->SetVectorParameterValue(TEXT("B"), FLinearColor(S->B[0], S->B[1], S->B[2], S->B[3]));
 			Kept_->SetVectorParameterValue(TEXT("Off"), FLinearColor(S->Off[0], S->Off[1], 0.f, 0.f));
+			if (UTexture* Mk = Cast<UTexture>(Load(TEXT("/Game/BS/Tex/") + Gun + TEXT("_mask")))) { Kept_->SetTextureParameterValue(TEXT("Mask"), Mk); }
 			Kept_->SetScalarParameterValue(TEXT("Coat"), S->Coat);
 		}
 		UTexture* A = Kept_ ? nullptr : Cast<UTexture>(Load(TEXT("/Game/BS/Skins/") + S->Id + TEXT("_a")));
@@ -282,13 +285,15 @@ void UBSAssets::Paint(UStaticMeshComponent* C, const FString& Skin, const FStrin
 	{
 		return;
 	}
+	// paint left on from the model that was here before would sit on the wrong parts
+	C->EmptyOverrideMaterials();
 	UMaterialInstanceDynamic* D = Finished(Skin, Gun);
 	const TArray<FStaticMaterial>& L = M->GetStaticMaterials();
 	for (int32 I = 0; I < L.Num(); ++I)
 	{
 		if (L[I].ImportedMaterialSlotName.ToString().Contains(TEXT("_fin")))
 		{
-			C->SetMaterial(I, D ? D : L[I].MaterialInterface.Get());
+			if (D) { C->SetMaterial(I, D); }
 		}
 	}
 }

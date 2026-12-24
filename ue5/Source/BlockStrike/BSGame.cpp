@@ -10,6 +10,7 @@
 #include "BSAssets.h"
 #include "BSCharacter.h"
 #include "BSFx.h"
+#include "BSHits.h"
 #include "BSKillCam.h"
 #include "BSMenu.h"
 #include "BSNade.h"
@@ -33,6 +34,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Performance/LatencyMarkerModule.h"
+#include "Performance/MaxTickRateHandlerModule.h"
 #include "TimerManager.h"
 #include "RenderTimer.h"
 #include "DynamicRHI.h"
@@ -1293,11 +1296,37 @@ bool ABSGameMode::FindPath(const FVector& From, const FVector& To, TArray<FVecto
 
 // ---------------------------------------------------------------- the person playing
 
+/** NVIDIA's low delay mode: the game waits before it reads the mouse, not after, so no frames queue up on the way to the screen. */
+static void QuickMouse(bool bOff = false)
+{
+	for (IMaxTickRateHandlerModule* M : IModularFeatures::Get().GetModularFeatureImplementations<IMaxTickRateHandlerModule>(IMaxTickRateHandlerModule::GetModularFeatureName()))
+	{
+		M->SetEnabled(!bOff);
+		M->SetFlags(bOff ? 0 : 1);
+		UE_LOG(LogTemp, Display, TEXT("BS low delay: %s"), M->GetAvailable() ? TEXT("on") : TEXT("this card can't"));
+	}
+	for (ILatencyMarkerModule* M : IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName()))
+	{
+		M->SetEnabled(true);
+	}
+}
+
+/** From reading the mouse to the picture being finished, in milliseconds; 0 when the card doesn't say. */
+static float Delay()
+{
+	for (ILatencyMarkerModule* M : IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName()))
+	{
+		if (M->GetTotalLatencyInMs() > 0.f) { return M->GetTotalLatencyInMs(); }
+	}
+	return 0.f;
+}
+
 void ABSPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	if (IsLocalController())
 	{
+		QuickMouse();
 		LoadMouse();
 		SendWorn();
 #if !WITH_EDITOR
@@ -1349,7 +1378,8 @@ void ABSPlayerController::BeginPlay()
 					One = Line.Split(TEXT(","), &One, &Rest) ? One : Line;
 					As->bSoak = One.RemoveFromEnd(TEXT("+")) || (As->bProbe = One.RemoveFromEnd(TEXT("~")));
 					As->bMotion = One.RemoveFromEnd(TEXT("@"));
-					As->bInMatch = !One.RemoveFromEnd(TEXT("#"));
+					As->bPages = One.RemoveFromEnd(TEXT("!"));
+					As->bInMatch = !One.RemoveFromEnd(TEXT("#")) && !As->bPages;
 					// always from the start: the level that is open now is only the menu's
 					{
 						As->MapId = One;
@@ -1837,6 +1867,11 @@ void ABSPlayerController::PlayerTick(float Dt)
 		{
 			MenuCam(Dt);
 			ShotT += Dt;
+			if (X->bPages)
+			{
+				TickPages();
+				return;
+			}
 			if (ShotT > 9.f && ShotN == 0)
 			{
 				ShotN = 1;
@@ -1862,6 +1897,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 	if (As && !As->bInMatch)
 	{
 		MenuCam(Dt);
+		if (Menu.IsValid() && WasInputKeyJustPressed(EKeys::Escape)) { Menu->Back(); }
 		return;
 	}
 	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
@@ -1871,7 +1907,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 		{
 			bPick = false;
 		}
-		else
+		else if (!bMenu || !Menu.IsValid() || !Menu->Back())
 		{
 			ToggleMenu(!bMenu);
 		}
@@ -2115,6 +2151,50 @@ void ABSPlayerController::TickNet(float Dt)
 	}
 }
 
+/** Tour only: every page of the menu, one after the other. */
+void ABSPlayerController::TickPages()
+{
+	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:eclipse"), TEXT("page:3"), TEXT("page:4"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("look:awp_dragon"), TEXT("look:ak_fire"), TEXT("look:m4_reactor"), TEXT("look:deagle_kintsugi"), TEXT("look:kar_fade"), TEXT("look:ak_"), TEXT("case:kar_fade"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3") };
+	const float Each = 1.7f, At = ShotT - 8.f;
+	const int32 K = FMath::FloorToInt32(At / Each);
+	if (At < 0.f || !Menu.IsValid())
+	{
+		return;
+	}
+	if (K >= int32(UE_ARRAY_COUNT(L)))
+	{
+		NextOnTour();
+		return;
+	}
+	if (ShotN < K * 2 + 1)
+	{
+		ShotN = K * 2 + 1;
+		if (K == 0) { TestMenu(); }
+		if (UBSProfile* P = UBSProfile::Get(this); P && !P->bPretend)
+		{
+			// things to look at; never saved
+			P->bPretend = true;
+			P->Coins = 2345; P->Played = 14; P->Wins = 9; P->Mmr = 1183; P->Peak = 1212; P->Kills = 212; P->Deaths = 168;
+			P->Log.Reset(); P->Runs.Reset();
+			const int64 T = FDateTime::UtcNow().ToUnixTimestamp();
+			P->Log.Add({ TEXT("Ranked"), TEXT("dunes"), TEXT("W"), TEXT("8 - 5"), 19, 11, 24, T - 900 });
+			P->Log.Add({ TEXT("Ranked"), TEXT("harbor_night"), TEXT("L"), TEXT("6 - 8"), 14, 13, -18, T - 5000 });
+			P->Log.Add({ TEXT("Casual"), TEXT("hanok"), TEXT("W"), TEXT("8 - 2"), 22, 6, 0, T - 90000 });
+			P->Runs.Add({ 9, 71, TEXT("Alone"), T - 7000 });
+			int32 N = 0;
+			for (const TCHAR* I : { TEXT("ak_fire"), TEXT("ak_vine"), TEXT("ak_neon"), TEXT("ak_neon"), TEXT("ak_gem#417"), TEXT("m4_reactor"), TEXT("awp_dragon"), TEXT("deagle_kintsugi"), TEXT("kar_fade"), TEXT("gl_lava"), TEXT("bf_glacier"), TEXT("m9_agate") }) { if (UBSProfile::Find(I)) { P->Items.Add({ FString::Printf(TEXT("t%d"), ++N), I }); } }
+			P->Equipped.Reset();
+			P->Equipped.Add(TEXT("ak"), TEXT("ak_neon")); P->Equipped.Add(TEXT("awp"), TEXT("awp_dragon")); P->Equipped.Add(TEXT("karambit"), TEXT("kar_fade")); P->Equipped.Add(TEXT("glove"), TEXT("gl_lava"));
+		}
+		if (!FString(L[K]).StartsWith(TEXT("wait"))) { Menu->Test(L[K]); }
+	}
+	else if (ShotN < K * 2 + 2 && At - K * Each > Each - 0.3f)
+	{
+		ShotN = K * 2 + 2;
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("n_%02d_%s.png"), K, *FString(L[K]).Replace(TEXT(":"), TEXT("_"))), true, false);
+	}
+}
+
 void ABSPlayerController::NextOnTour()
 {
 	UBSAssets* As = UBSAssets::Get(this);
@@ -2130,7 +2210,8 @@ void ABSPlayerController::NextOnTour()
 		As->bProbe = As->bMotion = false;
 		As->bSoak = As->MapId.RemoveFromEnd(TEXT("+")) || (As->bProbe = As->MapId.RemoveFromEnd(TEXT("~")));
 		As->bMotion = As->MapId.RemoveFromEnd(TEXT("@"));
-		As->bInMatch = !As->MapId.RemoveFromEnd(TEXT("#"));
+		As->bPages = As->MapId.RemoveFromEnd(TEXT("!"));
+		As->bInMatch = !As->MapId.RemoveFromEnd(TEXT("#")) && !As->bPages;
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
 	}
 	else
@@ -2254,6 +2335,12 @@ void ABSPlayerController::TickProbe(float Dt)
 	const bool bFirst = ShotT == 0.f;
 	ShotT += Dt;
 	const FString What = As->TakeSlow();
+	// the first half without the low delay mode, the second with it
+	static double Late[2]; static int32 LateN[2];
+	const int32 Part = ShotT > 42.f ? 1 : 0;
+	if (bFirst) { QuickMouse(true); Late[0] = Late[1] = 0.0; LateN[0] = LateN[1] = 0; }
+	if (Part == 1 && ShotT - Dt <= 42.f) { QuickMouse(); }
+	if (const float D = Delay(); D > 0.f && ShotT > 5.f && FMath::Abs(ShotT - 42.f) > 1.5f) { Late[Part] += D; ++LateN[Part]; }
 	if (bFirst)
 	{
 		Rows.Reset();
@@ -2297,6 +2384,8 @@ void ABSPlayerController::TickProbe(float Dt)
 		const int32 One = FMath::Max(1, M.Num() / 100);
 		for (int32 I = 0; I < One; ++I) { Worst += M[M.Num() - 1 - I]; }
 		UE_LOG(LogTemp, Display, TEXT("Block Strike: FRAMES %s %.0fx%.0f avg %.0f fps, slowest 1%% %.0f fps, ms p50 %.1f p95 %.1f p99 %.1f max %.0f, over 25 ms %d, over 50 ms %d of %d; mean game %.1f draw %.1f rhi %.1f gpu %.1f"), *As->MapId, Size.X, Size.Y, 1000.f * N / Sum.Ms, 1000.f * One / Worst, M[M.Num() / 2], M[M.Num() * 95 / 100], M[M.Num() * 99 / 100], M.Last(), Over25, Over50, M.Num(), Sum.Game / N, Sum.Draw / N, Sum.Rhi / N, Sum.Gpu / N);
+		auto Fps = [&](int32 A, int32 B) { double T = 0.0; for (int32 I = A; I < B; ++I) { T += Rows[I].Ms; } return 1000.0 * (B - A) / FMath::Max(1.0, T); };
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: DELAY %s mouse to picture %.1f ms queued, %.1f ms with low delay; %.0f and %.0f fps"), *As->MapId, Late[0] / FMath::Max(1, LateN[0]), Late[1] / FMath::Max(1, LateN[1]), Fps(0, Rows.Num() / 2), Fps(Rows.Num() / 2, Rows.Num()));
 		NextOnTour();
 	}
 }
@@ -2468,7 +2557,7 @@ void ABSPlayerController::TickSoak(float Dt)
 }
 
 /** Pictures of single things, taken on the first map of a tour. */
-static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("pose_0"), TEXT("pose_1"), TEXT("pose_2"), TEXT("pose_3"), TEXT("ak"), TEXT("karambit"), TEXT("inspect"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("menu"), TEXT("menu_0"), TEXT("menu_1"), TEXT("menu_2"), TEXT("menu_3"), TEXT("menu_4"), TEXT("menu_50"), TEXT("menu_51"), TEXT("menu_52"), TEXT("menu_53"), TEXT("look"), TEXT("t_store:eclipse"), TEXT("t_case:kar_fade"), TEXT("t_case2"), TEXT("t_case3"), TEXT("t_look:awp_dragon"), TEXT("t_market"), TEXT("coin") };
+static const TCHAR* TourExtra[] = { TEXT("soldier"), TEXT("pose_0"), TEXT("pose_1"), TEXT("pose_2"), TEXT("pose_3"), TEXT("ak"), TEXT("karambit"), TEXT("inspect"), TEXT("s_ak_fire"), TEXT("s_ch_ak_bull"), TEXT("s_kar_fade"), TEXT("reload"), TEXT("fire"), TEXT("wall"), TEXT("he_blast"), TEXT("bomb_blast"), TEXT("smoke"), TEXT("score"), TEXT("pick"), TEXT("end"), TEXT("menu"), TEXT("t_market"), TEXT("coin") };
 
 void ABSPlayerController::TickShots(float Dt)
 {
@@ -2535,6 +2624,7 @@ void ABSPlayerController::TickShots(float Dt)
 		const bool bNew = Doing != K;
 		Doing = K;
 		Me->WantFire(false);
+		Pretend = Do == TEXT("score") ? 1 : Do == TEXT("pick") ? 2 : Do == TEXT("end") ? 3 : 0;
 		if (Do != TEXT("soldier"))
 		{
 			Me->SetActorLocation(Views[0].GetLocation());
@@ -2576,14 +2666,20 @@ void ABSPlayerController::TickShots(float Dt)
 			if (Who)
 			{
 				const int32 N = FCString::Atoi(*Do.Mid(5));
+				static TWeakObjectPtr<ABSCharacter> Same;
+				if (N % 2 && Same.IsValid()) { Who = Same.Get(); }
+				else { if (Same.IsValid()) { Same->CustomTimeDilation = 1.f; } Same = Who; }
 				const FRotator Turn(0.f, Who->GetActorRotation().Yaw + (N % 2 ? -70.f : 60.f) + (N > 1 ? 90.f : 0.f), 0.f);
 				const FVector Eye = Who->GetActorLocation() + Turn.Vector() * 300.f + FVector(0.f, 0.f, 35.f);
 				Lens->SetActorLocationAndRotation(Eye, (Who->GetActorLocation() - Eye).Rotation());
 				SetViewTarget(Lens);
+				// on two of the four the shape bullets are tested against is drawn over him
+				if (N % 2) { Who->CustomTimeDilation = 0.001f; BSHits::Draw(Who->GetMesh(), Who->IsCT(), -1.f); }
 			}
 		}
 		else if (Do.StartsWith(TEXT("menu")))
 		{
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { It->CustomTimeDilation = 1.f; }
 			if (bNew)
 			{
 				As->bInMatch = Do == TEXT("menu");
