@@ -2168,6 +2168,19 @@ void ABSPlayerController::TestMenu() const
 		}
 		UE_LOG(LogTemp, Display, TEXT("Block Strike: menu %s"), *Line);
 	}
+	// press the right-hand card of the second row (Tramline), as a mouse would
+	const UBSAssets* As = UBSAssets::Get(this);
+	const FVector2D At(G.LocalToAbsolute(FVector2D(Size.X * 0.7725f, Size.Y * 0.30f)));
+	const FString Was = As ? As->MapId : FString();
+	FSlateApplication& Sl = FSlateApplication::Get();
+	const TSet<FKey> Held({ EKeys::LeftMouseButton });
+	const FPointerEvent Move(0, At, At - FVector2D(40.f, 0.f), TSet<FKey>(), EKeys::Invalid, 0.f, FModifierKeysState());
+	const FPointerEvent Down(0, At, At, Held, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
+	const FPointerEvent Up(0, At, At, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, FModifierKeysState());
+	Sl.ProcessMouseMoveEvent(Move);
+	Sl.ProcessMouseButtonDownEvent(nullptr, Down);
+	Sl.ProcessMouseButtonUpEvent(Up);
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: menu press turned %s into %s"), *Was, As ? *As->MapId : TEXT("nothing"));
 }
 
 void ABSPlayerController::ShowMap()

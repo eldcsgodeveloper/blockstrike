@@ -85,7 +85,7 @@ namespace
 		FLinearColor Back;
 	};
 
-	/** A page that rolls with the wheel. Unreal's own list swallowed clicks on its right-hand side. */
+	/** A page that rolls smoothly with the wheel and shows a thin line when there is more. */
 	class SRoll : public SCompoundWidget
 	{
 	public:
