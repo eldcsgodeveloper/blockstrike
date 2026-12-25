@@ -35,6 +35,12 @@ struct FBSMap
 	TArray<FHold> THold[2], CTHold[3];
 	struct FDoor { FVector At; bool bAcross; };
 	TArray<FDoor> Doors;
+	/** Scars: what is broken stays broken for the whole match. Gaps that start boarded up; across: the boards run along x. */
+	bool bScars = false;
+	TArray<FDoor> Boards;
+	/** How it starts, for a new match. */
+	TMap<int32, FPen> PenNew;
+	TArray<bool> OpenNew;
 	FVector Plant[2] = { FVector::ZeroVector, FVector::ZeroVector };
 
 	TCHAR At(int32 X, int32 Y) const { return Grid.IsValidIndex(Y) && Grid[Y].IsValidIndex(X) ? Grid[Y][X] : TEXT('#'); }
@@ -67,6 +73,15 @@ public:
 	/** A bullet ended here: glass, pots, boxes and lamps give way. Looks and light only, worked out on every machine. */
 	void ShotAt(const FVector& At, const FVector& Normal);
 	void BlastAt(const FVector& At, float Radius);
+	/** Scars: a bullet went into something it can wear down, or a knife did. Only the host decides; the rest hear of it through the game state. */
+	void Wear(const FVector& At, int32 Force);
+	/** Boards still standing across this short stretch: where to aim to get through. */
+	bool Barred(const FVector& From, const FVector& To, FVector& Aim) const;
+	/** What a sound has round it here: x a room, y between walls under the sky, z out in the open. They add up to 1. */
+	FVector Around(const FVector& P);
+	/** This square has boards across it. */
+	bool Shut(int32 Cell) const;
+	int32 Lost() const { return Done.Num(); }
 
 private:
 	struct FFrail { UInstancedStaticMeshComponent* C; int32 I; FTransform T; FVector Mid; float Size; uint8 Kind; int32 Hits, Left; };
@@ -74,7 +89,19 @@ private:
 	TArray<float> LampFull;
 	TArray<TWeakObjectPtr<class UDecalComponent>> Cracks;
 	int32 Round = -1;
-	void Break(FFrail& F);
+	/** Scars: covers are the wooden crates of one square, boards a closed gap. Numbers: small things from 0, lamps from 4000, covers from 5000, boards from 6000. */
+	struct FCover { int32 Cell = 0; TArray<int32> Boxes; TArray<TPair<UInstancedStaticMeshComponent*, int32>> Of; TArray<FTransform> T; FBox Bound = FBox(ForceInit); int32 Left = 26; UStaticMeshComponent* Rest = nullptr; };
+	struct FBoardUp { UStaticMeshComponent* Whole = nullptr; UStaticMeshComponent* Rest = nullptr; UPrimitiveComponent* Block = nullptr; FBox Bound = FBox(ForceInit); int32 Left = 14; int32 Cell = 0; };
+	TArray<FCover> Covers;
+	TArray<FBoardUp> Closed;
+	TArray<class UBoxComponent*> Solid;
+	TSet<int32> Done;
+	TMap<int32, FVector> Echo;
+	void Scars();
+	void Lose(int32 Id);
+	void Apply(int32 Id, bool bLoud);
+	void TickScars();
+	void Break(FFrail& F, bool bLoud = true);
 	void Mend();
 	void Shell();
 	void Props();

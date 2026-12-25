@@ -61,8 +61,9 @@ public:
 	int32 Tour = -1;
 	/** A test: bots play by themselves, fast, and the log says what happened. */
 	bool bSoak = false;
+	bool bRivalTest = false;
 	/** What the menu starts: ranked, casual, deathmatch, Kill House. */
-	enum EPlay { Ranked, Casual, Deathmatch, House };
+	enum EPlay { Ranked, Casual, Deathmatch, House, Rivals };
 	int32 PlayMode = Ranked;
 	FBSCross Cross;
 	/** Loudness of each kind of sound: weapons, footsteps, bomb and grenades, hits, music, menu. */

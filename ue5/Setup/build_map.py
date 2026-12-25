@@ -9,7 +9,7 @@ MAPS = json.load(open(IMP + 'maps.json')) if os.path.exists(IMP + 'maps.json') e
 MAN['materials'] = {k: v for k, v in MAN['materials'].items() if v.get('gun') or v.get('skin') or k.startswith('S_')}
 MAN['materials'].update(MAPS['materials'])
 VM = json.load(open(IMP + 'vm.json')) if os.path.exists(IMP + 'vm.json') else {'materials': {}, 'files': [], 'arms': []}
-MAN['materials'].update(VM['materials'])
+MAN['materials'].update({**VM['materials'], **{k: v for k, v in MAN['materials'].items() if k.startswith('V_arms')}})
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
@@ -38,7 +38,7 @@ def simple_import(files, dest):
 
 @stage('textures')
 def textures():
-    d = IMP + 'Textures/'; new = [f for f in sorted(os.listdir(d)) if 'retex' in only or not EAL.does_asset_exist('/Game/BS/Tex/' + f.rsplit('.', 1)[0])]; note('new textures %d' % len(new))
+    d = IMP + 'Textures/'; new = [f for f in sorted(os.listdir(d)) if 'retex' in only or any(o.startswith('tex:') and f.startswith(o[4:]) for o in only) or not EAL.does_asset_exist('/Game/BS/Tex/' + f.rsplit('.', 1)[0])]; note('new textures %d' % len(new))
     for i in range(0, len(new), 40): simple_import([d + f for f in new[i:i + 40]], '/Game/BS/Tex'); [EAL.save_asset('/Game/BS/Tex/' + f.rsplit('.', 1)[0], False) for f in new[i:i + 40]]; unreal.SystemLibrary.collect_garbage()
     nor, lin = {'d_flat', 'holes_n'}, {'d_arm', 'fx', 'd_weave'}
     for m in MAN['materials'].values():
@@ -72,7 +72,7 @@ def masks():
 
 @stage('sounds')
 def sounds():
-    d = IMP + 'Sounds/'; fs = sorted(os.listdir(d))
+    d = IMP + 'Sounds/'; ask = [o[4:] for o in only if o.startswith('snd:')]; fs = [f for f in sorted(os.listdir(d)) if not ask or any(f.startswith(q) for q in ask)]
     for i in range(0, len(fs), 60): simple_import([d + f for f in fs[i:i + 60]], '/Game/BS/Sounds')
     for f in os.listdir(d):
         s = EAL.load_asset('/Game/BS/Sounds/' + f[:-4])
@@ -223,6 +223,46 @@ def master(name, blend, gun=False, sway=False, skin=False, decal=False):
             except Exception: note('usage ' + u)
     MEL.recompile_material(m); EAL.save_loaded_asset(m, False); return m
 
+# what a soldier is made of up close, in millimetres (p) with the width of a pixel (w): threads that go over and under each other, coarse nylon, pebbled leather, ribbed knitting
+CLOTH = 'struct CL { float h(float2 p) { float3 q = frac(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); } float n(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f); return lerp(lerp(h(i), h(i + float2(1, 0)), f.x), lerp(h(i + float2(0, 1)), h(i + 1), f.x), f.y); } float f(float c, float w) { return saturate(1.7 - w / c * 3.2); } float twill(float2 p) { float2 q = p + (n(p * .35) - .5) * .5; float a = abs(frac((q.x + q.y) / 1.15) - .5) * 2, b = abs(frac((q.x - q.y) / .62) - .5) * 2; float2 g = abs(frac(q / 7.5) - .5) * 7.5; float r = smoothstep(.62, .2, 3.75 - max(g.x, g.y)); return a * .62 + b * .22 + r * .55; } float cord(float2 p) { float2 q = p / 1.45, i = floor(q), u = frac(q) - .5; float o = fmod(abs(i.x + i.y), 2); float a = cos(u.x * 3.1416) * (.55 + .45 * cos(u.y * 3.1416)), b = cos(u.y * 3.1416) * (.55 + .45 * cos(u.x * 3.1416)); return lerp(a, b, o) * (.8 + .4 * h(i)); } float leaf(float2 p) { float2 q = p / 1.5, i = floor(q), u = frac(q); float d = 8, e = 8; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { float2 c = float2(x, y), o = float2(h(i + c), h(i + c + 17.3)); float r = length(c + o - u); if (r < d) { e = d; d = r; } else e = min(e, r); } return saturate((e - d) * 2.6); } float knit(float2 p) { float2 q = p / float2(3.4, 2.6); float u = abs(frac(q.x) - .5) * 2; return (1 - u * u) * .7 + .5 * abs(frac(q.y + u * .5) - .5); } float all(float2 p, float4 k, float w) { return k.x * twill(p) * f(1.15, w) * .5 + k.y * cord(p) * f(1.45, w) * .8 + k.z * leaf(p) * f(1.5, w) * .5 + k.w * knit(p) * f(3.4, w) * 1.3; } }; CL q3; float kn = min(Kd.r, Kd.b); float4 kk = float4(Kd.r - kn, Kd.g, Kd.b - kn, kn); float2 mm = U * lerp(Ms.y, Ms.x, step(.5, Ka)); float w = max(length(ddx(mm)), length(ddy(mm))); '
+def soldier_master(name, face):
+    """clothes and kit (face False), or a head: light that goes a little way into the skin, pores up close"""
+    path = '/Game/BS/Materials/' + name
+    if EAL.does_asset_exist(path): m = EAL.load_asset(path); MEL.delete_all_material_expressions(m)
+    else: m = TOOLS.create_asset(name, '/Game/BS/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    P = unreal.MaterialProperty; ST = unreal.MaterialSamplerType; F1, F3 = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3
+    if face: m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_SUBSURFACE_PROFILE)
+    def E(c, x, y, **k):
+        e = MEL.create_material_expression(m, c, x, y)
+        for a_, v in k.items(): e.set_editor_property(a_, v)
+        return e
+    def T(pn, default, st, y): return E(unreal.MaterialExpressionTextureSampleParameter2D, -1500, y, parameter_name=pn, texture=EAL.load_asset('/Game/BS/Tex/' + default), sampler_type=st)
+    def S(n, v, y): return E(unreal.MaterialExpressionScalarParameter, -1500, y, parameter_name=n, default_value=v)
+    def custom(code, ins, x, y, out):
+        c = E(unreal.MaterialExpressionCustom, x, y, code=code, output_type=out); L = []
+        for nm, _ in ins: q = unreal.CustomInput(); q.set_editor_property('input_name', nm); L.append(q)
+        c.set_editor_property('inputs', L)
+        for nm, e in ins: MEL.connect_material_expressions(e[0], e[1], c, nm)
+        return c
+    uv = E(unreal.MaterialExpressionTextureCoordinate, -1800, 0, coordinate_index=0); Map = T('Map', 'd_white', ST.SAMPLERTYPE_COLOR, -400); Nor = T('Nor', 'd_flat', ST.SAMPLERTYPE_NORMAL, -100); Arm = T('Arm', 'd_arm', ST.SAMPLERTYPE_MASKS, 200)
+    C = E(unreal.MaterialExpressionVectorParameter, -1500, -650, parameter_name='Color', default_value=unreal.LinearColor(1, 1, 1, 1)); R, Me = S('Rough', 1.0, 700), S('Metal', 1.0, 760); vn, vc = E(unreal.MaterialExpressionVertexNormalWS, -1500, 900), E(unreal.MaterialExpressionCameraVectorWS, -1500, 1000)
+    if face:
+        PORE = 'struct SK { float h(float2 p) { float3 q = frac(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); } float n(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f); return lerp(lerp(h(i), h(i + float2(1, 0)), f.x), lerp(h(i + float2(0, 1)), h(i + 1), f.x), f.y); } float p(float2 x) { return smoothstep(.45, .85, n(x / .55)) + .5 * n(x / .3 + 9) + .5 * smoothstep(.5, .8, n(x / float2(1.3, .8) + 3)); } }; SK q3; float2 mm = U * float2(205, 384); float w = max(length(ddx(mm)), length(ddy(mm))); float a = saturate(1.7 - w / .5 * 1.6); '
+        col = custom(PORE + 'return T * C * (1 - .10 * a * (q3.p(mm) - .6));', [('U', (uv, '')), ('T', (Map, 'RGB')), ('C', (C, ''))], -700, -400, F3); MEL.connect_material_property(col, '', P.MP_BASE_COLOR)
+        MEL.connect_material_property(custom(PORE + 'float2 g = 0; if (a > .01) { float o = .12, c = q3.p(mm); g = float2(q3.p(mm + float2(o, 0)) - c, q3.p(mm + float2(0, o)) - c) * a * .34; } return normalize(float3(N.xy + g * float2(1, 1), N.z));', [('U', (uv, '')), ('N', (Nor, 'RGB'))], -700, 0, F3), '', P.MP_NORMAL)
+        MEL.connect_material_property(custom(PORE + 'return clamp(A.g * R * .92 + a * .14 * (q3.p(mm) - .6), .2, 1);', [('U', (uv, '')), ('A', (Arm, 'RGB')), ('R', (R, ''))], -700, 250, F1), '', P.MP_ROUGHNESS)
+        MEL.connect_material_property(E(unreal.MaterialExpressionConstant, -700, 400, r=0.0), '', P.MP_METALLIC); MEL.connect_material_property(E(unreal.MaterialExpressionConstant, -700, 450, r=.42), '', P.MP_SPECULAR); MEL.connect_material_property(S('Sss', .85, 820), '', P.MP_OPACITY)
+    else:
+        Kd = T('Mask', 'd_arm', ST.SAMPLERTYPE_MASKS, 450); Ms = E(unreal.MaterialExpressionVectorParameter, -1500, 1100, parameter_name='MmPer', default_value=unreal.LinearColor(3000, 4500, 0, 0)); K = [('U', (uv, '')), ('Kd', (Kd, 'RGB')), ('Ka', (Kd, 'A')), ('Ms', (Ms, ''))]
+        # the low spots between threads are darker; cloth and wool catch light along their edge
+        col = custom(CLOTH + 'float v = q3.all(mm, kk, w); float s = kk.x * .5 * q3.f(1.15, w) + kk.y * .5 * q3.f(1.45, w) + kk.z * .3 * q3.f(1.5, w) + kk.w * .7 * q3.f(3.4, w); float g = 1 - saturate(dot(Vn, Vc)); return T * C * (1 + (v - s) * .55) * (1 + (kk.x * .9 + kk.w * 1.3 + kk.y * .3) * g * g * g);', K + [('T', (Map, 'RGB')), ('C', (C, '')), ('Vn', (vn, '')), ('Vc', (vc, ''))], -700, -400, F3); MEL.connect_material_property(col, '', P.MP_BASE_COLOR)
+        MEL.connect_material_property(custom(CLOTH + 'float2 g = 0; if (w < 2) { float o = .1, c = q3.all(mm, kk, w); g = float2(q3.all(mm + float2(o, 0), kk, w) - c, q3.all(mm + float2(0, o), kk, w) - c) * 1.9; } return normalize(float3(N.xy - g, N.z));', K + [('N', (Nor, 'RGB'))], -700, 0, F3), '', P.MP_NORMAL)
+        MEL.connect_material_property(custom('return clamp(A.g * R, .06, 1);', [('A', (Arm, 'RGB')), ('R', (R, ''))], -700, 250, F1), '', P.MP_ROUGHNESS); MEL.connect_material_property(custom('return A.b * M;', [('A', (Arm, 'RGB')), ('M', (Me, ''))], -700, 330, F1), '', P.MP_METALLIC); MEL.connect_material_property(custom('return A.r;', [('A', (Arm, 'RGB'))], -700, 400, F1), '', P.MP_AMBIENT_OCCLUSION)
+        MEL.connect_material_property(custom('return lerp(.5, .28, saturate(K.r + K.g));', [('K', (Kd, 'RGB'))], -700, 470, F1), '', P.MP_SPECULAR)
+    inv = E(unreal.MaterialExpressionEyeAdaptationInverse, -1000, 1200); MEL.connect_material_property(custom('return C * I * F;', [('C', (col, '')), ('I', (inv, '')), ('F', (S('Fill', 0.0, 1200), ''))], -400, 800, F3), '', P.MP_EMISSIVE_COLOR)
+    MEL.set_base_material_usage(m, unreal.MaterialUsage.MATUSAGE_SKELETAL_MESH, True) if hasattr(MEL, 'set_base_material_usage') else m.set_editor_property('used_with_skeletal_mesh', True)
+    MEL.recompile_material(m); EAL.save_loaded_asset(m, False); return m
+
 def world_materials():
     """the sky, rain and snow, and one place for numbers every material reads"""
     p = '/Game/BS/Materials/MPC_World'
@@ -270,16 +310,16 @@ INST = {}
 @stage('materials')
 def materials():
     B = unreal.BlendMode; world_materials()
-    M = {'opaque': master('M_Surf', B.BLEND_OPAQUE), 'masked': master('M_Masked', B.BLEND_MASKED), 'translucent': master('M_Trans', B.BLEND_TRANSLUCENT), 'gun': gun_master('M_Gun', False), 'guncoat': gun_master('M_GunCoat', True), 'skin': master('M_Skin', B.BLEND_OPAQUE, skin=True), 'skinmask': master('M_SkinMask', B.BLEND_MASKED, skin=True)}
+    M = {'opaque': master('M_Surf', B.BLEND_OPAQUE), 'masked': master('M_Masked', B.BLEND_MASKED), 'translucent': master('M_Trans', B.BLEND_TRANSLUCENT), 'gun': gun_master('M_Gun', False), 'guncoat': gun_master('M_GunCoat', True), 'skin': master('M_Skin', B.BLEND_OPAQUE, skin=True), 'skinmask': master('M_SkinMask', B.BLEND_MASKED, skin=True), 'wear': soldier_master('M_Wear', False), 'face': soldier_master('M_Face', True)}
     master('M_BulletHole', B.BLEND_TRANSLUCENT, decal=True)
     SWAY = {'opaque': master('M_SurfSway', B.BLEND_OPAQUE, sway=True), 'masked': master('M_MaskedSway', B.BLEND_MASKED, sway=True)}
     for name, d in MAN['materials'].items():
         soldier = name.startswith('S_')
-        par = M['guncoat' if d.get('clear') else 'gun'] if d.get('gun') else (M['skin'] if d['mode'] == 'opaque' else M['skinmask']) if soldier or d.get('skin') else M[d['mode']]
+        par = M['wear'] if d.get('wear') else M['face'] if d.get('face') else M['guncoat' if d.get('clear') else 'gun'] if d.get('gun') else (M['skin'] if d['mode'] == 'opaque' else M['skinmask']) if soldier or d.get('skin') else M[d['mode']]
         moves = 3.0 if name == 'M_K_cloth' else -2.2 if d['mode'] == 'masked' and any(k in name for k in ('grass', 'weed', 'plant', 'fern', 'shrub', 'leaves', 'bush', 't_olive', 't_broad', 't_pine', 't_tree', 't_firsnow')) and 'potted' not in name else 0
         if moves: par = SWAY[d['mode']]
         path = '/Game/BS/Materials/I/MI_' + name
-        if EAL.does_asset_exist(path) and 'rematerial' not in only and not (d.get('gun') and 'regun' in only) and name in MAPS['materials'] and 'materials' not in only: INST[name] = EAL.load_asset(path); continue
+        if EAL.does_asset_exist(path) and 'rematerial' not in only and not (name.startswith(('S_CT', 'S_T_', 'V_arms')) and ('soldiers' in only or 'skins' in only)) and not (d.get('gun') and 'regun' in only) and name in MAPS['materials'] and 'materials' not in only: INST[name] = EAL.load_asset(path); continue
         mi = EAL.load_asset(path) if EAL.does_asset_exist(path) else TOOLS.create_asset('MI_' + name, '/Game/BS/Materials/I', unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
         MEL.set_material_instance_parent(mi, par)
         for pn, k in (('Map', 'map'), ('Nor', 'nor'), ('Arm', 'arm'), ('Mask', 'mask')):
@@ -311,6 +351,7 @@ def materials():
             if d['mode'] == 'translucent': MEL.set_material_instance_scalar_parameter_value(mi, 'Opacity', d['opacity'])
             e = d.get('em')
             if e and max(e) > 1 and not d.get('emap'): MEL.set_material_instance_vector_parameter_value(mi, 'Glow', unreal.LinearColor(e[0] / max(e), e[1] / max(e) * 0.82, e[2] / max(e) * 0.6, 1)); MEL.set_material_instance_scalar_parameter_value(mi, 'GlowK', float(d.get('glow') or 9.0))
+        if d.get('wear'): MEL.set_material_instance_vector_parameter_value(mi, 'MmPer', unreal.LinearColor(d['wear'][0], d['wear'][1], 0, 0))
         MEL.update_material_instance(mi); EAL.save_loaded_asset(mi, False); INST[name] = mi
     note('materials %d' % len(INST))
 
@@ -701,7 +742,7 @@ def soldiers(fresh=True):
     for t in ('CT', 'T'):
         d = '/Game/BS/Soldiers/' + t
         if fresh: glb(IMP + 'Meshes/Soldier_%s.glb' % t, d)
-        if fresh and EAL.does_asset_exist(d + '/SK_' + t) and EAL.does_asset_exist(d + '/Soldier_' + t): EAL.delete_asset(d + '/SK_' + t)
+        if fresh and EAL.does_asset_exist(d + '/SK_' + t): note('old one gone: %s' % EAL.delete_asset(d + '/SK_' + t))
         for m in assets(d, unreal.SkeletalMesh) if fresh or 'skins' in only else []:
             ms = [x.copy() for x in m.get_editor_property('materials')]
             for s in ms:
@@ -711,7 +752,10 @@ def soldiers(fresh=True):
                 else: REP['errors'].append('soldier slot ' + n)
             m.set_editor_property('materials', ms); b = m.get_bounds(); note('soldier %s %s origin %s extent %s' % (t, m.get_name(), b.origin, b.box_extent))
             EAL.save_loaded_asset(m, False)
-            if m.get_name() != 'SK_' + t: EAL.rename_asset(m.get_path_name().split('.')[0], d + '/SK_' + t)
+            if fresh:
+                try:
+                    ed = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem); note('lods %s %s' % (t, ed.regenerate_lod(m, 3, True, False))); EAL.save_loaded_asset(m, False)
+                except Exception: note('no lods: ' + traceback.format_exc()[-300:])
         got = []
         for a in assets(d, unreal.AnimSequence):
             n = a.get_name(); tail = n[len('Soldier_' + t):].lstrip('_') if n.startswith('Soldier_' + t) else n.split('_')[-1]
@@ -733,9 +777,9 @@ os.makedirs(ROOT + 'Saved', exist_ok=True)
 flag = ROOT + 'Setup/rebuild_map.txt'; only = open(flag).read().split() if os.path.exists(flag) else []
 if 'all' in only: only = []
 def want(n): return not only or n in only
-if want('textures') or 'retex' in only: textures()
+if want('textures') or 'retex' in only or any(o.startswith('tex:') for o in only): textures()
 if 'masks' in only: masks()
-if 'sounds' in only or not EAL.does_directory_exist('/Game/BS/Sounds'): sounds()
+if 'sounds' in only or any(o.startswith('snd:') for o in only) or not EAL.does_directory_exist('/Game/BS/Sounds'): sounds()
 if want('materials') or want('maps') or 'guns' in only or 'arms' in only or 'soldiers' in only or 'skins' in only or 'regun' in only or 'near' in only: materials()
 if want('maps'): map_meshes()
 if 'rooms' in only or 'rematerial' in only or not only: rooms()

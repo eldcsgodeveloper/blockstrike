@@ -185,9 +185,15 @@ void ABSFx::Mark(const TCHAR* Material, const FVector& At, const FVector& Normal
 	}
 	FRotator Rt = (-Normal).Rotation();
 	Rt.Roll = R(0.f, 360.f);
-	if (UDecalComponent* D = UGameplayStatics::SpawnDecalAtLocation(this, M, FVector(FMath::Clamp(Size * 0.4f, 4.f, 40.f), Size * 0.5f, Size * 0.5f), At, Rt, bDry ? 0.7f : Life))
+	if (UDecalComponent* D = UGameplayStatics::SpawnDecalAtLocation(this, M, FVector(FMath::Clamp(Size * 0.4f, 4.f, 40.f), Size * 0.5f, Size * 0.5f), At, Rt, bDry ? 0.7f : bKeep ? 0.f : Life))
 	{
 		D->SetFadeScreenSize(0.002f);
+		if (bKeep && !bDry)
+		{
+			// Scars: marks stay, the oldest of a great many go
+			Kept.Add(D);
+			if (Kept.Num() > 700) { if (Kept[0].IsValid()) { Kept[0]->DestroyComponent(); } Kept.RemoveAt(0); }
+		}
 	}
 }
 

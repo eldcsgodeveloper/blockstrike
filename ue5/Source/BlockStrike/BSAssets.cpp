@@ -1,4 +1,7 @@
 #include "BSAssets.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "BSHits.h"
 #include "BSProfile.h"
 #include "BSWorld.h"
@@ -42,7 +45,7 @@ void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 	GConfig->GetString(TEXT("BlockStrike"), TEXT("Map"), MapId, BSSave::Ini());
 	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Mode"), PlayMode, BSSave::Ini());
 	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Level"), Level, BSSave::Ini());
-	PlayMode = FMath::Clamp(PlayMode, 0, 3);
+	PlayMode = FMath::Clamp(PlayMode, 0, 4);
 	if (!FBSMap::Find(MapId) || FBSMap::Find(MapId)->Team == 2)
 	{
 		MapId = TEXT("dunes");
@@ -169,7 +172,7 @@ UObject* UBSAssets::Load(const FString& Path)
 UStaticMesh* UBSAssets::Mesh(const FString& Name) { return Cast<UStaticMesh>(Load(TEXT("/Game/BS/Mesh/") + Name)); }
 UMaterialInterface* UBSAssets::Material(const FString& Name) { return Cast<UMaterialInterface>(Load(TEXT("/Game/BS/Materials/") + Name)); }
 USkeletalMesh* UBSAssets::Skin(const FString& Name) { return Cast<USkeletalMesh>(Load(TEXT("/Game/BS/Mesh/") + Name)); }
-USkeletalMesh* UBSAssets::Soldier(bool bCT) { return Cast<USkeletalMesh>(Load(bCT ? TEXT("/Game/BS/Soldiers/CT/SK_CT") : TEXT("/Game/BS/Soldiers/T/SK_T"))); }
+USkeletalMesh* UBSAssets::Soldier(bool bCT) { return Cast<USkeletalMesh>(Load(bCT ? TEXT("/Game/BS/Soldiers/CT/Soldier_CT") : TEXT("/Game/BS/Soldiers/T/Soldier_T"))); }
 
 UAnimSequence* UBSAssets::Clip(bool bCT, FName Name)
 {
@@ -205,7 +208,7 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 	{
 		FString Kind, Rest;
 		Name.Split(TEXT("_"), &Kind, &Rest);
-		const int32 I = Kind == TEXT("own") || Kind == TEXT("near") || Kind == TEXT("far") || Kind == TEXT("hand") ? 0 : Kind == TEXT("foot") ? 1 : Kind == TEXT("big") || Kind == TEXT("bomb") || Kind == TEXT("nade") ? 2 : Kind == TEXT("imp") || Kind == TEXT("body") || Kind == TEXT("blade") || Kind == TEXT("brk") ? 3 : Kind == TEXT("music") ? 4 : Kind == TEXT("ui") || Kind == TEXT("case") ? 5 : -1;
+		const int32 I = Kind == TEXT("own") || Kind == TEXT("near") || Kind == TEXT("far") || Kind == TEXT("hand") || Kind == TEXT("tail") ? 0 : Kind == TEXT("foot") ? 1 : Kind == TEXT("big") || Kind == TEXT("bomb") || Kind == TEXT("nade") ? 2 : Kind == TEXT("imp") || Kind == TEXT("body") || Kind == TEXT("blade") || Kind == TEXT("brk") ? 3 : Kind == TEXT("music") ? 4 : Kind == TEXT("ui") || Kind == TEXT("case") ? 5 : -1;
 		// a slider at half should sound like half
 		Volume *= I < 0 ? 1.f : Kinds[I] * FMath::Sqrt(Kinds[I]);
 	}
@@ -229,8 +232,35 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 		At->Attenuation.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
 		At->Attenuation.AttenuationShapeExtents = FVector(250.f, 0.f, 0.f);
 		At->Attenuation.FalloffDistance = Radius;
+		// through a wall: duller and a little quieter, but never gone, steps least of all
+		At->Attenuation.bEnableOcclusion = true;
+		At->Attenuation.OcclusionTraceChannel = ECC_Visibility;
+		At->Attenuation.bUseComplexCollisionForOcclusion = true;
+		At->Attenuation.OcclusionLowPassFilterFrequency = Radius < 3000.f ? 1700.f : 1150.f;
+		At->Attenuation.OcclusionVolumeAttenuation = Radius < 3000.f ? 0.78f : 0.66f;
+		At->Attenuation.OcclusionInterpolationTime = 0.12f;
+		// the air takes the high tones over a distance
+		At->Attenuation.bAttenuateWithLPF = true;
+		At->Attenuation.LPFRadiusMin = FMath::Min(1200.f, Radius * 0.35f);
+		At->Attenuation.LPFRadiusMax = Radius;
+		At->Attenuation.LPFFrequencyAtMin = 20000.f;
+		At->Attenuation.LPFFrequencyAtMax = Radius > 6000.f ? 2600.f : 5200.f;
+		// left and right also by the moment the sound reaches each ear
+		At->Attenuation.SpatializationAlgorithm = SPATIALIZATION_HRTF;
 	}
-	UGameplayStatics::PlaySoundAtLocation(Context, S, Loc, Volume, Pitch, 0.f, At);
+	UAudioComponent* C = UGameplayStatics::SpawnSoundAtLocation(Context, S, Loc, FRotator::ZeroRotator, Volume, Pitch, 0.f, At);
+	const APlayerController* Pc = Context->GetWorld() ? Context->GetWorld()->GetFirstPlayerController() : nullptr;
+	if (C && Pc && Pc->PlayerCameraManager)
+	{
+		// the ear's own shell: what comes from behind is a little duller, what comes from another floor more so
+		const FVector To = Loc - Pc->PlayerCameraManager->GetCameraLocation();
+		const float Back = FMath::Clamp(-float(To.GetSafeNormal2D() | Pc->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D()), 0.f, 1.f), Floor = FMath::Clamp((FMath::Abs(float(To.Z) + 80.f) - 180.f) / 200.f, 0.f, 1.f);
+		if (To.Size() > 150.f && (Back > 0.25f || Floor > 0.f))
+		{
+			C->SetLowPassFilterEnabled(true);
+			C->SetLowPassFilterFrequency(FMath::Lerp(15000.f, 5200.f, FMath::Max(FMath::Square(Back), Floor)));
+		}
+	}
 }
 
 UMaterialInstanceDynamic* UBSAssets::Finished(const FString& Skin, const FString& Gun)

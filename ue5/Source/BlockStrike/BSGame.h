@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerState.h"
 #include "BSMarket.h"
 #include "BSProfile.h"
+#include "BSRivals.h"
 #include "BSGame.generated.h"
 
 class ABSBomb;
@@ -89,6 +90,9 @@ public:
 	UPROPERTY(Replicated) uint8 Round = 0;
 	/** This match counts for everyone's rank. */
 	UPROPERTY(Replicated) bool bRanked = false;
+	UPROPERTY(Replicated) bool bRivals = false;
+	/** Scars: everything this match has broken so far, in order. Whoever joins late gets the whole list. */
+	UPROPERTY(Replicated) TArray<uint16> Gone;
 	/** When the coin was tossed, for the picture of it; 0 before that. */
 	UPROPERTY(Replicated) float CoinAt = 0.f;
 	/** Kill House: the wave, and how many are left. */
@@ -125,7 +129,7 @@ public:
 	void TakeBot(ABSPlayerController* Who, ABSCharacter* Bot);
 
 	/** A route over the 2 m squares a soldier can stand on. */
-	bool FindPath(const FVector& From, const FVector& To, TArray<FVector>& Out) const;
+	bool FindPath(const FVector& From, const FVector& To, TArray<FVector>& Out, bool bThrough = true) const;
 	FVector RandomSpot() const;
 	FVector NearestOpen(const FVector& P) const;
 	TSharedPtr<FBSMap> Map;
@@ -141,6 +145,12 @@ public:
 	/** What each side was last told: where, and when. */
 	FVector CallAt[2] = { FVector::ZeroVector, FVector::ZeroVector };
 	float CallT[2] = { -99.f, -99.f };
+	/** Rivals: the named three play the side the people are not on, and remember. */
+	bool bRivals = false;
+	uint8 Home = 0;
+	FBSRivals Rivals;
+	TArray<FVector> Hot;
+	int32 PostOf(int32 Number);
 	/** Only one bot goes for the wires. */
 	TWeakObjectPtr<ABSCharacter> Defuser;
 
@@ -166,6 +176,12 @@ private:
 	void RespawnAll(bool bOnlyMissing = false);
 	ABSGameState* Gs() const;
 	class ABSBot* SpawnBot(uint8 Team, int32 N);
+	/** Someone the rivals learn from: a person, or in a test run anyone on that side. */
+	bool IsStudied(const class ABSCharacter* C) const;
+	void Study();
+	void Studied(uint8 Winner);
+	FVector LastHit = FVector::ZeroVector;
+	bool bKnew = false, bSawHit = false, bSawHold = false;
 	bool bOpen = false, bRanked = false, bEmpty = false;
 	bool Soak() const;
 };
@@ -186,6 +202,8 @@ public:
 	void Avenge(const FVector& Killer);
 	/** A new round: forget everything and take a job. */
 	void Brief(int32 Number);
+	/** Which of the named three this is, or -1. */
+	int32 Rival = -1;
 
 private:
 	ABSCharacter* Look() const;
@@ -198,7 +216,7 @@ private:
 	float ThinkT = 0.f, SeenT = 0.f, LostT = 9.f, BurstT = 0.f, RestT = 0.f, StrafeT = 0.f, Strafe = 0.f, StuckT = 0.f, HeardT = -99.f, BlindT = 0.f, HoldT = 0.f, NadeT = 0.f, WaitT = 0.f, PeekT = 0.f, UseT = 0.f, NextPlan = 0.f, ChaseT = 0.f, TradeT = -99.f, Slow = 1.f, AlarmT = 0.f;
 	FVector2D Err = FVector2D::ZeroVector;
 	int32 Job = 0, MySite = 0, Num = 0, NadeKind = -1;
-	bool bHeadShot = false, bThrown = false, bHolding = false, bCrouchy = false;
+	bool bHeadShot = false, bThrown = false, bHolding = false, bCrouchy = false, bWary = false;
 };
 
 UCLASS()
@@ -270,6 +288,7 @@ private:
 	void TickShots(float Dt);
 	bool bShots = false;
 	TArray<FTransform> Views;
+	int32 Scarred = 0;
 	float ShotT = 0.f;
 	int32 ShotN = 0, Frames = 0, Doing = -1;
 	bool bBoom = false;

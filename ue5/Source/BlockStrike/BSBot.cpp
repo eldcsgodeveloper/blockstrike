@@ -85,6 +85,13 @@ void ABSBot::Brief(int32 Number)
 		{
 			Route = R[(Gm->Way + (Job == Lurk ? 1 : 0)) % R.Num()];
 		}
+		if (Rival == FBSRivals::Tallow && R.Num() > 1)
+		{
+			// he comes late and from the other side
+			Job = Lurk;
+			Route = R[(Gm->Way + 1) % R.Num()];
+		}
+		else if (Rival == FBSRivals::Vex) { Job = Attack; Number = 0; Route = R.Num() ? R[Gm->Way % R.Num()] : Route; }
 		WaitT = Job == Lurk ? FMath::FRandRange(4.f, 9.f) : Number * 0.5f;
 	}
 	else
@@ -92,6 +99,8 @@ void ABSBot::Brief(int32 Number)
 		Job = Hold;
 		static const int32 Posts[6][3] = { { 0, 1, 2 }, { 1, 0, 2 }, { 0, 1, 0 }, { 0, 1, 1 }, { 2, 0, 1 }, { 1, 0, 2 } };
 		MySite = Posts[(Gm->Way * 7 + Gm->Site) % 6][Number % 3];
+		const int32 Known = Rival >= 0 ? const_cast<ABSGameMode*>(Gm)->PostOf(Rival == FBSRivals::Tallow ? 0 : Rival == FBSRivals::Marrow ? 1 : 2) : -1;
+		MySite = Known >= 0 ? Known : MySite;
 		if (!Gm->Map->CTHold[MySite].Num())
 		{
 			MySite = Number % 2;
@@ -170,6 +179,12 @@ bool ABSBot::GoTo(ABSCharacter* Me, const ABSGameMode* Gm, const FVector& To)
 	if (!Path.Num() || FVector::Dist2D(Path.Last(), To) > 250.f)
 	{
 		Gm->FindPath(Me->GetActorLocation(), To, Path);
+		if (Gm->Map->bScars)
+		{
+			// boards in the way: go round, unless that is twenty metres further
+			TArray<FVector> Round;
+			if (Gm->FindPath(Me->GetActorLocation(), To, Round, false) && Round.Num() <= Path.Num() + 10) { Path = Round; }
+		}
 	}
 	return !Path.Num();
 }
@@ -214,6 +229,23 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 	else if (Me->Team < 2 && Gm->Mode != EBSMode::Free && Now - Gm->CallT[Me->Team] < 2.5f && FVector::Dist(Gm->CallAt[Me->Team], At) < (Job == Hold ? 1300.f : 2200.f))
 	{
 		Watch = Gm->CallAt[Me->Team]; // a team mate has just called him out
+	}
+	bWary = false;
+	if (Rival >= 0 && Watch.IsZero())
+	{
+		// a corner that has cost them before: eyes on it as soon as it comes into view
+		for (const FVector& P : Gm->Hot)
+		{
+			const float D = FVector::Dist2D(P, At);
+			FHitResult Ht;
+			FCollisionQueryParams Qp(SCENE_QUERY_STAT(BSHot), true, Me);
+			if (D > 350.f && D < 3200.f && ((P - At).GetSafeNormal2D() | (Goal.IsZero() ? Me->GetActorForwardVector() : (Goal - At).GetSafeNormal2D())) > -0.2f && !GetWorld()->LineTraceSingleByChannel(Ht, Me->EyePos(), P + FVector(0.f, 0.f, 55.f), ECC_Visibility, Qp))
+			{
+				Watch = P;
+				bWary = Job != Hold;
+				break;
+			}
+		}
 	}
 	if (Now < TradeT)
 	{
@@ -332,7 +364,10 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 			// smoke for the way in
 			if (!bThrown && Route.Num() <= 1 && L.Nades > 0 && Num != 1 && M->CTHold[MySite].Num())
 			{
-				bThrown = TryNade(Me, M->CTHold[MySite][Num % M->CTHold[MySite].Num()].At, Num == 0 ? int32(BSGuns::Smoke) : int32(BSGuns::Flash));
+				// the rivals throw at the corner they were shot from last time
+				const FVector* Spot = Rival >= 0 ? Gm->Hot.FindByPredicate([&](const FVector& P) { return Gs->SiteAt(P, 1900.f) == MySite; }) : nullptr;
+				bThrown = Spot && TryNade(Me, *Spot, Rival == FBSRivals::Vex ? int32(BSGuns::Flash) : int32(BSGuns::HE));
+				bThrown = bThrown || TryNade(Me, M->CTHold[MySite][Num % M->CTHold[MySite].Num()].At, Num == 0 ? int32(BSGuns::Smoke) : int32(BSGuns::Flash));
 			}
 			return;
 		}
@@ -581,11 +616,21 @@ void ABSBot::Tick(float Dt)
 			const FVector Ahead = Path.IsValidIndex(4) ? Path[4] : Path.Num() ? Path.Last() : Me->GetActorLocation() + Go * 100.f;
 			Want = FRotator(0.f, (Ahead - Me->GetActorLocation()).Rotation().Yaw, 0.f);
 			// near the end of the way they look where trouble would come from
-			if (!Watch.IsZero() && (Path.Num() < 5 || Now - HeardT < 2.f))
+			if (!Watch.IsZero() && (bWary || Path.Num() < 5 || Now - HeardT < 2.f))
 			{
 				Want = FRotator(0.f, (Watch - Me->GetActorLocation()).Rotation().Yaw, 0.f);
 			}
 			Pace = Now - HeardT < 2.5f && FVector::Dist(Heard, Me->GetActorLocation()) < 1500.f ? 0.55f : 1.f;
+			FVector Aim;
+			if (Gs->Built && Gm->Map->bScars && Gs->Built->Barred(Me->GetActorLocation(), Me->GetActorLocation() + Go * 330.f, Aim))
+			{
+				// boards in the way: stand back and shoot them down
+				Want = (Aim - Me->EyePos()).Rotation();
+				const float Off = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(float(GetControlRotation().Vector() | Want.Vector()), -1.f, 1.f)));
+				Go = FVector::Dist2D(Aim, Me->GetActorLocation()) < 210.f ? -Go : FVector::ZeroVector;
+				bShoot = Off < 7.f;
+				StuckT = 0.f;
+			}
 			StuckT = Me->GetVelocity().Size2D() < 60.f ? StuckT + Dt : 0.f;
 			if (StuckT > 0.8f)
 			{

@@ -622,7 +622,7 @@ SBSMenu::W SBSMenu::PagePlay()
 		[
 			SNew(SBSPress).VAlign(VAlign_Center).Pad(FMargin(18.f, 0.f)).Lit(BSHex(0xffffff, 0.09f))
 			.On_Lambda([this, M]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->PlayMode == M; })
-			.Do([this, M]() { Click(); if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = M; if (M == UBSAssets::Ranked && !FBSMap::IsRanked(X->MapId)) { X->MapId = TEXT("dunes"); Owner->ShowMap(); } Go(Play); } })
+			.Do([this, M]() { Click(); if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = M; if (M == UBSAssets::Ranked && !FBSMap::IsRanked(X->MapId)) { X->MapId = TEXT("dunes"); Owner->ShowMap(); } if (M == UBSAssets::Rivals && X->MapId == TEXT("duel")) { X->MapId = TEXT("dunes"); Owner->ShowMap(); } Go(Play); } })
 			.Front([this, M](FBSPen& P, float) { const UBSAssets* X = UBSAssets::Get(Owner.Get()); if (X && X->PlayMode == M) { P.Box(0.f, 0.f, P.S.X, 2.f, Sand); } })
 			[
 				SNew(SVerticalBox)
@@ -636,12 +636,16 @@ SBSMenu::W SBSMenu::PagePlay()
 	const FSlateBrush* Pic = Picture(TEXT("map_") + (bHouse ? FString(TEXT("killhouse")) : As ? As->MapId : FString()));
 	TSharedRef<SHorizontalBox> Foot = SNew(SHorizontalBox);
 	auto Put = [&](const TCHAR* Name, W What, float Right) { Foot->AddSlot().AutoWidth().VAlign(VAlign_Bottom).Padding(0.f, 0.f, Right, 0.f)[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 9.f)[Say(Name, Get(14.f, B5), Soft)] + SVerticalBox::Slot().AutoHeight()[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Glass).Padding(0.f)[What]]]; };
+	FBSRivals Rv;
+	Rv.Load();
+	const FString Told = Rv.Won + Rv.Lost ? FString::Printf(TEXT("You %d, them %d"), Rv.Won, Rv.Lost) : FString(TEXT("They remember you"));
 	Put(TEXT("Mode"), SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Ranked"), TEXT("3v3, first to 8"), UBSAssets::Ranked)]
 		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Casual"), TEXT("3v3, not rated"), UBSAssets::Casual)]
+		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Rivals"), *Told, UBSAssets::Rivals)]
 		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Kill House"), TEXT("Co-op waves"), UBSAssets::House)]
 		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Deathmatch"), TEXT("5 minutes"), UBSAssets::Deathmatch)], 28.f);
-	if (As && As->PlayMode != UBSAssets::Ranked)
+	if (As && As->PlayMode != UBSAssets::Ranked && As->PlayMode != UBSAssets::Rivals)
 	{
 		TSharedRef<SHorizontalBox> Bots = SNew(SHorizontalBox);
 		static const TCHAR* Names[] = { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") };
@@ -673,7 +677,7 @@ SBSMenu::W SBSMenu::PagePlay()
 	TArray<W> Cards;
 	for (const FBSMap::FEntry& E : FBSMap::All())
 	{
-		if (!E.bListed || E.Team == 2 || (As && As->PlayMode == UBSAssets::Ranked && !FBSMap::IsRanked(E.Id)))
+		if (!E.bListed || E.Team == 2 || (As && As->PlayMode == UBSAssets::Rivals && E.Team == 1) || (As && As->PlayMode == UBSAssets::Ranked && !FBSMap::IsRanked(E.Id)))
 		{
 			continue;
 		}
@@ -718,13 +722,13 @@ SBSMenu::W SBSMenu::PageOnline()
 	GConfig->GetString(TEXT("BlockStrike"), TEXT("LastAddress"), Last, BSSave::Ini());
 	const UBSAssets* As = UBSAssets::Get(Owner.Get());
 	const FBSMap::FEntry* M = As ? FBSMap::Find(As->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : As->MapId) : nullptr;
-	static const TCHAR* Modes[] = { TEXT("Ranked"), TEXT("Casual"), TEXT("Deathmatch"), TEXT("Kill House") };
+	static const TCHAR* Modes[] = { TEXT("Ranked"), TEXT("Casual"), TEXT("Deathmatch"), TEXT("Kill House"), TEXT("Rivals") };
 	auto Plate_ = [](W In) { return SNew(SBox).HeightOverride(270.f)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x111315, 0.92f)).Padding(FMargin(30.f, 26.f))[In]]; };
 	TArray<W> Two;
 	Two.Add(Plate_(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Host"), Get(32.f, C6, 10), Ink)]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Say(TEXT("Friends join with a six-letter code."), Get(16.f, B4), Soft)]
-		+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Center)[Say(FString::Printf(TEXT("%s,  %s"), As ? Modes[FMath::Clamp(As->PlayMode, 0, 3)] : TEXT(""), M ? M->Name : TEXT("")), Get(22.f, C6, 20), Sand)]
+		+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Center)[Say(FString::Printf(TEXT("%s,  %s"), As ? Modes[FMath::Clamp(As->PlayMode, 0, 4)] : TEXT(""), M ? M->Name : TEXT("")), Get(22.f, C6, 20), Sand)]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Host a match"), [this]() { Start(true); }, true, 230.f, 52.f)]));
 	Two.Add(Plate_(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Join"), Get(32.f, C6, 10), Ink)]
@@ -1078,6 +1082,7 @@ void SBSMenu::Test(const FString& What)
 	else if (Kind == TEXT("set")) { Sub = FCString::Atoi(*Id); Go(Settings); }
 	else if (Kind == TEXT("maps")) { Go(Play); bMaps = true; }
 	else if (Kind == TEXT("ranked")) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = UBSAssets::Ranked; } Go(Play); bMaps = true; }
+	else if (Kind == TEXT("rivals")) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = UBSAssets::Rivals; } Go(Play); bMaps = false; }
 	else if (Kind == TEXT("slot")) { Slot = Id; Go(Loadout); }
 	else if (Kind == TEXT("market")) { Go(Market); }
 	else if (Kind == TEXT("store")) { Case = Id; Go(Store); }
@@ -1702,7 +1707,7 @@ void SBSMenu::Start(bool bHost)
 			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Mode"), X->PlayMode, BSSave::Ini());
 			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Level"), X->Level, BSSave::Ini());
 			GConfig->Flush(false, BSSave::Ini());
-			UGameplayStatics::OpenLevel(Who.Get(), TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + (X->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : X->MapId) + (X->PlayMode == UBSAssets::Deathmatch ? FString(TEXT("?bsmode=dm")) : X->PlayMode == UBSAssets::Ranked ? FString::Printf(TEXT("?bsrank=%d"), UBSProfile::Get(Who.Get()) ? UBSProfile::Get(Who.Get())->Mmr : 1000) : FString()) + FString::Printf(TEXT("?bslevel=%d"), X->Level) + (bHost ? TEXT("?listen") : TEXT("")));
+			UGameplayStatics::OpenLevel(Who.Get(), TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + (X->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : X->MapId) + (X->PlayMode == UBSAssets::Deathmatch ? FString(TEXT("?bsmode=dm")) : X->PlayMode == UBSAssets::Rivals ? FString(TEXT("?bsmode=rivals")) : X->PlayMode == UBSAssets::Ranked ? FString::Printf(TEXT("?bsrank=%d"), UBSProfile::Get(Who.Get()) ? UBSProfile::Get(Who.Get())->Mmr : 1000) : FString()) + FString::Printf(TEXT("?bslevel=%d"), X->Level) + (bHost ? TEXT("?listen") : TEXT("")));
 		}
 	};
 	UBSOnline* On = UBSOnline::Get(Owner.Get());

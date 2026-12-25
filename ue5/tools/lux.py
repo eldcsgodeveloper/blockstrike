@@ -115,6 +115,7 @@ REDO=dict(awp_dragon=('scales',(12,0,0,0),'4a2606 e0a02a ffe9ae 120604'),
  de_urban=('facets',(4.6,0,0,0),'5a5f64 2b2e32 8b9094 41464b'),
  ak_brick=('tiles',(5.2,2.9,.5,0),'7a3322 a8583c 7a3322 a39a8c'),awp_tile=('tiles',(8.6,1.9,.5,1),'e6e3da d2cec2 1d3f86 8d8a82'),de_mosaic=('tiles',(13,1,0,1),'14574c 3aa58c e6d8b0 b9ab84'),de_terra=('tiles',(8.6,1,0,.35),'a4532f c98a5c e8dabb cfc0a2'),
  awp_hive=('hivecell',(13,0,0,0),'39424f 2fb4f0 04101e 000000'),awp_laser=('beams',(1,0,0,0),'05050d ff3f9a 31c6f0 000000'),ak_static=('phosphor',(1,0,0,0),'15141c b9b6d6 ff4fa0 000000'))
+import lux2; D.update(lux2.D); REDO.update(lux2.R)
 BODY='''struct LX {
 %s%s
 }; LX q; float3 C0 = c0.rgb, C1 = c1.rgb, C2 = c2.rgb, C3 = c3.rgb; float2 p = U * (Q.zw - Q.xy) + Q.xy; float2 fx = ddx(p), fy = ddy(p); float px = max(length(fx), length(fy));
@@ -150,6 +151,6 @@ for i,(id,w,nm,r,fx,cs,V) in enumerate(L):
     if fx=='titanium': V[2]=q[0]+(q[2]-q[0])*.04; V[3]=(q[2]-q[0])*.92
     S.append(dict(id=id,w=w,name=nm,r=r,cs='masters',anim=False,coat=1.0,rel=1,wear=.05,fx='lx_'+fx,c=sum([lin(c) for c in cs.split()],[]),v=V,q=q,b=ref[w]['b'],off=[0,0]))
 for s in S:
-    if s['id'] in REDO: fx,V,cs=REDO[s['id']]; s.update(fx='lx_'+fx,c=sum([lin(c) for c in cs.split()],[]),v=list(V),q=ref[s['w']]['q'],b=ref[s['w']]['b'],off=[0,0],coat=1.0)
+    if s['id'] in REDO: fx,V,cs=REDO[s['id']]; s.update(fx='lx_'+fx,c=sum([lin(c) for c in cs.split()],[]),v=lux2.place(V,ref[s['w']]['q']),q=ref[s['w']]['q'],b=ref[s['w']]['b'],off=[0,0],coat=1.0)
 assert not set(REDO)-{s['id'] for s in S}
 J['skins']=S; J['cases'].insert(0,dict(id='masters',name='Masterworks',col='d8c79a')); json.dump(J,open(F,'w'),separators=(',',':')); print(len(S))

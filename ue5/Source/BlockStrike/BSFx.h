@@ -39,6 +39,9 @@ public:
 	/** Shows one of everything for a moment, behind a black screen, so the graphics card has met it all before the first shot. */
 	void Light(const FVector& At, float Lumens, float Radius, float Life);
 	bool bDry = false;
+	/** Scars: bullet holes, blood and scorch marks stay for the whole match. */
+	bool bKeep = false;
+	TArray<TWeakObjectPtr<class UDecalComponent>> Kept;
 	void Rehearse(const FVector& Eye, const FVector& Look);
 	void Mark(const TCHAR* Material, const FVector& At, const FVector& Normal, float Size, float Life = 60.f);
 

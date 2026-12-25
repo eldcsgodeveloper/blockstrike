@@ -656,8 +656,20 @@ void ABSCharacter::HearShot(const FVector& At)
 		return;
 	}
 	const FString Snd = Def().Snd;
+	// what the place gives back
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const FVector Place = Gs && Gs->Built ? Gs->Built->Around(GetActorLocation()) : FVector(0.f, 0.f, 1.f);
+	const double Clock = FPlatformTime::Seconds();
+	const float Fast = Clock - TailAt < 0.16 ? 0.62f : 1.f; // in a burst the echoes run together
+	TailAt = Clock;
+	auto Tail = [&](float K, bool bFlat, float Reach)
+	{
+		static const TCHAR* Kinds[] = { TEXT("tail_room_"), TEXT("tail_alley_"), TEXT("tail_open_") };
+		for (int32 I = 0; I < 3; ++I) { if (Place[I] > 0.12f) { As->Play(this, Kinds[I] + Snd, At, K * Fast * FMath::Sqrt(float(Place[I])), bFlat, Reach); } }
+	};
 	if (IsMine())
 	{
+		Tail(1.f, true, 0.f);
 		As->Play(this, TEXT("own_") + Snd, FVector::ZeroVector, Snd == TEXT("m4") ? 0.7f : 1.f, true);
 		if (Def().bSniper)
 		{
@@ -672,6 +684,7 @@ void ABSCharacter::HearShot(const FVector& At)
 	if (Near > 0.f)
 	{
 		As->Play(this, TEXT("near_") + Snd, At, Near, false, Reach);
+		Tail(0.85f * Near, false, Reach * 0.6f);
 	}
 	if (Far > 0.f)
 	{
@@ -796,6 +809,7 @@ void ABSCharacter::Fire()
 		HitMark = 0.18f;
 		bHitHead = P.Part == 2;
 		As->Play(this, bHitHead ? TEXT("body_head") : TEXT("body_hit"), FVector::ZeroVector, bHitHead ? 0.9f : 0.4f, true);
+		As->Play(this, TEXT("body_thud"), FVector::ZeroVector, bHitHead ? 0.8f : 0.62f, true);
 	}
 }
 
@@ -818,6 +832,7 @@ void ABSCharacter::ServerFire_Implementation(FVector_NetQuantize Start, FVector_
 	if (G.Slot == 3)
 	{
 		MultiSwing();
+		if (!Victim && Gs->Built) { Gs->Built->Wear(End, Part == 5 ? 5 : 3); }
 		if (IsValid(Victim) && !Victim->bDead && IsEnemy(Victim) && FVector::Dist(Victim->GetActorLocation(), GetActorLocation()) < 330.f)
 		{
 			const FVector To = (GetActorLocation() - Victim->GetActorLocation()).GetSafeNormal2D();
@@ -836,6 +851,11 @@ void ABSCharacter::ServerFire_Implementation(FVector_NetQuantize Start, FVector_
 	const FVector D = (FVector(End) - FVector(Start)).GetSafeNormal();
 	const float Far = FVector::Dist(Start, End);
 	const FBSPath P = Trace(Start, D, Far + 6.f, Held, false);
+	if (Gs->Built)
+	{
+		for (const FBSPath::FThrough& W : P.Walls) { Gs->Built->Wear(W.In, G.bSniper ? 4 : 1); }
+		if (P.bSolid) { Gs->Built->Wear(P.End, G.bSniper ? 4 : 1); }
+	}
 	if (ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>())
 	{
 		Gm->Noise(this, Start, G.Loud * 100.f);
