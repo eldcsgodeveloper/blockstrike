@@ -131,7 +131,7 @@ void ABSCharacter::ShowHeld()
 	{
 		return;
 	}
-	GetCharacterMovement()->MaxWalkSpeed = Def().Speed;
+	GetCharacterMovement()->MaxWalkSpeed = Def().Speed * (1.f - 0.45f * Tag);
 	GetCharacterMovement()->MaxWalkSpeedCrouched = Def().Speed * 0.34f;
 	BodyGun->SetStaticMesh(As->Mesh(FString(TEXT("TP_")) + Def().Key));
 	if (IsSeen() && Team != 255)
@@ -765,7 +765,7 @@ void ABSCharacter::Fire()
 	const bool bGround = GetCharacterMovement()->IsMovingOnGround();
 	const float LandF = bGround ? G.Air * 0.5f * FMath::Clamp(1.f - (Now - LandT) / 0.3f, 0.f, 1.f) : G.Air;
 	const bool bBot = !IsPlayerControlled(), bNoScope = G.bSniper && !Scope && !bBot;
-	const float Inacc = ((bNoScope ? 7.f : G.Base) + MoveF * G.Move + LandF + (G.bSemi ? Shot * 1.5f : G.bSniper ? 0.f : FMath::Min(Shot, 12.f) * 0.06f)) * (IsCrouched() ? 0.7f : 1.f) + BotSpread;
+	const float Inacc = ((bNoScope ? 7.f : G.Base) + MoveF * G.Move + LandF + (G.bSemi ? Shot * 1.5f : G.bSniper ? 0.f : FMath::Min(Shot, 12.f) * 0.035f)) * (IsCrouched() ? 0.7f : 1.f) + BotSpread;
 	const float R = Inacc * FMath::Sqrt(FMath::FRand()), Th = FMath::FRand() * 2.f * PI;
 	const FRotator Aim = LookRot() + FRotator((bBot ? RP * 0.25f : RP) + FMath::Sin(Th) * R, (bBot ? RY * 0.25f : RY) + FMath::Cos(Th) * R, 0.f);
 	Shot += 1.f;
@@ -778,6 +778,7 @@ void ABSCharacter::Fire()
 	Shoot(O, P);
 	ServerFire(O, P.End, P.Victim, (uint8)P.Part, Flags);
 
+	if (ABSPlayerController* Pc = Cast<ABSPlayerController>(GetController())) { ++Pc->Sum.Shots; Pc->Sum.Hits += P.Victim ? 1 : 0; }
 	Nudge(G);
 	// only a bolt that is worked by hand needs the hands to move; the rest is springs
 	if (G.bSniper) { Rig->Play(TEXT("fire")); } else { Rig->Stop(); }
@@ -901,7 +902,9 @@ void ABSCharacter::MultiHit_Implementation(FVector_NetQuantize At, FVector_NetQu
 	{
 		An->Flinch(bHead, GetActorRotation().UnrotateVector(FVector(Dir)));
 	}
-	Punch = FRotator(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f) * (bHead ? 5.f : 2.2f);
+	// the head rolls more than it turns: the sights must not leave the spot the bullets go to
+	Punch = FRotator(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f) * (bHead ? 0.7f : 0.3f);
+	RollV += (FMath::RandBool() ? 1.f : -1.f) * (bHead ? 95.f : 45.f);
 }
 
 void ABSCharacter::Hurt(float Amount, ABSCharacter* From, bool bHead, int32 Gun, uint8 Flags)
@@ -913,6 +916,7 @@ void ABSCharacter::Hurt(float Amount, ABSCharacter* From, bool bHead, int32 Gun,
 		return;
 	}
 	Health -= Amount;
+	Tag = 1.f;
 	if (IsPlayerControlled())
 	{
 		ClientHurt(From ? From->GetActorLocation() : GetActorLocation());
@@ -941,6 +945,7 @@ void ABSCharacter::Hurt(float Amount, ABSCharacter* From, bool bHead, int32 Gun,
 void ABSCharacter::ClientHurt_Implementation(FVector_NetQuantize From)
 {
 	HurtFlash = 1.f;
+	Tag = 1.f;
 	HurtFrom = From;
 	if (UBSAssets* As = UBSAssets::Get(this))
 	{
@@ -1150,8 +1155,14 @@ void ABSCharacter::Tick(float Dt)
 		}
 	}
 	// how wide the crosshair opens, in degrees
-	const float Mv = FMath::Clamp((float(GetVelocity().Size2D()) - 204.f) / 396.f, 0.f, 1.f);
-	Spread = (Def().Base + Mv * Def().Move + (GetCharacterMovement()->IsFalling() ? Def().Air : 0.f) + FMath::Min(Shot, 12.f) * 0.12f) * (IsCrouched() ? 0.7f : 1.f);
+	const float Mv = FMath::Clamp((float(GetVelocity().Size2D()) - 0.34f * Def().Speed) / (0.66f * Def().Speed), 0.f, 1.f);
+	if (Tag > 0.f)
+	{
+		// a man who has just been hit can't run through it
+		Tag = FMath::Max(0.f, Tag - Dt / 0.45f);
+		GetCharacterMovement()->MaxWalkSpeed = Def().Speed * (1.f - 0.45f * Tag);
+	}
+	Spread = (Def().Base + Mv * Def().Move + (GetCharacterMovement()->IsFalling() ? Def().Air : 0.f) + FMath::Min(Shot, 12.f) * 0.07f) * (IsCrouched() ? 0.7f : 1.f);
 	TickView(Dt);
 	TickBody(Dt);
 }

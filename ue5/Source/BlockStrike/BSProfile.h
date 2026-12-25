@@ -20,7 +20,7 @@ struct FBSSkin
 struct FBSCase { FString Id, Name; FLinearColor Colour; };
 struct FBSChallenge { FString Key, Skin; int32 Goal = 1; FString Name, How; };
 /** One line of the match history, and one Kill House run. */
-struct FBSLog { FString Mode, Map, Result, Score; int32 Kills = 0, Deaths = 0, Change = 0; int64 When = 0; };
+struct FBSLog { FString Mode, Map, Result, Score; int32 Kills = 0, Deaths = 0, Change = 0; int64 When = 0; int32 Shots = 0, Hits = 0, Heads = 0; };
 struct FBSRun { int32 Wave = 0, Kills = 0; FString With; int64 When = 0; };
 struct FBSOwned { FString Uid, Skin; };
 

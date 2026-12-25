@@ -45,6 +45,8 @@ struct FBSMap
 	static TSharedPtr<FBSMap> Get(const FString& Id);
 	struct FEntry { const TCHAR* Id; const TCHAR* Name; bool bBomb; int32 Team; bool bListed; };
 	static TArrayView<const FEntry> All();
+	/** The four that ranked is played on. */
+	static bool IsRanked(const FString& Id);
 	static const FEntry* Find(const FString& Id);
 };
 

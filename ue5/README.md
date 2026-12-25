@@ -56,3 +56,9 @@ Notes from the first builds:
 - Never start `cmd.exe` with forward slashes in its path: it reads `/cmd.exe` as the option `/c` and runs `md .exe`.
 - The menu's empty map runs no match (`bEmpty`): it used to win one every five minutes and pay coins.
 - If a build says it succeeded in under a second, a file was older than its last compile: `touch` it and send it again.
+- Main four maps: `FBSMap::IsRanked` (Dunes, Foundry, Harbor night, Hanok). Ranked offers only these; every other mode offers all. `InitGame` checks it too.
+- Balance (`tools/measure`): `contact.py` time to first contact, `spawns.py` searches for better starts, `arrive.py` when each side reaches the places it wants, `duel.py` guns against each other, `soak.py` counts a tour's `map+` runs. `tools/spawnmove.py` holds the moved starts and Harbor's posts at B; run it after exporting the maps again. A post that defenders reach after the attackers loses the map: Harbor went from 11-2 to 12-13 by that alone. A single `map+` run is only 5 to 8 rounds: never judge from one.
+- Being hit (`Tag`) slows a man to 55% for a moment. The view rolls but hardly turns, because bullets follow `LookRot`, not the shaken camera.
+- Bots: `Avenge` (trade kills), `AlarmT` (answer a defuse), `Whiff`, `Trade` and `Nerve` per level. Defenders far from a kill hold their ground instead of walking in one by one.
+- After the match: `ABSPlayerController::Sum` counts, `Finish` picks the three lines, `ABSHUD::End` draws them. Shots, hits and headshots are now in the match history (`n`, `h`, `e`).
+- `tools/send.sh NAME "<stages>" '<tour>'` packs code and the setup texts in one go. Every bat is stopped by a crash window in front: open File Explorer first.

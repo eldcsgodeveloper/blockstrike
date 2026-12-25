@@ -346,6 +346,7 @@ void SBSMenu::Construct(const FArguments& Args)
 	{
 		As->MapId = TEXT("dunes");
 	}
+	if (As && !bIn && As->PlayMode == UBSAssets::Ranked && !FBSMap::IsRanked(As->MapId)) { As->MapId = TEXT("dunes"); }
 	Sub = As ? As->MenuSub : 0;
 	Tab = bIn ? int32(Settings) : As ? As->MenuTab : int32(Play);
 
@@ -621,7 +622,7 @@ SBSMenu::W SBSMenu::PagePlay()
 		[
 			SNew(SBSPress).VAlign(VAlign_Center).Pad(FMargin(18.f, 0.f)).Lit(BSHex(0xffffff, 0.09f))
 			.On_Lambda([this, M]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->PlayMode == M; })
-			.Do([this, M]() { Click(); if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = M; Go(Play); } })
+			.Do([this, M]() { Click(); if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = M; if (M == UBSAssets::Ranked && !FBSMap::IsRanked(X->MapId)) { X->MapId = TEXT("dunes"); Owner->ShowMap(); } Go(Play); } })
 			.Front([this, M](FBSPen& P, float) { const UBSAssets* X = UBSAssets::Get(Owner.Get()); if (X && X->PlayMode == M) { P.Box(0.f, 0.f, P.S.X, 2.f, Sand); } })
 			[
 				SNew(SVerticalBox)
@@ -672,7 +673,7 @@ SBSMenu::W SBSMenu::PagePlay()
 	TArray<W> Cards;
 	for (const FBSMap::FEntry& E : FBSMap::All())
 	{
-		if (!E.bListed || E.Team == 2)
+		if (!E.bListed || E.Team == 2 || (As && As->PlayMode == UBSAssets::Ranked && !FBSMap::IsRanked(E.Id)))
 		{
 			continue;
 		}
@@ -704,7 +705,7 @@ SBSMenu::W SBSMenu::PagePlay()
 			[
 				SNew(SOverlay)
 				+ SOverlay::Slot()[SNew(SBSPress).Hot(FLinearColor::Transparent).Do([this]() { bMaps = false; })[SNew(SSpacer)]]
-				+ SOverlay::Slot().VAlign(VAlign_Bottom)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x0a0b0c, 0.95f)).Padding(FMargin(14.f, 14.f, 14.f, 4.f))[Grid(Cards, 8, 10.f)]]
+				+ SOverlay::Slot().VAlign(VAlign_Bottom)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x0a0b0c, 0.95f)).Padding(FMargin(14.f, 14.f, 14.f, 4.f))[Grid(Cards, Cards.Num() > 4 ? 8 : 4, 10.f)]]
 			]
 		];
 }
@@ -1076,6 +1077,7 @@ void SBSMenu::Test(const FString& What)
 	else if (Kind == TEXT("page")) { Go(FCString::Atoi(*Id)); }
 	else if (Kind == TEXT("set")) { Sub = FCString::Atoi(*Id); Go(Settings); }
 	else if (Kind == TEXT("maps")) { Go(Play); bMaps = true; }
+	else if (Kind == TEXT("ranked")) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = UBSAssets::Ranked; } Go(Play); bMaps = true; }
 	else if (Kind == TEXT("slot")) { Slot = Id; Go(Loadout); }
 	else if (Kind == TEXT("market")) { Go(Market); }
 	else if (Kind == TEXT("store")) { Case = Id; Go(Store); }

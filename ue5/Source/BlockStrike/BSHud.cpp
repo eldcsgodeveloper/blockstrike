@@ -716,6 +716,21 @@ void ABSHUD::End(const ABSPlayerController* Pc, const ABSGameState* Gs)
 		Text(S, Cx, Y + (bTeams ? 178.f : 130.f) * U, A_(Hx(0xc9c5b9), A), Get(21.f * U, C5, 50), 1);
 	}
 	Scores(410.f, A);
+	// three things to take away: the best moment, what got better, what is next
+	const ABSPlayerController::FSum& Q = Pc->Sum;
+	const float In3 = FMath::Clamp(DoneT * 2.f - 1.2f, 0.f, 1.f), Ww = 860.f * U, X0 = Cx - Ww * 0.5f, Gap = 12.f * U, W3 = (Ww - 2.f * Gap) / 3.f, Hh = 104.f * U, Yy = FMath::Min(ScoresEnd + 14.f * U, Ht - Hh - 24.f * U) + (1.f - In3) * 14.f * U;
+	const FString* Tx[3][2] = { { &Q.Moment, &Q.MomentSub }, { &Q.Stat, &Q.StatSub }, { &Q.Goal, &Q.GoalSub } };
+	static const TCHAR* Kick[] = { TEXT("BEST MOMENT"), TEXT("THIS MATCH"), TEXT("NEXT") };
+	for (int32 I = 0; I < 3; ++I)
+	{
+		if (Tx[I][0]->IsEmpty() || In3 <= 0.f) { continue; }
+		const float X = X0 + I * (W3 + Gap);
+		DrawRect(Hx(0x0b0c0a, 0.92f * In3), X, Yy, W3, Hh);
+		DrawRect(A_(I == 1 ? Steel : Gold, In3), X, Yy, W3, 2.f * U);
+		Text(Kick[I], X + 18.f * U, Yy + 13.f * U, A_(Dim, In3), Get(14.f * U, C5, 130));
+		Text(*Tx[I][0], X + 18.f * U, Yy + 34.f * U, A_(Ink, In3), Get(Tx[I][0]->Len() > 26 ? 19.f * U : 23.f * U, C6, 10));
+		Text(*Tx[I][1], X + 18.f * U, Yy + 69.f * U, A_(Hx(0xc9c5b9), In3), Get(16.f * U, C5, 20));
+	}
 }
 
 void ABSHUD::Scores(float Top_, float Al)
@@ -774,6 +789,7 @@ void ABSHUD::Scores(float Top_, float Al)
 		}
 		Y += 10.f * U;
 	}
+	ScoresEnd = Y + 12.f * U;
 }
 
 /** The toss that decides who attacks first. It lands on your own side. */

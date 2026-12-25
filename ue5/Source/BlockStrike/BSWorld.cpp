@@ -42,6 +42,11 @@ TArrayView<const FBSMap::FEntry> FBSMap::All()
 	return MakeArrayView(Entries);
 }
 
+bool FBSMap::IsRanked(const FString& Id)
+{
+	return Id == TEXT("dunes") || Id == TEXT("foundry") || Id == TEXT("harbor_night") || Id == TEXT("hanok");
+}
+
 const FBSMap::FEntry* FBSMap::Find(const FString& Id)
 {
 	const FString Plain = Id.StartsWith(TEXT("killhouse")) ? FString(TEXT("killhouse")) : Id;

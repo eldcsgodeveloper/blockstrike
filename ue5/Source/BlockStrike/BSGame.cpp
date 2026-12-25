@@ -244,6 +244,10 @@ void ABSGameMode::InitGame(const FString& Name, const FString& Options, FString&
 	{
 		MapId = FBSMap::Get(TEXT("killhouse_1")).IsValid() ? TEXT("killhouse_1") : TEXT("killhouse");
 	}
+	if (!UGameplayStatics::ParseOption(Options, TEXT("bsrank")).IsEmpty() && !FBSMap::IsRanked(MapId))
+	{
+		MapId = TEXT("dunes");
+	}
 	Map = FBSMap::Get(MapId);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("bsmode"));
 	const FString L = UGameplayStatics::ParseOption(Options, TEXT("bslevel"));
@@ -1188,6 +1192,14 @@ void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead, int
 	if (By)
 	{
 		Call(Victim->Team, By->GetActorLocation());
+		for (TActorIterator<ABSBot> It(GetWorld()); It; ++It)
+		{
+			const ABSCharacter* C = Cast<ABSCharacter>(It->GetPawn());
+			if (Mode != EBSMode::Free && C && C != Victim && !C->bDead && C->Team == Victim->Team && By->IsEnemy(C) && FVector::Dist(C->GetActorLocation(), Victim->GetActorLocation()) < 2200.f)
+			{
+				It->Avenge(By->GetActorLocation());
+			}
+		}
 	}
 	if (Vc && Mode == EBSMode::Free)
 	{
@@ -1663,7 +1675,7 @@ void ABSPlayerController::ClientResult_Implementation(bool bWon, bool bMatch, in
 		if (Gs && Me)
 		{
 			const bool bCT = Me->Team == 1;
-			P->Note({ bRk ? TEXT("Ranked") : TEXT("Casual"), Gs->MapId, bWon ? TEXT("W") : TEXT("L"), FString::Printf(TEXT("%d - %d"), bCT ? Gs->ScoreCT : Gs->ScoreT, bCT ? Gs->ScoreT : Gs->ScoreCT), Me->Kills, Me->Deaths, bRk ? P->LastChange : 0, FDateTime::UtcNow().ToUnixTimestamp() });
+			Finish({ bRk ? TEXT("Ranked") : TEXT("Casual"), Gs->MapId, bWon ? TEXT("W") : TEXT("L"), FString::Printf(TEXT("%d - %d"), bCT ? Gs->ScoreCT : Gs->ScoreT, bCT ? Gs->ScoreT : Gs->ScoreCT), Me->Kills, Me->Deaths, bRk ? P->LastChange : 0, FDateTime::UtcNow().ToUnixTimestamp() });
 		}
 	}
 	else if (bWon)
@@ -1671,6 +1683,58 @@ void ABSPlayerController::ClientResult_Implementation(bool bWon, bool bMatch, in
 		P->AddCoins(5, TEXT("Round won"));
 	}
 	RoundKills = 0;
+}
+
+void ABSPlayerController::Remember(int32 Worth, const FString& What, const FString& Sub_)
+{
+	if (Worth > Sum.Best)
+	{
+		Sum.Best = Worth;
+		Sum.Moment = What;
+		Sum.MomentSub = Sub_;
+	}
+}
+
+void ABSPlayerController::Finish(FBSLog L)
+{
+	UBSProfile* P = UBSProfile::Get(this);
+	if (!P) { return; }
+	if (!Sum.Best) { Sum.Moment.Reset(); Sum.MomentSub.Reset(); }
+	L.Shots = Sum.Shots; L.Hits = Sum.Hits; L.Heads = Sum.Heads;
+	// against the last ten of the same kind: what went up most, or failing that what is closest to it
+	int32 N = 0, Shots = 0, Hits = 0, Heads = 0, Kl = 0, Kc = 0, De = 0;
+	for (const FBSLog& O : P->Log)
+	{
+		if (N >= 10) { break; }
+		if (O.Mode != L.Mode) { continue; }
+		++N; Kl += O.Kills; De += O.Deaths;
+		if (O.Shots) { Shots += O.Shots; Hits += O.Hits; Heads += O.Heads; Kc += O.Kills; }
+	}
+	struct FLine { const TCHAR* Name; float Now, Was; bool bPart; };
+	TArray<FLine> Q;
+	if (L.Shots >= 15) { Q.Add({ TEXT("of your shots hit"), float(L.Hits) / L.Shots, Shots ? float(Hits) / Shots : -1.f, true }); }
+	if (L.Kills >= 3) { Q.Add({ TEXT("of your kills were headshots"), float(L.Heads) / L.Kills, Kc ? float(Heads) / Kc : -1.f, true }); }
+	Q.Add({ TEXT("kills per death"), float(L.Kills) / FMath::Max(1, L.Deaths), N ? float(Kl) / FMath::Max(1, De) : -1.f, false });
+	const FLine* Top = &Q[0];
+	auto Up = [](const FLine& X) { return X.Was < 0.f ? 0.f : (X.Now - X.Was) / FMath::Max(X.bPart ? 0.1f : 0.5f, X.Was); };
+	for (const FLine& X : Q) { if (Up(X) > Up(*Top)) { Top = &X; } }
+	auto Put = [Top](float V) { return Top->bPart ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt32(V * 100.f)) : FString::Printf(TEXT("%.1f"), V); };
+	Sum.Stat = Put(Top->Now) + TEXT(" ") + Top->Name;
+	Sum.StatSub = Top->Was < 0.f ? FString() : (Top->Now > Top->Was ? TEXT("Up from ") : TEXT("Usually ")) + Put(Top->Was);
+	// the challenge that is nearest to done
+	const FBSChallenge* Ch = nullptr;
+	float Far = -1.f;
+	for (const FBSChallenge& C : UBSProfile::Challenges())
+	{
+		const float D = float(P->Done(C)) / FMath::Max(1, C.Goal);
+		if (D < 1.f && D > Far) { Far = D; Ch = &C; }
+	}
+	Sum.Goal = Ch ? Ch->Name : FString();
+	Sum.GoalSub = Ch ? FString::Printf(TEXT("%d of %d"), P->Done(*Ch), Ch->Goal) : FString();
+	P->Note(L);
+	const FSum Said = Sum;
+	Sum = FSum();
+	Sum.Moment = Said.Moment; Sum.MomentSub = Said.MomentSub; Sum.Stat = Said.Stat; Sum.StatSub = Said.StatSub; Sum.Goal = Said.Goal; Sum.GoalSub = Said.GoalSub;
 }
 
 void ABSPlayerController::ClientDeed_Implementation(const FString& What, int32 N)
@@ -1688,7 +1752,7 @@ void ABSPlayerController::ClientDeed_Implementation(const FString& What, int32 N
 		if (What == TEXT("dme"))
 		{
 			P->AddCoins(N ? 40 : 10, N ? TEXT("Match won") : TEXT("Match played"));
-			P->Note({ TEXT("Deathmatch"), Gs->MapId, N ? TEXT("W") : TEXT("L"), FString(), Me->Kills, Me->Deaths, 0, When });
+			Finish({ TEXT("Deathmatch"), Gs->MapId, N ? TEXT("W") : TEXT("L"), FString(), Me->Kills, Me->Deaths, 0, When });
 			return;
 		}
 		FString With;
@@ -1700,13 +1764,14 @@ void ABSPlayerController::ClientDeed_Implementation(const FString& What, int32 N
 				With = B->GetPlayerName();
 			}
 		}
-		P->Note({ TEXT("Kill House"), TEXT("killhouse"), TEXT("-"), FString::Printf(TEXT("Wave %d"), N), Me->Kills, Me->Deaths, 0, When });
+		Finish({ TEXT("Kill House"), TEXT("killhouse"), TEXT("-"), FString::Printf(TEXT("Wave %d"), N), Me->Kills, Me->Deaths, 0, When });
 		P->Run({ N, Me->Kills, With, When });
 		return;
 	}
 	if (What == TEXT("dth"))
 	{
 		++P->Deaths;
+		Sum.Row = 0;
 		P->Save();
 		return;
 	}
@@ -1731,6 +1796,22 @@ void ABSPlayerController::ClientKill_Implementation(bool bHead, uint8 Gun, uint8
 	{
 		const bool bKnife = Gun < BSGuns::Num && BSGuns::List[Gun].Slot == 3, bSmall = Gs->Mode != EBSMode::Bomb;
 		++P->Kills;
+		++Sum.Kills; ++Sum.Row;
+		Sum.Heads += bHead ? 1 : 0;
+		{
+			// the kill worth telling somebody about
+			const FString With = Gun < BSGuns::Num ? FString(BSGuns::List[Gun].Name) : FString();
+			const FString Where = Gs->Mode == EBSMode::Bomb ? FString::Printf(TEXT("Round %d"), Gs->Round) : FString::Printf(TEXT("Kill %d"), Sum.Kills);
+			const int32 M = FMath::RoundToInt32(Metres), In = RoundKills + 1;
+			if (Gs->Mode != EBSMode::Free && In >= 2) { Remember(In >= 3 ? 60 + In * 20 : 42, FString::Printf(TEXT("%d kills in one round"), In), Where); }
+			if (Gs->Mode == EBSMode::Free && Sum.Row >= 3) { Remember(30 + Sum.Row * 10, FString::Printf(TEXT("%d kills without dying"), Sum.Row), With); }
+			if (bKnife) { Remember(75, TEXT("Knife kill"), Where); }
+			if (Flags & 8) { Remember(62, TEXT("Kill through a wall"), With); }
+			if (Flags & 1) { Remember(58, TEXT("Kill through smoke"), With); }
+			if (Flags & 4) { Remember(52, TEXT("Kill in mid-air"), With); }
+			if (M >= 25 && !bKnife) { Remember(20 + M / 2 + (bHead ? 15 : 0), FString::Printf(TEXT("%s from %d m"), bHead ? TEXT("Headshot") : TEXT("Kill"), M), With); }
+			Remember(bHead ? 15 : 5, bHead ? TEXT("Headshot") : TEXT("Kill"), With);
+		}
 		P->AddCoins(bKnife ? (bSmall ? 5 : 25) : bHead ? (bSmall ? 4 : 15) : bSmall ? 3 : 10, bKnife ? TEXT("Knife kill") : bHead ? TEXT("Headshot") : TEXT("Kill"));
 		if (bHead)
 		{
@@ -2168,7 +2249,7 @@ void ABSPlayerController::TickNet(float Dt)
 /** Tour only: every page of the menu, one after the other. */
 void ABSPlayerController::TickPages()
 {
-	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:mw_awp_opal"), TEXT("look:mw_ak_deep"), TEXT("look:mw_m4_wave"), TEXT("look:mw_m4_carbon"), TEXT("look:mw_dg_rose"), TEXT("look:mw_ak_turned"), TEXT("look:mw_awp_meteor"), TEXT("look:mw_awp_jade"), TEXT("look:mw_dg_titan"), TEXT("look:mw_kar_damascus"), TEXT("look:mw_bf_abalone"), TEXT("look:mw_st_opal"), TEXT("look:awp_dragon"), TEXT("look:ak_fire"), TEXT("look:m4_reactor"), TEXT("look:deagle_kintsugi"), TEXT("look:kar_fade"), TEXT("look:ak_"), TEXT("case:kar_fade"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3") };
+	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("ranked"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:mw_awp_opal"), TEXT("look:mw_ak_deep"), TEXT("look:mw_m4_wave"), TEXT("look:mw_m4_carbon"), TEXT("look:mw_dg_rose"), TEXT("look:mw_ak_turned"), TEXT("look:mw_awp_meteor"), TEXT("look:mw_awp_jade"), TEXT("look:mw_dg_titan"), TEXT("look:mw_kar_damascus"), TEXT("look:mw_bf_abalone"), TEXT("look:mw_st_opal"), TEXT("look:awp_dragon"), TEXT("look:ak_fire"), TEXT("look:m4_reactor"), TEXT("look:deagle_kintsugi"), TEXT("look:kar_fade"), TEXT("look:ak_"), TEXT("case:kar_fade"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3") };
 	const float Each = 1.7f, At = ShotT - 8.f;
 	const int32 K = FMath::FloorToInt32(At / Each);
 	if (At < 0.f || !Menu.IsValid())
@@ -2387,11 +2468,11 @@ void ABSPlayerController::TickProbe(float Dt)
 		ConsoleCommand(TEXT("r.ProfileGPU.ShowUI 0"));
 		ConsoleCommand(TEXT("ProfileGPU"));
 		TArray<float> M;
-		FRow Sum = { 0.f, 0.f, 0.f, 0.f, 0.f };
+		FRow All = { 0.f, 0.f, 0.f, 0.f, 0.f };
 		int32 Over25 = 0, Over50 = 0;
 		for (const FRow& R : Rows)
 		{
-			M.Add(R.Ms); Sum.Ms += R.Ms; Sum.Game += R.Game; Sum.Draw += R.Draw; Sum.Rhi += R.Rhi; Sum.Gpu += R.Gpu;
+			M.Add(R.Ms); All.Ms += R.Ms; All.Game += R.Game; All.Draw += R.Draw; All.Rhi += R.Rhi; All.Gpu += R.Gpu;
 			Over25 += R.Ms > 25.f; Over50 += R.Ms > 50.f;
 		}
 		M.Sort();
@@ -2399,7 +2480,7 @@ void ABSPlayerController::TickProbe(float Dt)
 		float Worst = 0.f;
 		const int32 One = FMath::Max(1, M.Num() / 100);
 		for (int32 I = 0; I < One; ++I) { Worst += M[M.Num() - 1 - I]; }
-		UE_LOG(LogTemp, Display, TEXT("Block Strike: FRAMES %s %.0fx%.0f avg %.0f fps, slowest 1%% %.0f fps, ms p50 %.1f p95 %.1f p99 %.1f max %.0f, over 25 ms %d, over 50 ms %d of %d; mean game %.1f draw %.1f rhi %.1f gpu %.1f"), *As->MapId, Size.X, Size.Y, 1000.f * N / Sum.Ms, 1000.f * One / Worst, M[M.Num() / 2], M[M.Num() * 95 / 100], M[M.Num() * 99 / 100], M.Last(), Over25, Over50, M.Num(), Sum.Game / N, Sum.Draw / N, Sum.Rhi / N, Sum.Gpu / N);
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: FRAMES %s %.0fx%.0f avg %.0f fps, slowest 1%% %.0f fps, ms p50 %.1f p95 %.1f p99 %.1f max %.0f, over 25 ms %d, over 50 ms %d of %d; mean game %.1f draw %.1f rhi %.1f gpu %.1f"), *As->MapId, Size.X, Size.Y, 1000.f * N / All.Ms, 1000.f * One / Worst, M[M.Num() / 2], M[M.Num() * 95 / 100], M[M.Num() * 99 / 100], M.Last(), Over25, Over50, M.Num(), All.Game / N, All.Draw / N, All.Rhi / N, All.Gpu / N);
 		auto Fps = [&](int32 A, int32 B) { double T = 0.0; for (int32 I = A; I < B; ++I) { T += Rows[I].Ms; } return 1000.0 * (B - A) / FMath::Max(1.0, T); };
 		UE_LOG(LogTemp, Display, TEXT("Block Strike: DELAY %s mouse to picture %.1f ms queued, %.1f ms with low delay; %.0f and %.0f fps"), *As->MapId, Late[0] / FMath::Max(1, LateN[0]), Late[1] / FMath::Max(1, LateN[1]), Fps(0, Rows.Num() / 2), Fps(Rows.Num() / 2, Rows.Num()));
 		NextOnTour();
@@ -2758,6 +2839,13 @@ void ABSPlayerController::TickShots(float Dt)
 		Doing = K;
 		Me->WantFire(false);
 		Pretend = Do == TEXT("score") ? 1 : Do == TEXT("pick") ? 2 : Do == TEXT("end") ? 3 : 0;
+		if (Pretend == 3)
+		{
+			Sum.Moment = TEXT("3 kills in one round"); Sum.MomentSub = TEXT("Round 9");
+			Sum.Stat = TEXT("31% of your shots hit"); Sum.StatSub = TEXT("Up from 24%");
+			const TArray<FBSChallenge>& Ch = UBSProfile::Challenges();
+			if (Ch.Num()) { Sum.Goal = Ch[0].Name; Sum.GoalSub = FString::Printf(TEXT("%d of %d"), Ch[0].Goal * 3 / 4, Ch[0].Goal); }
+		}
 		if (Do != TEXT("soldier"))
 		{
 			Me->SetActorLocation(Views[0].GetLocation());

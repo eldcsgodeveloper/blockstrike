@@ -306,7 +306,7 @@ bool UBSProfile::Read(const FString& Path, bool bMore)
 		for (const TSharedPtr<FJsonValue>& V : *A)
 		{
 			const TSharedPtr<FJsonObject> Q = V->AsObject();
-			Log.Add({ Words(Q, TEXT("g")), Words(Q, TEXT("m")), Words(Q, TEXT("r")), Words(Q, TEXT("s")), int32(Whole(Q, TEXT("k"))), int32(Whole(Q, TEXT("x"))), int32(Whole(Q, TEXT("d"))), int64(Whole(Q, TEXT("t"))) });
+			Log.Add({ Words(Q, TEXT("g")), Words(Q, TEXT("m")), Words(Q, TEXT("r")), Words(Q, TEXT("s")), int32(Whole(Q, TEXT("k"))), int32(Whole(Q, TEXT("x"))), int32(Whole(Q, TEXT("d"))), int64(Whole(Q, TEXT("t"))), int32(Whole(Q, TEXT("n"))), int32(Whole(Q, TEXT("h"))), int32(Whole(Q, TEXT("e"))) });
 		}
 	}
 	if (J->TryGetArrayField(TEXT("runs"), A))
@@ -377,6 +377,9 @@ FString UBSProfile::Text() const
 		O->SetNumberField(TEXT("x"), I.Deaths);
 		O->SetNumberField(TEXT("d"), I.Change);
 		O->SetNumberField(TEXT("t"), double(I.When));
+		O->SetNumberField(TEXT("n"), I.Shots);
+		O->SetNumberField(TEXT("h"), I.Hits);
+		O->SetNumberField(TEXT("e"), I.Heads);
 		Lg.Add(MakeShared<FJsonValueObject>(O));
 	}
 	for (const FBSRun& I : Runs)

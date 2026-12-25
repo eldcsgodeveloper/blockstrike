@@ -8,6 +8,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "BSMarket.h"
+#include "BSProfile.h"
 #include "BSGame.generated.h"
 
 class ABSBomb;
@@ -181,6 +182,8 @@ public:
 	void Blind(float Seconds) { BlindT = FMath::Max(BlindT, Seconds); }
 	void Hear(const FVector& At);
 	void Shot(ABSCharacter* From);
+	/** A team mate has just died close by: go and answer it before the killer has got his breath back. */
+	void Avenge(const FVector& Killer);
 	/** A new round: forget everything and take a job. */
 	void Brief(int32 Number);
 
@@ -191,8 +194,8 @@ private:
 	bool TryNade(ABSCharacter* Me, const FVector& To, int32 Kind);
 	TArray<FVector> Path, Route;
 	TWeakObjectPtr<ABSCharacter> Foe;
-	FVector LastSeen = FVector::ZeroVector, Goal = FVector::ZeroVector, Watch = FVector::ZeroVector, Heard = FVector::ZeroVector, NadeAt = FVector::ZeroVector;
-	float ThinkT = 0.f, SeenT = 0.f, LostT = 9.f, BurstT = 0.f, RestT = 0.f, StrafeT = 0.f, Strafe = 0.f, StuckT = 0.f, HeardT = -99.f, BlindT = 0.f, HoldT = 0.f, NadeT = 0.f, WaitT = 0.f, PeekT = 0.f, UseT = 0.f, NextPlan = 0.f, ChaseT = 0.f;
+	FVector LastSeen = FVector::ZeroVector, Goal = FVector::ZeroVector, Watch = FVector::ZeroVector, Heard = FVector::ZeroVector, NadeAt = FVector::ZeroVector, TradeAt = FVector::ZeroVector;
+	float ThinkT = 0.f, SeenT = 0.f, LostT = 9.f, BurstT = 0.f, RestT = 0.f, StrafeT = 0.f, Strafe = 0.f, StuckT = 0.f, HeardT = -99.f, BlindT = 0.f, HoldT = 0.f, NadeT = 0.f, WaitT = 0.f, PeekT = 0.f, UseT = 0.f, NextPlan = 0.f, ChaseT = 0.f, TradeT = -99.f, Slow = 1.f, AlarmT = 0.f;
 	FVector2D Err = FVector2D::ZeroVector;
 	int32 Job = 0, MySite = 0, Num = 0, NadeKind = -1;
 	bool bHeadShot = false, bThrown = false, bHolding = false, bCrouchy = false;
@@ -236,6 +239,18 @@ public:
 	/** Tells the host which finishes are equipped. */
 	void SendWorn();
 	int32 RoundKills = 0;
+
+public:
+	/** What this match was like for whoever sits here, and what the last screen says about it. */
+	struct FSum
+	{
+		int32 Shots = 0, Hits = 0, Kills = 0, Heads = 0, Row = 0, Best = 0;
+		FString Moment, MomentSub, Stat, StatSub, Goal, GoalSub;
+	};
+	FSum Sum;
+	void Remember(int32 Worth, const FString& What, const FString& Sub);
+	/** Works out the three lines, writes the match down and starts counting anew. */
+	void Finish(FBSLog L);
 	// the host's market
 	UFUNCTION(Server, Reliable) void ServerMarket(const FString& Who);
 	UFUNCTION(Server, Reliable) void ServerSell(const FString& Skin, int32 Price);
@@ -314,6 +329,6 @@ private:
 	FString GroundOf;
 	TMap<TWeakObjectPtr<const ABSCharacter>, float> Spotted;
 	TWeakObjectPtr<const ABSCharacter> Last_;
-	float NextLook = 0.f, HpShown = 100.f, HpTrail = 100.f, DoneT = 0.f, DoneSeen = -9.f;
+	float NextLook = 0.f, HpShown = 100.f, HpTrail = 100.f, DoneT = 0.f, DoneSeen = -9.f, ScoresEnd = 0.f;
 	float U = 1.f, Smooth = 60.f;
 };
