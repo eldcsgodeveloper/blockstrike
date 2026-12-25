@@ -1,4 +1,6 @@
 #include "BSGame.h"
+#include "ImageUtils.h"
+#include "GameFramework/HUD.h"
 #include "Camera/CameraActor.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Camera/CameraComponent.h"
@@ -1503,6 +1505,7 @@ void ABSPlayerController::BeginPlay()
 					As->bMotion = One.RemoveFromEnd(TEXT("@"));
 					As->bFilm = One.RemoveFromEnd(TEXT("$"));
 					As->bCards = One.RemoveFromEnd(TEXT("="));
+					As->bSee = One.RemoveFromEnd(TEXT("-see"));
 					As->bPages = One.RemoveFromEnd(TEXT("!"));
 					As->bInMatch = !One.RemoveFromEnd(TEXT("#")) && !As->bPages;
 					// always from the start: the level that is open now is only the menu's
@@ -2092,7 +2095,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			}
 			return;
 		}
-		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : X && X->bFilm ? TickFilm(Dt) : X && X->bCards ? TickCards(Dt) : TickShots(Dt);
+		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : X && X->bFilm ? TickFilm(Dt) : X && X->bCards ? TickCards(Dt) : X && X->bSee ? TickSee(Dt) : TickShots(Dt);
 		return;
 	}
 	const UBSAssets* As = UBSAssets::Get(this);
@@ -2421,6 +2424,7 @@ void ABSPlayerController::NextOnTour()
 		As->bMotion = As->MapId.RemoveFromEnd(TEXT("@"));
 		As->bFilm = As->MapId.RemoveFromEnd(TEXT("$"));
 		As->bCards = As->MapId.RemoveFromEnd(TEXT("="));
+		As->bSee = As->MapId.RemoveFromEnd(TEXT("-see"));
 		As->bPages = As->MapId.RemoveFromEnd(TEXT("!"));
 		As->bInMatch = !As->MapId.RemoveFromEnd(TEXT("#")) && !As->bPages;
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
@@ -2881,6 +2885,102 @@ void ABSPlayerController::TickSoak(float Dt)
 	{
 		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
 		NextOnTour();
+	}
+}
+
+/** How well a man stands out: the same spot with one side, the other side and nobody, at ten places and three distances. The cut-outs go on one sheet per map, and are measured outside the game. */
+void ABSPlayerController::TickSee(float Dt)
+{
+	constexpr int32 Num = 12, CW = 150, CH = 230;
+	struct FSpot { FVector Eye, At; };
+	static TArray<FSpot> Spots;
+	static TArray<FColor> Sheet;
+	static TWeakObjectPtr<ABSCharacter> Man[2];
+	UBSAssets* As = UBSAssets::Get(this);
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const TSharedPtr<FBSMap> M = Gs ? Gs->Map() : nullptr;
+	if (!M.IsValid() || !GetPawn()) { return; }
+	const float Before = ShotT;
+	ShotT += Dt;
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+	{
+		// nobody thinks, shoots or dies while the pictures are taken
+		It->Health = 100.f;
+		if (ShotT > 2.5f) { It->CustomTimeDilation = 0.001f; if (AController* C = It->GetController(); C && C != this) { C->CustomTimeDilation = 0.001f; C->SetActorTickEnabled(false); } }
+	}
+	if (AHUD* H = GetHUD()) { H->bShowHUD = false; }
+	if (Before < 8.f && ShotT >= 8.f)
+	{
+		Spots.Reset(); Sheet.Init(FColor::Black, Num * CW * 3 * CH); Man[0] = Man[1] = nullptr;
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+		{
+			const int32 S = It->IsCT() ? 0 : 1;
+			if (*It != GetPawn() && !It->bDead && !Man[S].IsValid()) { Man[S] = *It; }
+			else { It->SetActorHiddenInGame(true); It->SetActorEnableCollision(false); }
+		}
+		FRandomStream R(77);
+		TArray<int32> Free;
+		for (int32 K = 0; K < M->Open.Num(); ++K) { if (M->Open[K]) { Free.Add(K); } }
+		const float Far[3] = { 1000.f, 1800.f, 2700.f };
+		for (int32 Try = 0; Try < 60000 && Spots.Num() < Num && Free.Num(); ++Try)
+		{
+			const FVector A = M->Mid(Free[R.RandHelper(Free.Num())], 95.f), B = M->Mid(Free[R.RandHelper(Free.Num())], 95.f);
+			const float Want = Far[Spots.Num() % 3] * (Try > 30000 ? 0.7f : 1.f), L = FVector::Dist2D(A, B);
+			if (FMath::Abs(L - Want) > Want * 0.12f) { continue; }
+			bool bNear = false;
+			for (const FSpot& O : Spots) { bNear |= FVector::Dist2D(O.At, B) < 500.f; }
+			FHitResult H;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(BSView), true);
+			for (TWeakObjectPtr<ABSCharacter>& W : Man) { Q.AddIgnoredActor(W.Get()); }
+			const FVector Eye = A + FVector(0.f, 0.f, 70.f);
+			if (bNear || GetWorld()->LineTraceSingleByChannel(H, Eye, B + FVector(0.f, 0.f, 60.f), ECC_Visibility, Q) || GetWorld()->LineTraceSingleByChannel(H, Eye, B - FVector(0.f, 0.f, 70.f), ECC_Visibility, Q)) { continue; }
+			Spots.Add({ Eye, B });
+		}
+		if (!Lens) { Lens = GetWorld()->SpawnActor<ACameraActor>(); Lens->GetCameraComponent()->bConstrainAspectRatio = false; }
+		Lens->GetCameraComponent()->SetFieldOfView(80.f);
+		SetViewTarget(Lens);
+		if (UGameViewportClient* V = GetWorld()->GetGameViewport())
+		{
+			V->OnScreenshotCaptured().Clear();
+			V->OnScreenshotCaptured().AddWeakLambda(this, [this](int32 W, int32 H, const TArray<FColor>& Px)
+			{
+				const int32 Spot = Doing / 3, Row = Doing % 3, X0 = W / 2 - CW / 2, Y0 = H / 2 - CH / 2;
+				for (int32 Y = 0; Y < CH && Sheet.Num(); ++Y) { for (int32 X = 0; X < CW; ++X) { FColor C = Px[(Y0 + Y) * W + X0 + X]; C.A = 255; Sheet[(Row * CH + Y) * Num * CW + Spot * CW + X] = C; } }
+			});
+		}
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: see %s, %d spots, both sides %d"), *M->Id, Spots.Num(), Man[0].IsValid() && Man[1].IsValid());
+	}
+	if (ShotT < 8.f) { return; }
+	const float T = ShotT - 8.f, Each = 4.5f;
+	const int32 K = FMath::FloorToInt32(T / Each);
+	if (K >= Spots.Num())
+	{
+		if (UGameViewportClient* V = GetWorld()->GetGameViewport()) { V->OnScreenshotCaptured().Clear(); }
+		TArray64<uint8> Png;
+		FImageUtils::PNGCompressImageArray(Num * CW, 3 * CH, TArrayView64<const FColor>(Sheet.GetData(), Sheet.Num()), Png);
+		FFileHelper::SaveArrayToFile(Png, *(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("see_%s.png"), *M->Id)));
+		NextOnTour();
+		return;
+	}
+	// the eye gets used to the light first, then: one side, the other side, nobody
+	const float In = T - K * Each;
+	const int32 Row = In < 2.5f ? 0 : In < 3.5f ? 1 : 2;
+	const FSpot& S = Spots[K];
+	const FRotator Look = (S.At - S.Eye).Rotation();
+	Lens->SetActorLocationAndRotation(S.Eye, Look);
+	for (int32 I = 0; I < 2; ++I)
+	{
+		if (ABSCharacter* W = Man[I].Get())
+		{
+			W->SetActorHiddenInGame(Row != I);
+			W->SetActorLocationAndRotation(S.At, FRotator(0.f, Look.Yaw + 180.f + (K % 2 ? 50.f : -20.f), 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+	const int32 Id = K * 3 + Row;
+	if (In - (Row == 0 ? 1.5f : Row == 1 ? 2.5f : 3.5f) > 0.8f && ShotN <= Id)
+	{
+		Doing = Id; ShotN = Id + 1;
+		FScreenshotRequest::RequestScreenshot(FString(), false, false);
 	}
 }
 

@@ -3,6 +3,8 @@ Reads Import2 (as made by pack2.py), writes Import6. Layouts, walls and sight li
 import json,struct,os,sys,math,shutil,numpy as np
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from kit import *
 import zlib
+try: from kit2 import *
+except Exception as e: print(e)
 exec('import base64\n'+open('pack.py').read().split('def glb(')[1].join(['def glb(','']).split('MAT={}; USED=set()')[0])
 O='Import6/'; 
 for d in ('Meshes','Textures','Data/Maps'): os.makedirs(O+d,exist_ok=True)
@@ -16,6 +18,24 @@ def quat(m):
 PAL=[tuple(.62*a+.38*b for a,b in zip(c,(.96,.88,.74))) for c in [(1,.88,.66),(1,1,1),(.96,.52,.34),(1,.72,.32),(.55,.80,.92),(.74,.70,.64),(.90,.62,.46),(.66,.74,.58),(1,.82,.50)]]   # sand, lime white, terracotta, ochre, faded blue, stone, clay, faded green, straw
 CLOTHS=[(.62,.14,.09),(.70,.45,.12),(.72,.66,.52),(.12,.24,.30),(.55,.28,.12),(.35,.40,.24)]
 WALLS=('worn_plaster','damaged_plaster','plastered_wall','white_plaster','painted_plaster','concrete_wall_008','cracked','beige','yellow_plaster')
+def calm(d,ID,keep,W,H):
+    nj=struct.unpack('<I',d[12:16])[0]; g=json.loads(d[20:20+nj]); o=28+nj; b=bytearray(d[o:]); names=[m['name'] for m in g['materials']]; plain=[names.index('M_white_plaster_02_1'),names.index('M_plastered_wall_02_1')]; n=[0,0]
+    def A(i,k,t='<f4'): a=g['accessors'][i]; v=g['bufferViews'][a['bufferView']]; z=v['byteOffset']+a.get('byteOffset',0); return np.frombuffer(bytes(b[z:z+a['count']*k*4]),t).reshape(-1,k)
+    for m in g['meshes']:
+        out=[]
+        for p in m['primitives']:
+            if not any(w in names[p['material']] for w in ('worn_plaster','damaged_plaster','cracked')): out.append(p); continue
+            I=A(p['indices'],1,'<u4').reshape(-1,3); P,N=A(p['attributes']['POSITION'],3),A(p['attributes']['NORMAL'],3); q=P[I].mean(1)-N[I].mean(1)*.4; h=ID[np.clip((q[:,2]//2).astype(int),0,H-1),np.clip((q[:,0]//2).astype(int),0,W-1)]
+            to=np.array([p['material'] if k<0 or keep[k] else plain[0 if k%5 else 1] for k in h]); n[0]+=len(to); n[1]+=(to!=p['material']).sum()
+            for t in np.unique(to):
+                J=I[to==t].astype('<u4').tobytes()
+                while len(b)%4: b.append(0)
+                g['bufferViews'].append(dict(buffer=0,byteOffset=len(b),byteLength=len(J),target=34963)); b+=J; g['accessors'].append(dict(bufferView=len(g['bufferViews'])-1,componentType=5125,count=len(J)//4,type='SCALAR')); out.append(dict(p,material=int(t),indices=len(g['accessors'])-1))
+        m['primitives']=out
+    while len(b)%4: b.append(0)
+    g['buffers'][0]['byteLength']=len(b); j=json.dumps(g,separators=(',',':')).encode(); j+=b' '*(-len(j)%4); print('wall faces',n[0],'made plain',n[1])
+    return b'glTF'+struct.pack('<II',2,28+len(j)+len(b))+struct.pack('<I',len(j))+b'JSON'+j+struct.pack('<I',len(b))+b'BIN\0'+bytes(b)
+MK=dict(K_windtower=[1,.86,.66],K_watertower=[.55,.80,.78],K_radiomast=[.92,.40,.30])
 def dress(id,cfg):
     J=json.load(open(f'BlockStrikeUE/Content/Data/Maps/{id}.json')); J['props']={k:v for k,v in J['props'].items() if not k.startswith('K_')}; W,H=J['w'],J['h']; HM=np.array(J['height']).reshape(H,W); G=J['grid']; R=np.random.RandomState(zlib.crc32(id.encode())&0xffff)
     solid=HM>3.5
@@ -41,6 +61,14 @@ def dress(id,cfg):
     tint=[]; 
     for i in range(len(key)):
         p=np.array(PAL[R.choice(len(PAL),p=cfg['pal'])]); tint.append(p*(.74+.26*R.rand()))
+    # every part of town has its own colour; the houses in it differ a little. One in four keeps its broken plaster, the rest are plain, so people stand out against them
+    RA=np.random.RandomState(5+zlib.crc32(id.encode())%1000); AR=cfg['areas']; mid_={}
+    for z in range(H):
+        for x in range(W):
+            if ID[z,x]>=0: mid_.setdefault(ID[z,x],[]).append((x*2+1,z*2+1))
+    def area(x,z): return min(range(len(AR)),key=lambda i:math.hypot(AR[i][0]-x,AR[i][1]-z))
+    zone=[area(*np.mean(mid_[i],0)) for i in range(len(key))]; rough_=RA.rand(len(key))<.25
+    tint=[np.array(AR[k][2][RA.randint(len(AR[k][2]))])*(.90+.10*RA.rand()) for k in zone]
     tint=np.array(tint)
     # ---- colour in the wall shells
     for f in [f for f in os.listdir('Import2/Meshes') if f.startswith(f'W_{id}_') and f[len(id)+3:-4].isdigit()]:
@@ -57,6 +85,7 @@ def dress(id,cfg):
                 big='concrete_wall_008' in nm; ok_=(own>=0)&((abs(N[:,1])<.5)|big); T=np.ones((len(P),3)); T[ok_]=tint[own[ok_]]
                 if big: T=.45+.55*T
                 C2=C.copy(); C2[:,:3]=np.clip(C[:,:3]*T,0,1); a=g['accessors'][at['COLOR_0']]; v=g['bufferViews'][a['bufferView']]; d[o+v['byteOffset']:o+v['byteOffset']+C2.nbytes]=C2.astype('<f4').tobytes()
+        d=calm(d,ID,rough_,W,H)
         open(O+'Meshes/'+f,'wb').write(d)
     # ---- what already hangs on the walls
     old=[]; 
@@ -157,7 +186,7 @@ def dress(id,cfg):
     for nm,sz,near,rng in cfg['marks']:
         p=S.get(near,mid) if isinstance(near,str) else near; q=block(sz,p,rng)
         if not q: print(id,'no room for',nm); continue
-        _,x,z,c,h=q; taken[z:z+sz,x:x+sz]=True; put(nm,(c[0],h-.05,c[1]),R.randint(4)*math.pi/2,(cfg.get('mk',1.),)*3,np.array([1,.97,.9]) if nm!='K_windtower' else np.array([1,.86,.66])); marks.append((nm,near,round(q[0]),h))
+        _,x,z,c,h=q; taken[z:z+sz,x:x+sz]=True; put(nm,(c[0],h-.05,c[1]),R.randint(4)*math.pi/2,(cfg.get('mk',1.),)*3,np.array(MK.get(nm,[1,.97,.9]))); marks.append((nm,near,round(q[0]),h))
     # ---- life on the roofs
     for z in range(1,H-1):
         for x in range(1,W-1):
@@ -186,7 +215,7 @@ def dress(id,cfg):
                     h=min(HM[cell(b-1)],HM[cell(e)]); c=(b+e); pos=(c,a*2+1) if ax==0 else (a*2+1,c); far=all(math.hypot(pos[0]-u[0],pos[1]-u[1])>cfg['gap'] for u in used); v=R.rand()
                     if far and h>=5.5 and 2<=w<=5 and v<.75:
                         y=min(h-.9,4.7+R.rand()*.8); yaw=0 if ax==0 else math.pi/2; k=R.randint(3); used.append(pos); n1+=1
-                        for j in range(1+(R.rand()<.45)): put('K_shade%d'%((k+j)%3),(pos[0]+(0 if ax==0 else j*3.6),y+.25*j,pos[1]+(j*3.6 if ax==0 else 0)),yaw+(R.rand()-.5)*.12,((w*2+.0)/5.8,1,1),CLOTHS[R.randint(len(CLOTHS))])
+                        for j in range(1+(R.rand()<.45)): put('K_shade%d'%((k+j)%3),(pos[0]+(0 if ax==0 else j*3.6),y+.25*j,pos[1]+(j*3.6 if ax==0 else 0)),yaw+(R.rand()-.5)*.12,((w*2+.0)/5.8,1,1),AR[area(*pos)][3] if R.rand()<.8 else CLOTHS[R.randint(len(CLOTHS))])
                     elif far and h>=5.5 and w<=9 and v<.95:
                         y=h-.8-R.rand()*.6; yaw=(0 if ax==0 else math.pi/2)+(R.rand()-.5)*.1; used.append(pos); n2+=1
                         if R.rand()<.6 and w<=7: put('K_flags',(pos[0],y,pos[1]),yaw,(w*2/6.,1+w*.06,1),(1,1,1))
@@ -197,19 +226,18 @@ def dress(id,cfg):
     SOFT=('K_shade0','K_shade1','K_shade2','K_flags','K_cable','K_laundry','K_antenna','K_drift0','K_drift1','K_drift2','K_rug0','K_rug1','K_rug2','K_rug3')
     for nm,i in P.items(): J['props'][nm]=dict(small=False,soft=nm in SOFT,far=9000 if nm in SMALL else 0,i=i)
     json.dump(J,open(O+f'Data/Maps/{id}.json','w'),separators=(',',':')); shutil.copy(O+f'Data/Maps/{id}.json',f'BlockStrikeUE/Content/Data/Maps/{id}.json'); print(id,'houses',len(key),'runs',len(runs),'marks',marks,'cloth',n1,'lines',n2,{k:len(v)//13 for k,v in P.items()})
+# colours of the walls, by what they are
+SAND,STRAW,LIME,CLAY,ROSE,BLUE,SAGE,STONE=[(1,.90,.72),(1,.93,.78)],[(1,.84,.52),(1,.88,.60)],[(.88,.97,1),(.84,.92,.96)],[(.96,.62,.42),(.94,.68,.48)],[(1,.80,.68),(.98,.84,.74)],[(.50,.67,1),(.58,.74,1)],[(.64,.80,.84),(.72,.86,.86)],[(.88,.84,.76),(.92,.88,.80)]
+RED,TEAL,OCHRE,CREAM,GREEN,NAVY=(.62,.14,.09),(.10,.34,.38),(.74,.46,.10),(.76,.70,.56),(.30,.40,.22),(.12,.22,.38)
+# parts of each town: middle in metres, wall colours, colour of the cloth overhead
+AREAS=dict(
+ dunes=[(43,80,STRAW,OCHRE),(76,58,LIME,CREAM),(66,14,CLAY,RED),(36,8,ROSE,RED),(46,36,SAND,GREEN),(8,12,BLUE,NAVY),(12,56,SAGE,TEAL)],
+ souk=[(71,21,STRAW,OCHRE),(16,46,BLUE,NAVY),(42,4,LIME,CREAM),(12,18,SAGE,TEAL),(42,32,CLAY,RED),(60,54,SAND,GREEN),(42,66,ROSE,RED)],
+ storm=[(67,26,LIME,CREAM),(14,30,CLAY,RED),(36,4,ROSE,RED),(40,32,SAND,OCHRE),(66,52,STRAW,OCHRE),(38,64,STONE,CREAM)],
+ duel=[(0,0,SAND,OCHRE)])
 if __name__=='__main__':
-    build()
-    names=list(MATS); glb(O+'Meshes/Kit_0.glb',[(n,[(names.index(p[0]),*p[1:]) for p in m.prims()]) for n,m in K.items()],['M_'+n for n in names])
-    rugtex(4).save(O+'Textures/k_rugs.jpg',quality=92)
-    for v in {x for m in MATS.values() for x in (m.get('map'),m.get('nor'),m.get('arm')) if x and x!='k_rugs'}:
-        have=[d for d in ('Import2','Import3','Import5','BlockStrikeUE/Import') if os.path.exists(f'{d}/Textures/{v}.jpg')]
-        if not have: shutil.copy(f'/home/claude/blockstrike/tex/{v}.jpg',O+f'Textures/{v}.jpg'); print('new texture',v)
-    q=[.19,.12,.13,.13,.07,.12,.12,.05,.07]
-    dress('dunes',dict(pal=q,mer=.24,niche=.16,rug=.05,drift=.3,gap=13,marks=[('K_minaret',2,'A',(0,60)),('K_windtower',2,'B',(0,60)),('K_dome',5,'mid',(0,40))]))
-    dress('souk',dict(pal=[.12,.10,.20,.14,.10,.08,.16,.05,.05],mer=.18,niche=.12,rug=.16,drift=.12,gap=9,marks=[('K_dome',5,'A',(0,70)),('K_windtower',2,'B',(0,60)),('K_minaret',2,'mid',(0,40))]))
-    dress('storm',dict(pal=[.22,.06,.18,.18,.03,.13,.15,.0,.05],mer=.3,niche=.14,rug=.04,drift=.62,gap=14,marks=[('K_windtower',2,'A',(0,60)),('K_minaret',2,'B',(0,60)),('K_dome',5,'mid',(0,40))]))
-    dress('duel',dict(pal=q,mer=.35,niche=.2,rug=.08,drift=.3,gap=10,mk=.9,marks=[('K_minaret',2,'mid',(10,60))]))
-    M=json.load(open('Import2/maps.json')); 
-    for k,v in MATS.items(): M['materials']['M_'+k]=v
-    if 'Kit_0.glb' not in M['files']: M['files'].append('Kit_0.glb')
-    json.dump(M,open(O+'maps.json','w'))
+    build(); build2(); q=[.19,.12,.13,.13,.07,.12,.12,.05,.07]
+    dress('dunes',dict(areas=AREAS['dunes'],pal=q,mer=.24,niche=.16,rug=.05,drift=.3,gap=13,marks=[('K_minaret',2,'A',(0,60)),('K_windtower',2,'B',(0,60)),('K_dome',5,'mid',(0,40)),('K_watertower',2,(43,82),(0,40)),('K_radiomast',2,(84,56),(0,40))]))
+    dress('souk',dict(areas=AREAS['souk'],pal=[.12,.10,.20,.14,.10,.08,.16,.05,.05],mer=.18,niche=.12,rug=.16,drift=.12,gap=9,marks=[('K_dome',5,'A',(0,70)),('K_windtower',2,'B',(0,60)),('K_minaret',2,'mid',(0,40)),('K_watertower',2,(60,60),(0,40)),('K_radiomast',2,(42,2),(0,40))]))
+    dress('storm',dict(areas=AREAS['storm'],pal=[.22,.06,.18,.18,.03,.13,.15,.0,.05],mer=.3,niche=.14,rug=.04,drift=.62,gap=14,marks=[('K_windtower',2,'A',(0,60)),('K_minaret',2,'B',(0,60)),('K_dome',5,'mid',(0,40)),('K_watertower',2,(38,66),(0,40))]))
+    dress('duel',dict(areas=AREAS['duel'],pal=q,mer=.35,niche=.2,rug=.08,drift=.3,gap=10,mk=.9,marks=[('K_minaret',2,'mid',(10,60))]))

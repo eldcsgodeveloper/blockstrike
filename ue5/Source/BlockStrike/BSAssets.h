@@ -39,6 +39,7 @@ public:
 	bool bFilm = false;
 	/** Taking the pictures for the menu's cards. */
 	bool bCards = false;
+	bool bSee = false;
 	/** A test: pictures of every page of the menu. */
 	bool bPages = false;
 

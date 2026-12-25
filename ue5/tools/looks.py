@@ -40,9 +40,16 @@ for k,(sh,hi,con,sat,tmp) in MOOD.items(): L[k].update(shTone=sh,hiTone=hi,con=c
 for k in ('dunes','souk'): L[k]['sunCol']=hx('#fff0dc'); L[k]['fogCol']=hx('#c4b89c')
 for k in L: L[k]['lift']=.74
 for k in ('dunes','souk','villa','castle','foundry'): L[k]['skyLight']=2.8; L[k]['sun']=round(L[k]['sun']*1.08,2)
-L['duel']=dict(L['dunes'])
+# one treatment for every map: the same contrast and the same soft shade; each keeps only its own tint. Lamps that burn by day are nearly out
 for k,v in L.items():
-    d=D(SH.get(k,k))
+    out='sky' in v; v.update(con=1.08,lift=.64 if out else .68,toe=.49,sat=min(.93,max(.86,v['sat']))); 
+    if out: v.update(leak=.03,bounce=1.3)
+    v['shTone']=[round(1+(c-1)*.8,3) for c in v['shTone']]
+for k,g in dict(dunes=.008,souk=.010,villa=.012,storm=.5,harbor=.35,alpine=.35,alpine_snow=.6,foundry=.35,tramline=.4,hanok=1.0).items(): L[k]['glow']=g
+L['storm'].update(fog=.07,air=1.2); L['tramline'].update(fog=.012,air=.7,lift=.74,con=1.12,leak=.01); L['tramline_rain'].update(fog=.02,air=.8,lift=.74,con=1.13,leak=.01); L['foundry'].update(fog=.012,air=.9,lift=.72,con=1.11,leak=.015); L['hanok'].update(fog=.015,air=.9,lift=.70,con=1.1,leak=.015); L['castle'].update(fog=.012,air=.7,lift=.70,con=1.1,leak=.02); L['souk'].update(leak=.05,skyLight=3.2)
+L['duel']=dict(L['dunes']); L['dunes_scars']=dict(L['dunes'])
+for k,v in L.items():
+    d=D(SH.get(k,k).replace('_scars',''))
     if v.get('sky') and d:
         s=d['sun']; yaw=math.degrees(math.atan2(s[2],s[0])); v['sunYaw']=round(yaw,2); u=SK[v['sky']]['u']; v['skyYaw']=round(FLIP*(u-.5)*360+OFF-yaw,2)
 json.dump(L,open('BlockStrikeUE/Content/Data/looks.json','w'),indent=1)

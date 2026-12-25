@@ -74,3 +74,9 @@ Notes from the first builds:
 - `tools/lux2.py`: the last 72 flat finishes as live designs. `place` turns the letters in `V` into spots on the weapon. Only gloves still have designs of their own (`gloves.json`).
 - Import stages are split by spaces, maps in a tour by commas. `tex:<start of name>` and `snd:<start of name>` import just those files again.
 - A skeletal mesh can't take the name of one that is still loaded: the game uses `Soldier_CT` and `Soldier_T` as imported.
+
+## Art direction (1.4.0)
+- `tools/looks.py`: the block "one treatment for every map" sets contrast, shade (`lift`, `toe`, `leak`, `bounce`) and lamp glow by day (`glow`) for all maps; the lines after it are the exceptions for grey maps.
+- Desert towns: `AREAS` in `tools/kit/desert.py` gives each part of town its wall colours and cloth colour; one house in four keeps its broken plaster, `calm()` makes the rest plain.
+- Players: `M_Wear` adds a little own light and a thin edge in the side's colour beyond 3.5 m (`SeeK`, `SeeE`, `See`). T wears dark red and charcoal, CT blue-grey.
+- Tour suffix `map-see` photographs both sides and an empty wall at twelve places; `tools/measure/see.py <folder>` says how much of each outline stands clear. Run it after changing light, walls or clothes.

@@ -203,7 +203,7 @@ def master(name, blend, gun=False, sway=False, skin=False, decal=False):
         # what is held right in front of the eyes never goes quite black: a little light of its own, measured against the picture's exposure
         inv = ex(unreal.MaterialExpressionEyeAdaptationInverse, -500, 500); fill = op(MUL, inv, '', scalar('Fill', 0.0, -500, 600), '', -300, 500); MEL.connect_material_property(op(MUL, base, '', fill, '', -150, 450), '', P.MP_EMISSIVE_COLOR)
     if not gun and not skin:
-        MEL.connect_material_property(op(MUL, op(MUL, vec('Glow', (0, 0, 0), -850, 500), '', scalar('GlowK', 0.0, -850, 650), '', -600, 500), '', paint, '', -450, 500), '', P.MP_EMISSIVE_COLOR)
+        MEL.connect_material_property(op(MUL, op(MUL, vec('Glow', (0, 0, 0), -850, 500), '', scalar('GlowK', 0.0, -850, 650), '', -600, 500), '', op(MUL, paint, '', ex(unreal.MaterialExpressionCollectionParameter, -850, 760, collection=EAL.load_asset('/Game/BS/Materials/MPC_World'), parameter_name='GlowK'), '', -600, 700), '', -450, 500), '', P.MP_EMISSIVE_COLOR)
     if blend == unreal.BlendMode.BLEND_MASKED: MEL.connect_material_property(Map, 'A', P.MP_OPACITY_MASK)
     if sway:
         m.set_editor_property('two_sided', True)
@@ -259,7 +259,9 @@ def soldier_master(name, face):
         MEL.connect_material_property(custom(CLOTH + 'float2 g = 0; if (w < 2) { float o = .1, c = q3.all(mm, kk, w); g = float2(q3.all(mm + float2(o, 0), kk, w) - c, q3.all(mm + float2(0, o), kk, w) - c) * 1.9; } return normalize(float3(N.xy - g, N.z));', K + [('N', (Nor, 'RGB'))], -700, 0, F3), '', P.MP_NORMAL)
         MEL.connect_material_property(custom('return clamp(A.g * R, .06, 1);', [('A', (Arm, 'RGB')), ('R', (R, ''))], -700, 250, F1), '', P.MP_ROUGHNESS); MEL.connect_material_property(custom('return A.b * M;', [('A', (Arm, 'RGB')), ('M', (Me, ''))], -700, 330, F1), '', P.MP_METALLIC); MEL.connect_material_property(custom('return A.r;', [('A', (Arm, 'RGB'))], -700, 400, F1), '', P.MP_AMBIENT_OCCLUSION)
         MEL.connect_material_property(custom('return lerp(.5, .28, saturate(K.r + K.g));', [('K', (Kd, 'RGB'))], -700, 470, F1), '', P.MP_SPECULAR)
-    inv = E(unreal.MaterialExpressionEyeAdaptationInverse, -1000, 1200); MEL.connect_material_property(custom('return C * I * F;', [('C', (col, '')), ('I', (inv, '')), ('F', (S('Fill', 0.0, 1200), ''))], -400, 800, F3), '', P.MP_EMISSIVE_COLOR)
+    inv = E(unreal.MaterialExpressionEyeAdaptationInverse, -1000, 1200); # from a few metres on he keeps a little light of his own and a thin edge in his side's colour, measured against the picture's exposure: lost in the sun, just enough in the shade
+    see = E(unreal.MaterialExpressionVectorParameter, -1500, 1300, parameter_name='See', default_value=unreal.LinearColor(.8, .85, 1, 1)); wp, cp = E(unreal.MaterialExpressionWorldPosition, -1500, 1400), E(unreal.MaterialExpressionCameraPositionWS, -1500, 1500)
+    MEL.connect_material_property(custom('float far = smoothstep(350, 1100, distance(W, Cp)), g = 1 - saturate(dot(Vn, Vc)); return (C * (F + SeeK * far) + See * SeeE * far * g * g) * I;', [('C', (col, '')), ('I', (inv, '')), ('F', (S('Fill', 0.0, 1200), '')), ('W', (wp, '')), ('Cp', (cp, '')), ('Vn', (vn, '')), ('Vc', (vc, '')), ('See', (see, 'RGB')), ('SeeK', (S('SeeK', .14, 1600), '')), ('SeeE', (S('SeeE', .065, 1660), ''))], -400, 800, F3), '', P.MP_EMISSIVE_COLOR)
     MEL.set_base_material_usage(m, unreal.MaterialUsage.MATUSAGE_SKELETAL_MESH, True) if hasattr(MEL, 'set_base_material_usage') else m.set_editor_property('used_with_skeletal_mesh', True)
     MEL.recompile_material(m); EAL.save_loaded_asset(m, False); return m
 
@@ -351,6 +353,7 @@ def materials():
             if d['mode'] == 'translucent': MEL.set_material_instance_scalar_parameter_value(mi, 'Opacity', d['opacity'])
             e = d.get('em')
             if e and max(e) > 1 and not d.get('emap'): MEL.set_material_instance_vector_parameter_value(mi, 'Glow', unreal.LinearColor(e[0] / max(e), e[1] / max(e) * 0.82, e[2] / max(e) * 0.6, 1)); MEL.set_material_instance_scalar_parameter_value(mi, 'GlowK', float(d.get('glow') or 9.0))
+        if name.startswith('S_') and ('_ct' in name.lower() or '_t_' in name.lower() or name.lower().endswith('_t')): MEL.set_material_instance_vector_parameter_value(mi, 'See', unreal.LinearColor(*((.55, .78, 1.0) if '_ct' in name.lower() else (1.0, .74, .48)), 1))
         if d.get('wear'): MEL.set_material_instance_vector_parameter_value(mi, 'MmPer', unreal.LinearColor(d['wear'][0], d['wear'][1], 0, 0))
         MEL.update_material_instance(mi); EAL.save_loaded_asset(mi, False); INST[name] = mi
     note('materials %d' % len(INST))
@@ -434,7 +437,7 @@ def fresh_material(n, blend):
     m.set_editor_property('blend_mode', blend); return m
 
 ROOM_HLSL = """struct FR { float H(float3 p) { return frac(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453); } }; FR r;
-float3 vRP = Wp.xzy * .01, cam = Cp.xzy * .01, rN = normalize(Np.xzy), rV = normalize(vRP - cam), rT = normalize(float3(rN.z, 0, -rN.x) + 1e-5), g = 0, day = float3(.30, .33, .38) * 2.4; float hole = 0;
+float3 vRP = Wp.xzy * .01, cam = Cp.xzy * .01, rN = normalize(Np.xzy), rV = normalize(vRP - cam), rT = normalize(float3(rN.z, 0, -rN.x) + 1e-5), g = 0, day = float3(.30, .33, .38) * 1.05; float hole = 0;
 if (abs(rN.y) >= .5) return 0;
 float3 cell = floor(vRP * float3(.5, .33, .5) - rN * .05 + .001); float h1 = r.H(cell), h2 = r.H(cell + 7.1), h3 = r.H(cell + 13.7), lit = max(Li, step(.93, h3));
 float3 Q = float3((Uv.x - .5) * 1.15, (Uv.y - .5) * 1.4 * UPV, 0), D = float3(dot(rV, rT), rV.y, max(-dot(rV, rN), .04)); D += (step(0, D) * 2 - 1) * 1e-4;

@@ -562,10 +562,13 @@ void ABSWorld::Light()
 	BS_SET(LocalExposureShadowContrastScale, Num(TEXT("lift"), 0.8));
 	BS_SET(LocalExposureHighlightContrastScale, 0.85f);
 	BS_SET(BloomIntensity, Num(TEXT("bloom"), 0.35));
-	BS_SET(VignetteIntensity, 0.3f);
+	BS_SET(VignetteIntensity, 0.15f);
+	// shade in a sunny street is full of light thrown back by the walls and the ground
+	BS_SET(LumenSkylightLeaking, Num(TEXT("leak"), 0.0));
+	BS_SET(LumenDiffuseColorBoost, Num(TEXT("bounce"), 1.0));
 	BS_SET(MotionBlurAmount, 0.f);
 	BS_SET(FilmGrainIntensity, 0.1f);
-	BS_SET(AmbientOcclusionIntensity, 0.6f);
+	BS_SET(AmbientOcclusionIntensity, 0.45f);
 	BS_SET(WhiteTemp, Num(TEXT("temp"), 6500.0));
 	BS_SET(ColorSaturation, FVector4(1.f, 1.f, 1.f, Num(TEXT("sat"), 0.95)));
 	BS_SET(ColorContrast, FVector4(1.f, 1.f, 1.f, Num(TEXT("con"), 1.04)));
