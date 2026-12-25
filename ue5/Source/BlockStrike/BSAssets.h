@@ -39,7 +39,7 @@ public:
 	bool bFilm = false;
 	/** Taking the pictures for the menu's cards. */
 	bool bCards = false;
-	bool bSee = false;
+	bool bSee = false, bReel = false, bOpening = false;
 	/** A test: pictures of every page of the menu. */
 	bool bPages = false;
 
@@ -74,6 +74,10 @@ public:
 	/** The same for a 16:9 camera, which is told its width. */
 	float FovWide() const { return FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Fov * 0.5f)) * 16.f / 9.f)); }
 	bool bFps = false, bWheelJumps = false;
+	/** The opening: 0 never, 1 once a day in full and short otherwise, 2 always in full. Whether it is on the screen, and how long ago it ended. */
+	int32 Intro = 1;
+	bool bIntroOn = false, bIntroDone = false;
+	float RevealT = 99.f;
 	int32 Level = 1;
 	int32 MenuTab = 0, MenuSub = 0;
 	/** Loudness of everything, and of the wind and machines on top. */

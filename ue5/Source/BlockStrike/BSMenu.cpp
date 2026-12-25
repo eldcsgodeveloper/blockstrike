@@ -37,7 +37,7 @@ using namespace BSFont;
 namespace
 {
 	// the browser game's own colours
-	const FLinearColor Ink = BSHex(0xe3dfd3), Bright = BSHex(0xffffff), Soft = BSHex(0xb3b0a4), Dim = BSHex(0x9b978b), Sand = BSHex(0xc8b06a), SandHot = BSHex(0xe2cb84), Night = BSHex(0x14140f), Glass = BSHex(0x0a0b0c, 0.72f), Plate = BSHex(0x111315), Line = BSHex(0xe3dfd3, 0.12f), Win = BSHex(0x3f7f56), Loss = BSHex(0x8a3a34);
+	const FLinearColor Ink = BSHex(0xe3dfd3), Bright = BSHex(0xffffff), Soft = BSHex(0xb3b0a4), Dim = BSHex(0x9b978b), Sand = BSHex(0xdca548), SandHot = BSHex(0xf2c06a), Night = BSHex(0x14140f), Glass = BSHex(0x0a0b0c, 0.72f), Plate = BSHex(0x111315), Line = BSHex(0xe3dfd3, 0.12f), Win = BSHex(0x3f7f56), Loss = BSHex(0x8a3a34);
 	const FSlateBrush* White() { return FBSPen::White(); }
 
 	/** The crosshair on a plain wall, as large as life or four times that. */
@@ -66,6 +66,126 @@ namespace
 		TWeakObjectPtr<ABSPlayerController> Owner;
 		float K = 1.f;
 		FLinearColor Back;
+	};
+
+	/** The pages, side by side. The scar's line slides under the one that is open. */
+	class SBSTabs : public SLeafWidget
+	{
+	public:
+		struct FTab { FString Text; int32 Id = 0; float X = 0.f, W = 0.f, Heat = 0.f; };
+		SLATE_BEGIN_ARGS(SBSTabs) {}
+			SLATE_ARGUMENT(TArray<FTab>, Tabs)
+			SLATE_ARGUMENT(TFunction<int32()>, On)
+			SLATE_ARGUMENT(TFunction<void(int32)>, Do)
+		SLATE_END_ARGS()
+		void Construct(const FArguments& A) { Tabs = A._Tabs; On = A._On; Do = A._Do; SetCursor(EMouseCursor::Hand); SetCanTick(true); Measure(); }
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(Tabs.Num() ? Tabs.Last().X + Tabs.Last().W : 10.f, 48.f); }
+		virtual void Tick(const FGeometry& G, const double, const float Dt) override
+		{
+			Measure();
+			const float D = FMath::Min(Dt, 0.05f);
+			for (int32 I = 0; I < Tabs.Num(); ++I)
+			{
+				FTab& T = Tabs[I];
+				T.Heat = FMath::FInterpTo(T.Heat, Over == I ? 1.f : 0.f, D, 16.f);
+				if (T.Id == On()) { const bool bNew = Lx < 0.f; Lx = bNew ? T.X : FMath::FInterpTo(Lx, T.X, D, 13.f); Lw = bNew ? T.W : FMath::FInterpTo(Lw, T.W, D, 13.f); }
+			}
+		}
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& S, bool) const override
+		{
+			FBSPen P{ G, Out, Layer, FVector2f(G.GetLocalSize()), S.GetColorAndOpacityTint().A };
+			for (const FTab& T : Tabs) { P.Say(T.Text, T.X, 9.f, Face(), T.Id == On() ? Bright : BSMix(BSHex(0xb9b5a8), Bright, T.Heat)); }
+			P.Next();
+			if (Lx >= 0.f)
+			{
+				const float A0 = Lx - 9.f, A1 = Lx + Lw + 9.f, Up = (A1 - A0) * 0.0594f;
+				P.Slash(A0, 42.f + Up * 0.5f, A1, 42.f - Up * 0.5f, 9.f, BSFade(Sand, 0.16f));
+				P.Slash(A0, 42.f + Up * 0.5f, A1, 42.f - Up * 0.5f, 2.6f, SandHot);
+			}
+			return Layer + 1;
+		}
+		virtual FReply OnMouseMove(const FGeometry& G, const FPointerEvent& E) override { Over = Find(G, E); return FReply::Unhandled(); }
+		virtual void OnMouseLeave(const FPointerEvent&) override { Over = INDEX_NONE; }
+		virtual FReply OnMouseButtonDown(const FGeometry&, const FPointerEvent& E) override { return E.GetEffectingButton() == EKeys::LeftMouseButton ? FReply::Handled() : FReply::Unhandled(); }
+		virtual FReply OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E) override
+		{
+			const int32 I = Find(G, E);
+			if (I != INDEX_NONE && Do) { TSharedRef<SWidget> Keep = AsShared(); TFunction<void(int32)> Now = Do; Now(Tabs[I].Id); }
+			return FReply::Handled();
+		}
+	private:
+		static FSlateFontInfo Face() { return Get(23.f, C6, 90); }
+		void Measure() { float X = 0.f; for (FTab& T : Tabs) { T.X = X; T.W = float(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(T.Text, Face()).X); X += T.W + 40.f; } }
+		int32 Find(const FGeometry& G, const FPointerEvent& E) const { const float X = float(G.AbsoluteToLocal(E.GetScreenSpacePosition()).X); for (int32 I = 0; I < Tabs.Num(); ++I) { if (X > Tabs[I].X - 18.f && X < Tabs[I].X + Tabs[I].W + 18.f) { return I; } } return INDEX_NONE; }
+		TArray<FTab> Tabs;
+		TFunction<int32()> On;
+		TFunction<void(int32)> Do;
+		int32 Over = INDEX_NONE;
+		float Lx = -1.f, Lw = 0.f;
+	};
+
+	/** The modes, one under the other. The chosen one is large, with the line through its foot. */
+	class SBSModes : public SLeafWidget
+	{
+	public:
+		struct FMode { FString Name, What; int32 Id = 0; };
+		SLATE_BEGIN_ARGS(SBSModes) {}
+			SLATE_ARGUMENT(TArray<FMode>, Modes)
+			SLATE_ARGUMENT(TFunction<int32()>, On)
+			SLATE_ARGUMENT(TFunction<void(int32)>, Do)
+		SLATE_END_ARGS()
+		void Construct(const FArguments& A) { Modes = A._Modes; On = A._On; Do = A._Do; SetCursor(EMouseCursor::Hand); SetCanTick(true); Heats.SetNumZeroed(Modes.Num()); for (const FMode& M : Modes) { if (!Big().Contains(M.Id)) { Big().Add(M.Id, M.Id == On() ? 1.f : 0.f); } } }
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(560.f, Modes.Num() * Low + High); }
+		virtual void Tick(const FGeometry&, const double, const float Dt) override
+		{
+			const float D = FMath::Min(Dt, 0.05f);
+			for (int32 I = 0; I < Modes.Num(); ++I)
+			{
+				Heats[I] = FMath::FInterpTo(Heats[I], Over == I ? 1.f : 0.f, D, 16.f);
+				float& B = Big()[Modes[I].Id];
+				B = FMath::FInterpTo(B, Modes[I].Id == On() ? 1.f : 0.f, D, 13.f);
+			}
+		}
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& S, bool) const override
+		{
+			FBSPen P{ G, Out, Layer, FVector2f(G.GetLocalSize()), S.GetColorAndOpacityTint().A };
+			const FSlateFontInfo F = Get(84.f, C7, 10);
+			float Y = 0.f;
+			for (int32 I = 0; I < Modes.Num(); ++I)
+			{
+				const float B = Big()[Modes[I].Id], H = Low + High * B, K = FMath::Lerp(0.42f + 0.03f * Heats[I], 1.f, B), W = P.Wide(Modes[I].Name, F) * K;
+				P.SayScaled(Modes[I].Name, 0.f, Y + FMath::Lerp(4.f, -6.f, B), K, F, BSMix(BSHex(0xc9c5b8), Bright, FMath::Max(B, Heats[I])));
+				if (B > 0.02f)
+				{
+					const float L = (W + 46.f) * B, Up = L * 0.0594f, Yl = Y + 95.f;
+					P.Next();
+					P.Slash(-10.f, Yl, -10.f + L, Yl - Up, 11.f, BSFade(Sand, 0.18f * B));
+					P.Slash(-10.f, Yl, -10.f + L, Yl - Up, 3.f, BSFade(SandHot, B));
+					P.Say(Modes[I].What, 2.f, Y + 103.f, Get(20.f, B5), BSFade(BSHex(0xd9d5c8), B * B));
+				}
+				Y += H;
+			}
+			return Layer + 1;
+		}
+		virtual FReply OnMouseMove(const FGeometry& G, const FPointerEvent& E) override { Over = Find(G, E); return FReply::Unhandled(); }
+		virtual void OnMouseLeave(const FPointerEvent&) override { Over = INDEX_NONE; }
+		virtual FReply OnMouseButtonDown(const FGeometry&, const FPointerEvent& E) override { return E.GetEffectingButton() == EKeys::LeftMouseButton ? FReply::Handled() : FReply::Unhandled(); }
+		virtual FReply OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E) override
+		{
+			const int32 I = Find(G, E);
+			if (I != INDEX_NONE && Do) { TSharedRef<SWidget> Keep = AsShared(); TFunction<void(int32)> Now = Do; Now(Modes[I].Id); }
+			return FReply::Handled();
+		}
+	private:
+		static constexpr float Low = 47.f, High = 98.f;
+		/** The page is built again when a mode is picked; the sizes carry on from where they were. */
+		static TMap<int32, float>& Big() { static TMap<int32, float> M; return M; }
+		int32 Find(const FGeometry& G, const FPointerEvent& E) const { const float Y = float(G.AbsoluteToLocal(E.GetScreenSpacePosition()).Y); float T = 0.f; for (int32 I = 0; I < Modes.Num(); ++I) { T += Low + High * Big()[Modes[I].Id]; if (Y < T) { return I; } } return INDEX_NONE; }
+		TArray<FMode> Modes;
+		TArray<float> Heats;
+		TFunction<int32()> On;
+		TFunction<void(int32)> Do;
+		int32 Over = INDEX_NONE;
 	};
 
 	/** The studio's picture. Drag to turn, wheel to come closer. */
@@ -183,8 +303,10 @@ SBSMenu::W SBSMenu::Wrap(const FString& Text, const FSlateFontInfo& F, const FLi
 
 SBSMenu::W SBSMenu::Head(const FString& Text, W Side)
 {
+	// the bar above already says which page this is
+	const bool bSaid = Text != TEXT("Market");
 	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Bottom)[Say(Text, Get(36.f, C6, 10), Ink)]
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Bottom)[bSaid ? W(SNew(SSpacer)) : W(Say(Text, Get(36.f, C6, 10), Ink))]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(0.f, 0.f, 16.f, 0.f)[Side];
 }
 
@@ -350,45 +472,17 @@ void SBSMenu::Construct(const FArguments& Args)
 	Sub = As ? As->MenuSub : 0;
 	Tab = bIn ? int32(Settings) : As ? As->MenuTab : int32(Play);
 
-	TSharedRef<SVerticalBox> Nav = SNew(SVerticalBox);
-	auto Row = [&](const FString& Text, int32 T, TFunction<void()> Do, float Above = 0.f)
+	TArray<SBSTabs::FTab> Pages;
+	auto Page_ = [&Pages](const TCHAR* Text, int32 Id) { SBSTabs::FTab T; T.Text = Text; T.Id = Id; Pages.Add(T); };
+	if (bIn) { Page_(TEXT("RESUME"), -2); } else { Page_(TEXT("PLAY"), Play); }
+	Page_(TEXT("LOADOUT"), Loadout);
+	if (bIn) { Page_(TEXT("MARKET"), Market); } else { Page_(TEXT("STORE"), Store); Page_(TEXT("CHALLENGES"), Challenges); Page_(TEXT("ONLINE"), Online); }
+	Page_(TEXT("SETTINGS"), Settings);
+	Page_(bIn ? TEXT("LEAVE MATCH") : TEXT("QUIT"), -3);
+	TSharedRef<SWidget> Nav = SNew(SBSTabs).Tabs(Pages).On([this]() { return Tab; }).Do([this, bIn](int32 T)
 	{
-		Nav->AddSlot().AutoHeight().Padding(0.f, Above, 0.f, 0.f)
-		[
-			SNew(SBox).WidthOverride(216.f).HeightOverride(46.f)
-			[
-				SNew(SBSPress).Hot(FLinearColor::Transparent).HAlign(HAlign_Left).VAlign(VAlign_Center).Pad(FMargin(16.f, 0.f)).Do(Do)
-				.Front([this, T](FBSPen& P, float Heat) { const bool bOn = Tab == T; P.Box(0.f, P.S.Y * (bOn ? 0.1f : 0.3f), 3.f, P.S.Y * (bOn ? 0.8f : 0.4f), BSFade(Sand, bOn ? 1.f : 0.6f * Heat)); })
-				[
-					SNew(STextBlock).Text(FText::FromString(Text)).Font(Get(27.f, C6, 30)).ShadowOffset(FVector2D(0.f, 1.f)).ShadowColorAndOpacity(BSHex(0, 0.5f))
-					.ColorAndOpacity_Lambda([this, T]() { return FSlateColor(Tab == T ? Bright : BSHex(0xe3dfd3, 0.66f)); })
-				]
-			]
-		];
-	};
-	auto Page_ = [&](const TCHAR* Text, int32 T) { Row(Text, T, [this, T]() { if (Tab != T || !Case.IsEmpty()) { Click(TEXT("ui_switch")); Case.Empty(); Go(T); } }); };
-	if (bIn)
-	{
-		Row(TEXT("Resume"), -2, [this]() { Click(); if (Owner.IsValid()) { Owner->ToggleMenu(false); } });
-	}
-	else
-	{
-		Page_(TEXT("Play"), Play);
-	}
-	Page_(TEXT("Loadout"), Loadout);
-	if (!bIn)
-	{
-		Page_(TEXT("Store"), Store);
-		Page_(TEXT("Challenges"), Challenges);
-		Page_(TEXT("Online"), Online);
-	}
-	else
-	{
-		Page_(TEXT("Market"), Market);
-	}
-	Page_(TEXT("Settings"), Settings);
-	Row(bIn ? TEXT("Leave match") : TEXT("Quit"), -3, [this, bIn]()
-	{
+		if (T == -2) { Click(); if (Owner.IsValid()) { Owner->ToggleMenu(false); } return; }
+		if (T >= 0) { if (Tab != T || !Case.IsEmpty()) { Click(TEXT("ui_switch")); Case.Empty(); Go(T); } return; }
 		Click();
 		UBSAssets* X = UBSAssets::Get(Owner.Get());
 		if (!bIn || !X)
@@ -403,18 +497,15 @@ void SBSMenu::Construct(const FArguments& Args)
 			On->StopHosting();
 		}
 		UGameplayStatics::OpenLevel(Owner.Get(), TEXT("/Game/BS/Maps/Arena"));
-	}, 26.f);
-	if (bIn)
-	{
-		Nav->AddSlot().AutoHeight().Padding(16.f, 30.f, 0.f, 0.f)[Code()];
-	}
-	else
+	});
+	TSharedRef<SVerticalBox> News = SNew(SVerticalBox).Visibility_Lambda([this]() { return Tab == Play ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; });
+	if (!bIn)
 	{
 		// a newer version: one press fetches it, and the bar fills as it goes
 		auto Up = [this]() { return UBSUpdate::Get(Owner.Get()); };
-		Nav->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(16.f, 34.f, 0.f, 0.f)
+		News->AddSlot().AutoHeight().HAlign(HAlign_Right)
 		[
-			SNew(SBox).WidthOverride(214.f).HeightOverride(48.f)
+			SNew(SBox).WidthOverride(300.f).HeightOverride(48.f)
 			.Visibility_Lambda([Up]() { const UBSUpdate* U = Up(); return U && !U->Label().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
 			[
 				SNew(SBSPress).Hot(FLinearColor::Transparent).HAlign(HAlign_Center).VAlign(VAlign_Center)
@@ -432,11 +523,11 @@ void SBSMenu::Construct(const FArguments& Args)
 				]
 			]
 		];
-		Nav->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(16.f, 8.f, 0.f, 0.f)
+		News->AddSlot().AutoHeight().HAlign(HAlign_Right).Padding(0.f, 8.f, 0.f, 0.f)
 		[
-			SNew(SBox).WidthOverride(214.f)
+			SNew(SBox).WidthOverride(300.f)
 			[
-				SNew(STextBlock).Font(Get(13.f, B5)).ColorAndOpacity(BSHex(0xa9a69b)).AutoWrapText(true)
+				SNew(STextBlock).Justification(ETextJustify::Right).ShadowOffset(FVector2D(0.f, 1.f)).ShadowColorAndOpacity(BSHex(0, 0.6f)).Font(Get(14.f, B5)).ColorAndOpacity(BSHex(0xd9d5c8)).AutoWrapText(true)
 				.Text_Lambda([Up]() { const UBSUpdate* U = Up(); return FText::FromString(!U ? FString() : U->State() == UBSUpdate::EState::Failed ? U->Problem : U->State() == UBSUpdate::EState::Ready && U->Megabytes > 0 ? (U->Notes.IsEmpty() ? FString() : U->Notes + TEXT("\n")) + FString::Printf(TEXT("About %d MB"), U->Megabytes) : FString()); })
 			]
 		];
@@ -461,17 +552,18 @@ void SBSMenu::Construct(const FArguments& Args)
 					// on the first page the map is the picture; behind the others it steps back
 					const FLinearColor K = BSHex(0x08090a);
 					const float A = 1.f - Veil;
-					P.Ramp(0.f, 0.f, 300.f, P.S.Y, BSFade(K, 0.82f * A), BSFade(K, 0.5f * A), true);
-					P.Ramp(300.f, 0.f, 320.f, P.S.Y, BSFade(K, 0.5f * A), BSFade(K, 0.f), true);
-					P.Ramp(0.f, P.S.Y - 340.f, P.S.X, 340.f, BSFade(K, 0.f), BSFade(K, 0.88f * A), false);
-					P.Ramp(0.f, 0.f, P.S.X, 170.f, BSFade(K, 0.55f * A), BSFade(K, 0.f), false);
+					P.Ramp(0.f, 0.f, 760.f, P.S.Y, BSFade(K, 0.72f * A), BSFade(K, 0.f), true);
+					P.Ramp(P.S.X - 700.f, 0.f, 700.f, P.S.Y, BSFade(K, 0.f), BSFade(K, 0.42f * A), true);
+					P.Ramp(0.f, P.S.Y - 420.f, P.S.X, 420.f, BSFade(K, 0.f), BSFade(K, 0.80f * A), false);
+					P.Ramp(0.f, 0.f, P.S.X, 190.f, BSFade(K, 0.86f * A), BSFade(K, 0.f), false);
 					P.Next();
 					P.Ramp(0.f, 0.f, P.S.X, P.S.Y, BSFade(K, 0.92f * Veil), BSFade(K, 0.76f * Veil), true);
 				})
 			]
-			+ SOverlay::Slot().VAlign(VAlign_Top).Padding(56.f, 26.f, 56.f, 0.f)[Top()]
-			+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(56.f, 122.f, 0.f, 0.f)[Nav]
-			+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill).Padding(TAttribute<FMargin>::CreateLambda([this]() { return Tab == Play ? FMargin(56.f, 112.f, 56.f, 34.f) : FMargin(296.f, 112.f, 40.f, 28.f); }))
+			+ SOverlay::Slot()[SNew(SBSDraw).Do([this](FBSPen& P) { P.Ramp(0.f, 98.f, P.S.X, 1.f, BSHex(0xe3dfd3, 0.16f), BSHex(0xe3dfd3, 0.02f), true); })]
+			+ SOverlay::Slot().VAlign(VAlign_Top).Padding(320.f, 22.f, 56.f, 0.f)[SAssignNew(Bar_, SBox)[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Nav] + SHorizontalBox::Slot().FillWidth(1.f)[SNew(SSpacer)] + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[bIn && As->bHosting ? Code() : Top()]]]
+			+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f, 124.f, 56.f, 0.f)[News]
+			+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill).Padding(TAttribute<FMargin>::CreateLambda([this]() { return Tab == Play ? FMargin(56.f, 112.f, 56.f, 48.f) : FMargin(168.f, 128.f, 152.f, 28.f); }))
 			[
 				SAssignNew(Page, SBox).Visibility(EVisibility::SelfHitTestInvisible)
 				.RenderTransform_Lambda([this]() -> TOptional<FSlateRenderTransform> { const float K = FMath::Square(1.f - FMath::Clamp(PageT / 0.24f, 0.f, 1.f)); return K > 0.f ? TOptional<FSlateRenderTransform>(FSlateRenderTransform(FVector2f(0.f, 14.f * K))) : TOptional<FSlateRenderTransform>(); })
@@ -484,20 +576,60 @@ void SBSMenu::Construct(const FArguments& Args)
 				[SNew(STextBlock).Font(Get(16.f, B5)).ColorAndOpacity(Ink).Text_Lambda([this]() { return FText::FromString(Word()); })]
 			]
 			+ SOverlay::Slot()[SAssignNew(Over, SBox).Visibility(EVisibility::SelfHitTestInvisible)]
+			+ SOverlay::Slot()[SNew(SBSDraw).Do([this](FBSPen& P) { Banner(P); })]
 		]
 	];
 	Veil = Tab == Play ? 0.f : 1.f;
 	Go(Tab);
 }
 
-/** The name of the game, and at the other end who you are and what you have. */
+/** The name of the game. It stands in the middle when the opening ends, the dark parts along its line, and it goes to its corner. */
+void SBSMenu::Banner(FBSPen& P) const
+{
+	const UBSAssets* As = UBSAssets::Get(Owner.Get());
+	if (!As) { return; }
+	auto Ease = [](float X) { X = FMath::Clamp(X, 0.f, 1.f); return X * X * X * (X * (X * 6.f - 15.f) + 10.f); };
+	const float T = As->bIntroOn ? 0.f : As->RevealT, Open = Ease((T - 0.25f) / 0.85f), Go_ = Ease((T - 0.45f) / 0.85f);
+	const FVector2f C(P.S.X * 0.5f, P.S.Y * 0.5f + 7.f);
+	const FLinearColor Black = BSHex(0x050607);
+	auto Seam = [&P, C](float Gap, float A)
+	{
+		// the two edges glow while they are close to each other
+		const float L = P.S.X * 0.62f, Dx = L * FMath::Cos(BSTilt), Dy = L * FMath::Sin(BSTilt);
+		for (const float Y : { -Gap, Gap }) { P.Slash(C.X - Dx, C.Y + Y - Dy, C.X + Dx, C.Y + Y + Dy, 12.f, BSFade(Sand, 0.20f * A)); P.Slash(C.X - Dx, C.Y + Y - Dy, C.X + Dx, C.Y + Y + Dy, 2.4f, BSFade(SandHot, A)); }
+	};
+	if (Open < 1.f)
+	{
+		const float Gap = Open * P.S.Y * 0.64f;
+		P.Half(C.X, C.Y, Gap, true, Black); P.Half(C.X, C.Y, Gap, false, Black);
+		P.Next();
+		if (Open > 0.f) { Seam(Gap, FMath::Clamp(1.f - Open * 1.2f, 0.f, 1.f)); }
+	}
+	P.Next();
+	const float K = FMath::Lerp(1.f, 0.153f, Go_), X = FMath::Lerp(P.S.X * 0.5f, 159.f, Go_), Y = FMath::Lerp(P.S.Y * 0.5f, 49.f, Go_), W = 1664.f * K, H = 416.f * K;
+	const TCHAR* Which = K > 0.32f ? TEXT("") : TEXT("_s");
+	const float Hot = 0.86f + 0.14f * FMath::Sin(T * 1.7f);
+	P.Pic(Picture(FString(TEXT("logo_word")) + Which), X - W * 0.5f, Y - H * 0.5f, W, H);
+	P.Next();
+	P.Pic(Picture(FString(TEXT("logo_scar")) + Which), X - W * 0.5f, Y - H * 0.5f, W, H, FLinearColor(1.f, 1.f, 1.f, Hot));
+	if (CutT >= 0.f)
+	{
+		// into a match: the line runs across, and the dark closes on it
+		P.Next();
+		const float Run = Ease(CutT / 0.16f), Shut_ = Ease((CutT - 0.06f) / 0.30f), Gap = (1.f - Shut_) * P.S.Y * 0.64f;
+		P.Half(C.X, C.Y, Gap, true, Black); P.Half(C.X, C.Y, Gap, false, Black);
+		P.Next();
+		const float L = P.S.X * 1.3f, X0 = C.X - L * 0.5f, X1 = X0 + L * Run, Sl = FMath::Tan(BSTilt), A = FMath::Clamp((0.44f - CutT) / 0.08f, 0.f, 1.f);
+		P.Slash(X0, C.Y + (X0 - C.X) * Sl, X1, C.Y + (X1 - C.X) * Sl, 14.f, BSFade(Sand, 0.25f * A));
+		P.Slash(X0, C.Y + (X0 - C.X) * Sl, X1, C.Y + (X1 - C.X) * Sl, 3.f, BSFade(SandHot, A));
+	}
+}
+
+/** At the far end of the bar: who you are and what you have. */
 SBSMenu::W SBSMenu::Top()
 {
 	auto Rank = [this](FLinearColor* Col, float* Part) { const UBSProfile* P = UBSProfile::Get(Owner.Get()); return P ? UBSProfile::RankName(P->Mmr, P->Placed(), Col, Part) : FString(TEXT("Unranked")); };
 	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Say(TEXT("BLOCK"), Get(31.f, C7, 200), Ink)]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(9.f, 0.f, 0.f, 0.f)[Say(TEXT("STRIKE"), Get(31.f, C7, 200), Sand)]
-		+ SHorizontalBox::Slot().FillWidth(1.f)[SNew(SSpacer)]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
 			SNew(SBox).HeightOverride(58.f).WidthOverride(218.f)
@@ -529,7 +661,7 @@ SBSMenu::W SBSMenu::Top()
 					static const FSlateRoundedBoxBrush Dot(FLinearColor::White, 8.f);
 					P.Pic(&Dot, 2.f, 8.f, 14.f, 14.f, Sand);
 					P.Next();
-					P.Pic(&Dot, 5.f, 11.f, 8.f, 8.f, BSHex(0x8d7738));
+					P.Pic(&Dot, 5.f, 11.f, 8.f, 8.f, BSHex(0x8f6420));
 					// coins count up and down, they don't jump
 					P.Say(FString::FromInt(FMath::RoundToInt32(Purse)), 24.f, 3.f, Get(20.f, C6, 40), Ink);
 				})
@@ -554,10 +686,10 @@ SBSMenu::W SBSMenu::Code()
 		const UBSOnline* On = UBSOnline::Get(Owner.Get());
 		return On && !On->Code.IsEmpty() ? On->Code : X && X->bHosting ? (X->PublicIP.IsEmpty() ? FString(TEXT("...")) : X->PublicIP) : FString();
 	};
-	return SNew(SVerticalBox).Visibility_Lambda([Text]() { return Text().IsEmpty() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })
-		+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Your code"), Get(14.f, B5), Soft)]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 10.f)[SNew(STextBlock).Font(Get(36.f, C7, 120)).ColorAndOpacity(Sand).Text_Lambda([Text]() { return FText::FromString(Text()); })]
-		+ SVerticalBox::Slot().AutoHeight()[Button(TEXT("Copy"), [Text]() { FPlatformApplicationMisc::ClipboardCopy(*Text()); }, false, 110.f, 38.f)];
+	return SNew(SHorizontalBox).Visibility_Lambda([Text]() { return Text().IsEmpty() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Say(TEXT("Your code"), Get(16.f, B5), Soft)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16.f, 0.f, 16.f, 0.f)[SNew(STextBlock).Font(Get(36.f, C7, 120)).ColorAndOpacity(Sand).Text_Lambda([Text]() { return FText::FromString(Text()); })]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Copy"), [Text]() { FPlatformApplicationMisc::ClipboardCopy(*Text()); }, false, 110.f, 38.f)];
 }
 
 void SBSMenu::Go(int32 T)
@@ -615,64 +747,95 @@ void SBSMenu::Shut()
 SBSMenu::W SBSMenu::PagePlay()
 {
 	UBSAssets* As = UBSAssets::Get(Owner.Get());
-	const float High = 78.f;
-	auto Mode = [this, High](const TCHAR* Name, const TCHAR* What, int32 M)
-	{
-		return SNew(SBox).HeightOverride(High)
-		[
-			SNew(SBSPress).VAlign(VAlign_Center).Pad(FMargin(18.f, 0.f)).Lit(BSHex(0xffffff, 0.09f))
-			.On_Lambda([this, M]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->PlayMode == M; })
-			.Do([this, M]() { Click(); if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = M; if (M == UBSAssets::Ranked && !FBSMap::IsRanked(X->MapId)) { X->MapId = TEXT("dunes"); Owner->ShowMap(); } if (M == UBSAssets::Rivals && X->MapId == TEXT("duel")) { X->MapId = TEXT("dunes"); Owner->ShowMap(); } Go(Play); } })
-			.Front([this, M](FBSPen& P, float) { const UBSAssets* X = UBSAssets::Get(Owner.Get()); if (X && X->PlayMode == M) { P.Box(0.f, 0.f, P.S.X, 2.f, Sand); } })
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[Say(Name, Get(21.f, C6, 30), Ink)]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 1.f, 0.f, 0.f)[Say(What, Get(12.5f, B4), Dim)]
-			]
-		];
-	};
+	constexpr float Wide = 440.f;
+	FBSRivals Rv;
+	Rv.Load();
+	const FString Told = Rv.Won + Rv.Lost ? FString::Printf(TEXT("You %d, them %d"), Rv.Won, Rv.Lost) : FString(TEXT("They remember how you play"));
+	TArray<SBSModes::FMode> Modes;
+	auto Mode = [&Modes](const TCHAR* Name, const FString& What, int32 Id) { SBSModes::FMode M; M.Name = Name; M.What = What; M.Id = Id; Modes.Add(M); };
+	Mode(TEXT("RANKED"), TEXT("3v3, first to 8"), UBSAssets::Ranked);
+	Mode(TEXT("CASUAL"), TEXT("3v3, not rated"), UBSAssets::Casual);
+	Mode(TEXT("RIVALS"), Told, UBSAssets::Rivals);
+	Mode(TEXT("KILL HOUSE"), TEXT("Co-op waves"), UBSAssets::House);
+	Mode(TEXT("DEATHMATCH"), TEXT("5 minutes"), UBSAssets::Deathmatch);
 	const bool bHouse = As && As->PlayMode == UBSAssets::House;
 	const FBSMap::FEntry* M = As ? FBSMap::Find(bHouse ? FString(TEXT("killhouse")) : As->MapId) : nullptr;
 	const FSlateBrush* Pic = Picture(TEXT("map_") + (bHouse ? FString(TEXT("killhouse")) : As ? As->MapId : FString()));
-	TSharedRef<SHorizontalBox> Foot = SNew(SHorizontalBox);
-	auto Put = [&](const TCHAR* Name, W What, float Right) { Foot->AddSlot().AutoWidth().VAlign(VAlign_Bottom).Padding(0.f, 0.f, Right, 0.f)[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 9.f)[Say(Name, Get(14.f, B5), Soft)] + SVerticalBox::Slot().AutoHeight()[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Glass).Padding(0.f)[What]]]; };
-	FBSRivals Rv;
-	Rv.Load();
-	const FString Told = Rv.Won + Rv.Lost ? FString::Printf(TEXT("You %d, them %d"), Rv.Won, Rv.Lost) : FString(TEXT("They remember you"));
-	Put(TEXT("Mode"), SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Ranked"), TEXT("3v3, first to 8"), UBSAssets::Ranked)]
-		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Casual"), TEXT("3v3, not rated"), UBSAssets::Casual)]
-		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Rivals"), *Told, UBSAssets::Rivals)]
-		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Kill House"), TEXT("Co-op waves"), UBSAssets::House)]
-		+ SHorizontalBox::Slot().AutoWidth()[Mode(TEXT("Deathmatch"), TEXT("5 minutes"), UBSAssets::Deathmatch)], 28.f);
+	const FString Place = M ? FString(M->Name) : FString();
+	TSharedRef<SVerticalBox> Right = SNew(SVerticalBox);
+	Right->AddSlot().AutoHeight()
+	[
+		SNew(SBox).WidthOverride(Wide).HeightOverride(248.f).Clipping(EWidgetClipping::ClipToBounds)
+		[
+			SNew(SBSPress).Hot(FLinearColor::Transparent).Do([this, bHouse]() { if (!bHouse) { Click(); bMaps = !bMaps; } })
+			.Back([Pic, bHouse](FBSPen& P, float Heat) { const float K = 1.f + (bHouse ? 0.f : 0.05f * Heat); P.Pic(Pic, P.S.X * (1.f - K) * 0.5f, P.S.Y * (1.f - K) * 0.5f, P.S.X * K, P.S.Y * K); P.Next(); P.Ramp(0.f, P.S.Y * 0.45f, P.S.X, P.S.Y * 0.55f, BSHex(0x050607, 0.f), BSHex(0x050607, 0.86f), false); })
+			.Front([bHouse, Place](FBSPen& P, float Heat)
+			{
+				P.Say(Place.ToUpper(), 20.f, P.S.Y - 50.f, Get(32.f, C7, 40), Bright);
+				P.Frame(0.f, 0.f, P.S.X, P.S.Y, 1.f, BSHex(0xe3dfd3, 0.16f));
+				if (!bHouse)
+				{
+					// four small squares: there are more
+					for (int32 I = 0; I < 4; ++I) { P.Box(P.S.X - 40.f + (I % 2) * 11.f, P.S.Y - 41.f + (I / 2) * 11.f, 8.f, 8.f, BSMix(BSHex(0xd9d5c8), SandHot, Heat)); }
+					P.Next();
+					P.Frame(0.f, 0.f, P.S.X, P.S.Y, 2.f, BSFade(SandHot, Heat));
+				}
+			})
+			[SNew(SSpacer)]
+		]
+	];
 	if (As && As->PlayMode != UBSAssets::Ranked && As->PlayMode != UBSAssets::Rivals)
 	{
 		TSharedRef<SHorizontalBox> Bots = SNew(SHorizontalBox);
-		static const TCHAR* Names[] = { TEXT("Easy"), TEXT("Normal"), TEXT("Hard") };
+		static const TCHAR* Names[] = { TEXT("EASY BOTS"), TEXT("NORMAL"), TEXT("HARD") };
 		for (int32 I = 0; I < 3; ++I)
 		{
-			Bots->AddSlot().AutoWidth()
+			Bots->AddSlot().FillWidth(1.f)
 			[
-				SNew(SBox).HeightOverride(High).WidthOverride(82.f)
+				SNew(SBox).HeightOverride(48.f)
 				[
-					SNew(SBSPress).HAlign(HAlign_Center).VAlign(VAlign_Center).Lit(BSHex(0xffffff, 0.09f)).On_Lambda([this, I]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->Level == I; })
+					SNew(SBSPress).HAlign(HAlign_Center).VAlign(VAlign_Center).Lit(BSHex(0xffffff, 0.08f)).On_Lambda([this, I]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->Level == I; })
 					.Do([this, I]() { Click(); if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Level = I; } })
-					.Front([this, I](FBSPen& P, float) { const UBSAssets* X = UBSAssets::Get(Owner.Get()); if (X && X->Level == I) { P.Box(0.f, 0.f, P.S.X, 2.f, Sand); } })
-					[Say(Names[I], Get(18.f, C6, 30), Ink)]
+					.Front([this, I](FBSPen& P, float) { const UBSAssets* X = UBSAssets::Get(Owner.Get()); if (X && X->Level == I) { P.Slash(26.f, P.S.Y - 3.f, P.S.X - 26.f, P.S.Y - 8.f, 2.4f, SandHot); } })
+					[Say(Names[I], Get(18.f, C6, 60), Ink)]
 				]
 			];
 		}
-		Put(TEXT("Bots"), Bots, 28.f);
+		Right->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[SNew(SBox).WidthOverride(Wide)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Glass).Padding(0.f)[Bots]]];
 	}
-	Put(TEXT("Map"), SNew(SBox).HeightOverride(High).WidthOverride(318.f)
+	Right->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 	[
-		SNew(SBSPress).VAlign(VAlign_Center).Pad(FMargin(154.f, 0.f, 36.f, 0.f)).Do([this, bHouse]() { if (!bHouse) { Click(); bMaps = !bMaps; } })
-		.Back([Pic](FBSPen& P, float) { P.Pic(Pic, 0.f, 0.f, 139.f, P.S.Y); })
-		.Front([this, bHouse](FBSPen& P, float) { if (!bHouse) { P.Say(bMaps ? TEXT("\u2013") : TEXT("+"), P.S.X - 24.f, 23.f, Get(24.f, C6), Sand, 1); } })
-		[Say(M ? M->Name : TEXT(""), Get(21.f, C6, 30), Ink)]
-	], 28.f);
-	Foot->AddSlot().FillWidth(1.f)[SNew(SSpacer)];
-	Foot->AddSlot().AutoWidth().VAlign(VAlign_Bottom)[Button(TEXT("PLAY"), [this]() { Start(false); }, true, 320.f, High)];
+		SNew(SBox).WidthOverride(Wide).HeightOverride(104.f).Clipping(EWidgetClipping::ClipToBounds)
+		[
+			SNew(SBSPress).Base(Sand).Hot(SandHot).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			.Do([this]() { if (CutT < 0.f) { Click(TEXT("ui_cut")); CutT = 0.f; } })
+			.Front([this](FBSPen& P, float Heat)
+			{
+				// light runs over it now and then, always along the same slope
+				const float T = FMath::Fmod(TimeT, 5.5f) / 0.9f;
+				if (T < 1.f) { const float X = FMath::Lerp(-120.f, P.S.X + 120.f, T); for (int32 I = 0; I < 5; ++I) { P.Slash(X - 26.f + I * 9.f, P.S.Y + 20.f, X + 26.f + I * 9.f, -20.f, 10.f, BSHex(0xffffff, 0.055f)); } }
+				P.Frame(0.f, 0.f, P.S.X, P.S.Y, 2.f, BSHex(0xfff0cf, 0.25f + 0.55f * Heat));
+			})
+			[Say(TEXT("PLAY"), Get(52.f, C7, 160), Night)]
+		]
+	];
+	TSharedRef<SHorizontalBox> Foot = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
+		[
+			SNew(SBSModes).Modes(Modes).On([this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->PlayMode : 0; })
+			.Do([this](int32 Id)
+			{
+				UBSAssets* X = UBSAssets::Get(Owner.Get());
+				if (!X || X->PlayMode == Id) { return; }
+				Click(TEXT("ui_switch"));
+				X->PlayMode = Id;
+				if (Id == UBSAssets::Ranked && !FBSMap::IsRanked(X->MapId)) { X->MapId = TEXT("dunes"); Owner->ShowMap(); }
+				if (Id == UBSAssets::Rivals && X->MapId == TEXT("duel")) { X->MapId = TEXT("dunes"); Owner->ShowMap(); }
+				Go(Play);
+			})
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[SNew(SSpacer)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)[Right];
 
 	TArray<W> Cards;
 	for (const FBSMap::FEntry& E : FBSMap::All())
@@ -701,11 +864,11 @@ SBSMenu::W SBSMenu::PagePlay()
 		]);
 	}
 	return SNew(SOverlay)
-		+ SOverlay::Slot().VAlign(VAlign_Bottom)[Foot]
+		+ SOverlay::Slot().VAlign(VAlign_Bottom)[SNew(SBox).Visibility_Lambda([this]() { return bMaps ? EVisibility::Hidden : EVisibility::SelfHitTestInvisible; })[Foot]]
 		+ SOverlay::Slot()
 		[
 			// a press beside the list closes it
-			SNew(SBox).Visibility_Lambda([this]() { return bMaps ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }).Padding(FMargin(0.f, 0.f, 0.f, 108.f))
+			SNew(SBox).Visibility_Lambda([this]() { return bMaps ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }).Padding(FMargin(0.f))
 			[
 				SNew(SOverlay)
 				+ SOverlay::Slot()[SNew(SBSPress).Hot(FLinearColor::Transparent).Do([this]() { bMaps = false; })[SNew(SSpacer)]]
@@ -1234,9 +1397,18 @@ void SBSMenu::Tick(const FGeometry& G, const double Now, const float Dt)
 	const float D = FMath::Min(Dt, 0.05f);
 	PageT += D;
 	OverT += D;
+	TimeT += D;
+	if (UBSAssets* X = UBSAssets::Get(Owner.Get()))
+	{
+		if (!X->bIntroOn && X->RevealT < 60.f) { X->RevealT += D; }
+		const float In = X->bIntroOn ? 0.f : FMath::Clamp((X->RevealT - 0.95f) / 0.4f, 0.f, 1.f);
+		Bar_->SetRenderOpacity(In);
+		Risen = In;
+	}
+	if (CutT >= 0.f) { CutT += D; if (CutT > 0.46f && !bCut) { bCut = true; Start(false); return; } if (CutT > 3.f) { CutT = -1.f; bCut = false; } }
 	Veil = FMath::FInterpTo(Veil, Tab == Play ? 0.f : 1.f, D, 11.f);
 	if (FMath::Abs(Veil - (Tab == Play ? 0.f : 1.f)) < 0.01f) { Veil = Tab == Play ? 0.f : 1.f; }
-	Page->SetRenderOpacity(FMath::Clamp(PageT / 0.18f, 0.f, 1.f));
+	Page->SetRenderOpacity(FMath::Clamp(PageT / 0.18f, 0.f, 1.f) * Risen);
 	Over->SetRenderOpacity(FMath::Clamp(OverT / 0.16f, 0.f, 1.f));
 	if (const UBSProfile* P = UBSProfile::Get(Owner.Get()))
 	{
@@ -1601,6 +1773,7 @@ SBSMenu::W SBSMenu::SetVideo()
 	A.Add(Choice(TEXT("Frame limit"), { TEXT("60"), TEXT("144"), TEXT("240"), TEXT("None") }, [Gs]() { const float F = Gs ? Gs->GetFrameRateLimit() : 0.f; return F < 1.f || F > 250.f ? 3 : F < 100.f ? 0 : F < 200.f ? 1 : 2; }, [Gs](int32 V) { static const float K[] = { 60.f, 144.f, 240.f, 0.f }; if (Gs) { Gs->SetFrameRateLimit(K[V]); Gs->ApplySettings(false); } }));
 	A.Add(Slide(TEXT("Field of view"), [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Fov : 70.f; }, [this](float V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Fov = FMath::RoundToFloat(V); } }, 60.f, 90.f));
 	A.Add(Choice(TEXT("Frame rate and ping"), { TEXT("Hide"), TEXT("Show") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->bFps ? 1 : 0; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->bFps = V == 1; } }));
+	A.Add(Choice(TEXT("Opening"), { TEXT("Short"), TEXT("Once a day"), TEXT("Full") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Intro : 1; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Intro = V; } }));
 	B.Add(Choice(TEXT("All graphics"), Steps, [Gs]() { return Gs ? Gs->GetOverallScalabilityLevel() : 3; }, [Gs](int32 V) { if (Gs) { const float R = Gs->GetResolutionScaleNormalized(); Gs->SetOverallScalabilityLevel(V); Gs->SetResolutionScaleNormalized(R); Gs->ApplySettings(false); } }));
 	B.Add(Choice(TEXT("Lighting"), Steps, Quality(&UGameUserSettings::GetGlobalIlluminationQuality), [Gs](int32 V) { if (Gs) { Gs->SetGlobalIlluminationQuality(V); Gs->SetReflectionQuality(V); Gs->ApplySettings(false); } }));
 	B.Add(Choice(TEXT("Shadows"), Steps, Quality(&UGameUserSettings::GetShadowQuality), SetQ(&UGameUserSettings::SetShadowQuality)));

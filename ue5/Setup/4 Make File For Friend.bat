@@ -1,5 +1,5 @@
 @echo off
-title Block Strike UE5 - file for a friend
+title Scarline - file for a friend
 call "%~dp0_where.bat"
 if not defined UE pause & exit /b 1
 set "OUT=%PROJ%\ForFriend"
@@ -16,6 +16,7 @@ if errorlevel 1 (
   if not defined BSCHAIN pause
   exit /b 1
 )
+copy /y "%OUT%\Windows\BlockStrike.exe" "%OUT%\Windows\Scarline.exe" >nul
 echo Adding the Epic keys and working out the update...
 if not exist "%OUT%\Windows\BlockStrikeUE\Content\Online" mkdir "%OUT%\Windows\BlockStrikeUE\Content\Online"
 copy /y "%PROJ%\Content\Online\EpicKeys.ini" "%OUT%\Windows\BlockStrikeUE\Content\Online\epic.key" >nul
@@ -25,12 +26,12 @@ del "%PROJ%\Saved\release.txt" 2>nul
 findstr /c:"Failed to compile Material" "%PROJ%\Saved\package_log.txt" > "%PROJ%\Saved\bad_materials.txt" && echo Some materials failed. Tell Claude "bad materials".
 if not exist "%PROJ%\Saved\release.txt" echo The update could not be made. Tell Claude "release failed".
 echo Zipping...
-del "%OUT%\BlockStrike.zip" 2>nul
+del "%OUT%\BlockStrike.zip" "%OUT%\Scarline.zip" 2>nul
 pushd "%OUT%"
-tar -a -c -f BlockStrike.zip --exclude "*.pdb" --exclude "Manifest_*.txt" Windows
+tar -a -c -f Scarline.zip --exclude "*.pdb" --exclude "Manifest_*.txt" Windows
 popd
 echo.
-echo Done: %OUT%\BlockStrike.zip
+echo Done: %OUT%\Scarline.zip
 if defined BSCHAIN exit /b 0
 explorer "%OUT%"
 pause

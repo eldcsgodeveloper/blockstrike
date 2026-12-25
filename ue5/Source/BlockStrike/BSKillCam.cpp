@@ -126,7 +126,7 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 	}
 	ReloadT = M.bReload ? ReloadT + Dt : 0.f;
 	FBSMotion X;
-	X.bCT = M.Team == 1; X.bGround = M.bGround; X.bCrouch = M.bCrouch;
+	X.bCT = M.Team == 1; X.bGround = M.bGround; X.bCrouch = M.bCrouch; X.bBusy = M.bBusy;
 	X.Pitch = float(FRotator::NormalizeAxis(M.Look.Pitch)); X.Yaw = float(M.Look.Yaw);
 	X.Vel = V;
 	X.Item = FMath::Min<int32>(M.Held, BSGuns::Num - 1);

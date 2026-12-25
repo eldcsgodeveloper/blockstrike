@@ -1,5 +1,5 @@
 @echo off
-title Block Strike UE5 - update test
+title Scarline - update test
 rem Makes this version, makes the next one from Setup\Next, waits until Claude has put it on GitHub, then lets the older copy update itself.
 call "%~dp0_where.bat"
 set BSCHAIN=1

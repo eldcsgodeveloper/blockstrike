@@ -17,7 +17,7 @@ struct FBSMan
 	FVector P = FVector::ZeroVector;
 	FRotator Look = FRotator::ZeroRotator;
 	uint8 Held = 0, Team = 0, Shots = 0, Scope = 0;
-	bool bCrouch = false, bDead = false, bGround = true, bReload = false;
+	bool bCrouch = false, bDead = false, bGround = true, bReload = false, bBusy = false;
 	FString Finish;
 };
 

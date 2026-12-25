@@ -10,7 +10,7 @@ for %%Z in ("%PROJ%\Setup\Parts\*.zip") do (
   tar %TARF% "%%~fZ" -C "%PROJ%" && del "%%~fZ"
 )
 echo [1/3] Compiling the game code. The first time takes several minutes.
-call "%UE%\Engine\Build\BatchFiles\Build.bat" BlockStrikeEditor Win64 Development -Project="%PROJ%\BlockStrikeUE.uproject" -WaitMutex > "%PROJ%\Saved\build_log.txt" 2>&1
+call "%UE%\Engine\Build\BatchFiles\Build.bat" BlockStrikeEditor Win64 Development -Project="%PROJ%\BlockStrikeUE.uproject" -WaitMutex -NoUBA > "%PROJ%\Saved\build_log.txt" 2>&1
 if errorlevel 1 (
   echo compile failed> "%PROJ%\Saved\build_result.txt"
   echo.

@@ -39,6 +39,7 @@ private:
 	void Go(int32 Tab);
 	void Shut();
 	W Top();
+	void Banner(struct FBSPen& P) const;
 	W Code();
 	FString Word() const;
 	W PagePlay();
@@ -90,6 +91,10 @@ private:
 	FString Slot = TEXT("ak"), Case, CaseWas;
 	bool bMaps = false, bOver = false;
 	/** Since the page and the overlay came up; how far the map has stepped back; the coins as they are being counted. */
+	TSharedPtr<SBox> Bar_;
+	/** Into a match: since the press on PLAY, or -1. How much of the menu has come up after the opening. */
+	float CutT = -1.f, TimeT = 0.f, Risen = 1.f;
+	bool bCut = false;
 	float PageT = 0.f, OverT = 0.f, Veil = 0.f, Purse = -1.f;
 	/** The finish about to be put on the market, and its price. */
 	FString Selling;

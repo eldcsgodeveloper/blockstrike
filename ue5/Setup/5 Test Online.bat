@@ -1,5 +1,5 @@
 @echo off
-title Block Strike UE5 - online test
+title Scarline - online test
 call "%~dp0_where.bat"
 if not defined UE pause & exit /b 1
 echo Two copies of the game open side by side, play each other for two minutes and close by themselves.

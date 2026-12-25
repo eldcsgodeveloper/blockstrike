@@ -1,6 +1,8 @@
-# Block Strike in Unreal Engine 5.9
+# Scarline (Unreal Engine 5.9)
 
-A separate game from the browser one. The owner's copy lives in `D:\Games\BlockStrikeUE`; this folder is its source, without the models and textures.
+Called Block Strike UE5 until 1.5.0. A separate game from the browser one, which keeps the old name.
+
+The new name is only what people see: window title, menu, icon, `Scarline.exe` (a copy of the starter `BlockStrike.exe`) and `Scarline.zip`. The module, `BlockStrike.exe`, the save folder, the ini section and the Epic names must stay as they are, or profiles, updates and lobbies break. The owner's copy lives in `D:\Games\BlockStrikeUE`; this folder is its source, without the models and textures.
 
 - `Source/BlockStrike`: all C++, no blueprints.
   - `BSMovement` Source-style movement, `BSCharacter` the soldier (shots, wallbangs, throws, pick-ups), `BSRig` first-person hands and weapon played from `Content/Data/VM`, `BSAnim` soldier animation.
@@ -12,7 +14,7 @@ A separate game from the browser one. The owner's copy lives in `D:\Games\BlockS
 - `Setup/build_map.py` runs inside Unreal and imports `Import/` in stages. Writes `Saved/import_report.json`.
 - `tools/code.sh "<stages>" "<maps>"` packs code for the owner's PC. `Setup/2 Build Game.bat` unpacks `Setup/Parts/*.zip`, compiles, runs the stages and takes pictures into `Saved/Shots`. A map with `+` in the list is a 100-second bot match at three times speed, logged as `Block Strike: ...` in `Saved/shots_log.txt`.
 - `Setup/5 Test Online.bat` runs two copies that play each other over the local network and write `Saved/net_host.txt` and `net_join.txt`.
-- `Setup/4 Make File For Friend.bat` packages it into `ForFriend/BlockStrike.zip` (about three minutes after the first time). The zip holds the owner's Epic keys. Always open the packaged game afterwards: engine files that the code asks for by name (`/Engine/EngineSky`, `BasicShapes`, `EngineFonts`) are only packed because `DefaultGame.ini` lists them, and the sky was missing without that.
+- `Setup/4 Make File For Friend.bat` packages it into `ForFriend/Scarline.zip` (about eight minutes). `7 Test Packed Game` then plays it by itself and leaves pictures in `Saved/Packed`. The zip holds the owner's Epic keys. Always open the packaged game afterwards: engine files that the code asks for by name (`/Engine/EngineSky`, `BasicShapes`, `EngineFonts`) are only packed because `DefaultGame.ini` lists them, and the sky was missing without that.
 - `Content/Online/EpicKeys.ini` holds the owner's Epic keys on his PC. Never commit the filled-in file.
 
 Notes from the first builds:
@@ -80,3 +82,6 @@ Notes from the first builds:
 - Desert towns: `AREAS` in `tools/kit/desert.py` gives each part of town its wall colours and cloth colour; one house in four keeps its broken plaster, `calm()` makes the rest plain.
 - Players: `M_Wear` adds a little own light and a thin edge in the side's colour beyond 3.5 m (`SeeK`, `SeeE`, `See`). T wears dark red and charcoal, CT blue-grey.
 - Tour suffix `map-see` photographs both sides and an empty wall at twelve places; `tools/measure/see.py <folder>` says how much of each outline stands clear. Run it after changing light, walls or clothes.
+- Opening film (`BSIntro`, 1.5.0): plays `Content/Movies/intro.mp4` once a day and `intro_short.mp4` otherwise (setting Video > Opening), sounds `ui_opening_0` and `ui_opening_short_0`. Any key skips. Its last picture is exactly the menu's own logo (`SBSMenu::Banner`), so the menu can cut the dark open along the logo's line: change `tools/reel/logo.py`, the title and the menu's numbers together. `-BSIntroFull` always plays the long one.
+- Making the film: `Content/Data/reel.json` is the script (cameras, stand-ins, shots, slow motion). Tour map `dunes-reel` films it at a fixed 60 pictures a second into `Saved/Shots/reel_*.mjpg` (`BSReel.cpp`; needs no rebuild for a changed script). Stage those, then in `tools/reel`: `events.py` works out when every shot, step and beep happens, `cut.py` edits, grades and writes both films (`cut.py check` makes a contact sheet), `score.py` writes the sound. Then stages `sounds snd:ui_opening`. Tour map `dunes-intro` photographs the opening inside the game.
+- Menu (1.5.0): tabs along the top, modes bottom left, map and Play bottom right. Everything selected is underlined by the tilted line of the logo (`BSTilt`). Starting a match closes the screen along the same line (`CutT`, sound `ui_cut`).

@@ -15,6 +15,9 @@ inline FLinearColor BSFade(FLinearColor C, float A) { C.A *= A; return C; }
 /** Between two colours, by eye and not by light. */
 inline FLinearColor BSMix(const FLinearColor& A, const FLinearColor& B, float K) { FLinearColor R = A + (B - A) * K; return R; }
 
+/** The slope of the line through the game's name, in radians: every cut in the menu follows it. */
+constexpr float BSTilt = -0.0593412f;
+
 /** Draws on a widget in its own pixels. */
 struct FBSPen
 {
@@ -49,6 +52,25 @@ struct FBSPen
 	{
 		const float W = Align ? Wide(T, F) : 0.f;
 		FSlateDrawElement::MakeText(Out, Layer, G.ToPaintGeometry(FVector2f(4000.f, 200.f), FSlateLayoutTransform(FVector2f(X - W * 0.5f * Align, Y))), T, F, ESlateDrawEffect::None, BSFade(C, Alpha));
+	}
+	/** A smooth line at any slope. */
+	void Slash(float X0, float Y0, float X1, float Y1, float T, const FLinearColor& C)
+	{
+		TArray<FVector2f> L;
+		L.Add(FVector2f(X0, Y0)); L.Add(FVector2f(X1, Y1));
+		FSlateDrawElement::MakeLines(Out, Layer, G.ToPaintGeometry(), MoveTemp(L), ESlateDrawEffect::None, BSFade(C, Alpha), true, T);
+	}
+	/** Letters drawn at another size without making new ones: they can grow smoothly. */
+	void SayScaled(const FString& T, float X, float Y, float K, const FSlateFontInfo& F, const FLinearColor& C)
+	{
+		FSlateDrawElement::MakeText(Out, Layer, G.ToPaintGeometry(FVector2f(4000.f, 200.f), FSlateLayoutTransform(K, FVector2f(X, Y))), T, F, ESlateDrawEffect::None, BSFade(C, Alpha));
+	}
+	/** Everything above or below the scar's line through (X, Y): the cut that opens and closes the screen. */
+	void Half(float X, float Y, float Gap, bool bUpper, const FLinearColor& C)
+	{
+		const float W = S.X * 1.5f, H = S.Y * 1.3f;
+		const FVector2f At(X - W * 0.5f, bUpper ? Y - Gap - H : Y + Gap);
+		FSlateDrawElement::MakeRotatedBox(Out, Layer, G.ToPaintGeometry(FVector2f(W, H), FSlateLayoutTransform(At)), White(), ESlateDrawEffect::None, BSTilt, TOptional<FVector2D>(FVector2D(W * 0.5f, bUpper ? H + Gap : -Gap)), FSlateDrawElement::RelativeToElement, BSFade(C, Alpha));
 	}
 	void Next() { ++Layer; }
 };
@@ -216,7 +238,7 @@ public:
 			FBSPen P{ G, Out, Top, FVector2f(G.GetLocalSize()), S.GetColorAndOpacityTint().A };
 			const float H = P.S.Y, L = FMath::Max(40.f, H * H / (H + Room));
 			P.Box(P.S.X - 4.f, 0.f, 3.f, H, BSHex(0xffffff, 0.05f));
-			P.Box(P.S.X - 4.f, (H - L) * FMath::Clamp(At / Room, 0.f, 1.f), 3.f, L, BSHex(0xc8b06a, 0.75f));
+			P.Box(P.S.X - 4.f, (H - L) * FMath::Clamp(At / Room, 0.f, 1.f), 3.f, L, BSHex(0xdca548, 0.75f));
 		}
 		return Top + 1;
 	}
@@ -248,9 +270,9 @@ public:
 		FBSPen P{ G, Out, Layer, FVector2f(G.GetLocalSize()), S.GetColorAndOpacityTint().A };
 		const float K = FMath::Clamp((Get() - Lo) / FMath::Max(1e-4f, Hi - Lo), 0.f, 1.f), X = 9.f + (P.S.X - 18.f) * K, Y = P.S.Y * 0.5f, R = HasMouseCapture() || IsHovered() ? 9.f : 7.f;
 		P.Box(0.f, Y - 2.f, P.S.X, 4.f, BSHex(0xffffff, 0.14f));
-		P.Box(0.f, Y - 2.f, X, 4.f, BSHex(0xc8b06a));
+		P.Box(0.f, Y - 2.f, X, 4.f, BSHex(0xdca548));
 		P.Next();
-		P.Pic(&Dot, X - R, Y - R, R * 2.f, R * 2.f, BSHex(0xe6d08e));
+		P.Pic(&Dot, X - R, Y - R, R * 2.f, R * 2.f, BSHex(0xf2c777));
 		return Layer + 1;
 	}
 	virtual FReply OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override { if (E.GetEffectingButton() != EKeys::LeftMouseButton) { return FReply::Unhandled(); } To(G, E); return FReply::Handled().CaptureMouse(SharedThis(this)); }

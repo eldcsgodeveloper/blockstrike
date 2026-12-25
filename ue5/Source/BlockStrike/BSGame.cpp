@@ -1,4 +1,5 @@
 #include "BSGame.h"
+#include "BSIntro.h"
 #include "ImageUtils.h"
 #include "GameFramework/HUD.h"
 #include "Camera/CameraActor.h"
@@ -1506,8 +1507,10 @@ void ABSPlayerController::BeginPlay()
 					As->bFilm = One.RemoveFromEnd(TEXT("$"));
 					As->bCards = One.RemoveFromEnd(TEXT("="));
 					As->bSee = One.RemoveFromEnd(TEXT("-see"));
+					As->bReel = One.RemoveFromEnd(TEXT("-reel"));
+					As->bOpening = One.RemoveFromEnd(TEXT("-intro"));
 					As->bPages = One.RemoveFromEnd(TEXT("!"));
-					As->bInMatch = !One.RemoveFromEnd(TEXT("#")) && !As->bPages;
+					As->bInMatch = !One.RemoveFromEnd(TEXT("#")) && !As->bPages && !As->bOpening;
 					// always from the start: the level that is open now is only the menu's
 					{
 						As->MapId = One;
@@ -1518,6 +1521,7 @@ void ABSPlayerController::BeginPlay()
 			}
 		}
 		ToggleMenu(!(As && As->bInMatch));
+		if (As && !As->bInMatch && (!bShots || (As->bOpening && As->Tour >= 0))) { BSIntro::Begin(this); }
 		UBSOnline* On = UBSOnline::Get(this);
 		if (As && As->bHosting && On)
 		{
@@ -1556,6 +1560,7 @@ void ABSPlayerController::LoadMouse()
 		As->Fov = FMath::Clamp(As->Fov, 60.f, 90.f);
 		GConfig->GetBool(TEXT("BlockStrike"), TEXT("ShowFps"), As->bFps, BSSave::Ini());
 		GConfig->GetBool(TEXT("BlockStrike"), TEXT("WheelJumps"), As->bWheelJumps, BSSave::Ini());
+		GConfig->GetInt(TEXT("BlockStrike"), TEXT("Intro"), As->Intro, BSSave::Ini());
 		As->SetVolume(FMath::Clamp(V, 0.f, 1.f));
 	}
 	Rifle = FMath::Clamp(Rifle, 0, int32(BSGuns::R700));
@@ -1581,6 +1586,7 @@ void ABSPlayerController::SaveMouse() const
 		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Fov"), As->Fov, BSSave::Ini());
 		GConfig->SetBool(TEXT("BlockStrike"), TEXT("ShowFps"), As->bFps, BSSave::Ini());
 		GConfig->SetBool(TEXT("BlockStrike"), TEXT("WheelJumps"), As->bWheelJumps, BSSave::Ini());
+		GConfig->SetInt(TEXT("BlockStrike"), TEXT("Intro"), As->Intro, BSSave::Ini());
 	}
 	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, BSSave::Ini());
 	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Knife"), Knife, BSSave::Ini());
@@ -2008,7 +2014,7 @@ void ABSPlayerController::Spectate(float Dt)
 void ABSPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
-	if (UBSAssets* Lib = Curtain < 0.f && IsLocalController() ? UBSAssets::Get(this) : nullptr)
+	if (UBSAssets* Lib = Curtain < 0.f && IsLocalController() ? UBSAssets::Get(this) : nullptr; Lib && !Lib->bIntroOn)
 	{
 		Lib->WarmStep(0.f); // one thing a frame: the menu, and finishes of men who join
 	}
@@ -2072,6 +2078,21 @@ void ABSPlayerController::PlayerTick(float Dt)
 		{
 			MenuCam(Dt);
 			ShotT += Dt;
+			if (X->bOpening)
+			{
+				// pictures at the beginning, and close together while the name goes to its corner
+				static int32 N = 0;
+				const float At = X->bIntroOn ? N * 0.8f : -1.f;
+				static float Next = 0.f;
+				if (ShotT >= (X->bIntroOn ? At : Next))
+				{
+					Next = ShotT + 0.12f;
+					FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("o_%02d_%s_%03d.png"), N, X->bIntroOn ? TEXT("film") : TEXT("name"), FMath::RoundToInt32(X->RevealT * 100.f)), true, false);
+					++N;
+				}
+				if (!X->bIntroOn && X->RevealT > 2.6f) { UBSAssets::Get(this)->bOpening = false; NextOnTour(); }
+				return;
+			}
 			if (X->bPages)
 			{
 				TickPages();
@@ -2095,7 +2116,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			}
 			return;
 		}
-		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : X && X->bFilm ? TickFilm(Dt) : X && X->bCards ? TickCards(Dt) : X && X->bSee ? TickSee(Dt) : TickShots(Dt);
+		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : X && X->bFilm ? TickFilm(Dt) : X && X->bCards ? TickCards(Dt) : X && X->bSee ? TickSee(Dt) : X && X->bReel ? TickReel(Dt) : TickShots(Dt);
 		return;
 	}
 	const UBSAssets* As = UBSAssets::Get(this);
@@ -2425,8 +2446,10 @@ void ABSPlayerController::NextOnTour()
 		As->bFilm = As->MapId.RemoveFromEnd(TEXT("$"));
 		As->bCards = As->MapId.RemoveFromEnd(TEXT("="));
 		As->bSee = As->MapId.RemoveFromEnd(TEXT("-see"));
+		As->bReel = As->MapId.RemoveFromEnd(TEXT("-reel"));
+		As->bOpening = As->MapId.RemoveFromEnd(TEXT("-intro"));
 		As->bPages = As->MapId.RemoveFromEnd(TEXT("!"));
-		As->bInMatch = !As->MapId.RemoveFromEnd(TEXT("#")) && !As->bPages;
+		As->bInMatch = !As->MapId.RemoveFromEnd(TEXT("#")) && !As->bPages && !As->bOpening;
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
 	}
 	else
@@ -2536,7 +2559,26 @@ void ABSPlayerController::MenuCam(float Dt)
 	const float Sway = FMath::Sin(LensT * 0.11f) * 0.7f;
 	const FVector At(A[0] + A[4] * Sway, A[1] + A[5] * Sway, 1.72f + FMath::Sin(LensT * 0.19f) * 0.05f);
 	const FVector To(A[2] + A[4] * Sway * 0.4f + FMath::Sin(LensT * 0.13f) * 0.3f, A[3] + A[5] * Sway * 0.4f, 1.45f + FMath::Sin(LensT * 0.17f) * 0.06f);
-	Lens->SetActorLocationAndRotation(At * 100.f, (To - At).Rotation());
+	// it leans a little with the mouse, and draws back as the opening parts
+	static FVector2D Lean = FVector2D::ZeroVector;
+	FVector2D Goal = FVector2D::ZeroVector;
+	int32 Vx = 1, Vy = 1;
+	float Mx = 0.f, My = 0.f;
+	GetViewportSize(Vx, Vy);
+	if (!bShots && Vx > 1 && GetMousePosition(Mx, My)) { Goal = FVector2D(FMath::Clamp(Mx / Vx * 2.f - 1.f, -1.f, 1.f), FMath::Clamp(My / Vy * 2.f - 1.f, -1.f, 1.f)); }
+	Lean = FMath::Vector2DInterpTo(Lean, Goal, Dt, 2.2f);
+	const FRotator Base = (To - At).Rotation();
+	const FVector Side = FRotationMatrix(Base).GetScaledAxis(EAxis::Y);
+	Lens->SetActorLocationAndRotation((At + Side * Lean.X * 0.16f - FVector(0.f, 0.f, Lean.Y * 0.05f)) * 100.f, Base + FRotator(-Lean.Y * 0.7f, Lean.X * 1.3f, 0.f));
+	const UBSAssets* As = UBSAssets::Get(this);
+	const float Settle = 1.f - FMath::Pow(1.f - FMath::Clamp((As ? As->RevealT : 9.f) / 2.4f, 0.f, 1.f), 4.f);
+	UCameraComponent* Cam = Lens->GetCameraComponent();
+	Cam->SetFieldOfView(FMath::Lerp(58.f, 76.7f, Settle));
+	FPostProcessSettings& Pp = Cam->PostProcessSettings;
+	Pp.bOverride_DepthOfFieldFocalDistance = Pp.bOverride_DepthOfFieldFstop = Pp.bOverride_DepthOfFieldSensorWidth = true;
+	Pp.DepthOfFieldFocalDistance = float(FVector::Dist(At, To)) * 100.f;
+	Pp.DepthOfFieldFstop = 2.f;
+	Pp.DepthOfFieldSensorWidth = 36.f;
 }
 
 /** Bots play a normal match at the screen's own size while every frame is timed. The log gets the summary and every stutter, with what was going on. */

@@ -298,6 +298,7 @@ private:
 	void TickFilm(float Dt);
 	void TickCards(float Dt);
 	void TickSee(float Dt);
+	void TickReel(float Dt);
 	/** How long the map has been loading behind black; below 0 is over. */
 	float Curtain = 0.f;
 	/** Two copies of the game on one PC play each other and write down what they see. 1 hosts, 2 joins. */
