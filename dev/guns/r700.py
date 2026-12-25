@@ -26,7 +26,7 @@ def build():
     cut(rc, box(362, 376, -9, 30, 30, 18))                                                               # bolt handle notch
     bevel(rc, .5, 2, 40); tag(rc, 'blued', '', 35)
     tag(bevel(cut(plate([[522, -21], [527, -21], [527, 17], [522, 17]], 30), rod(515, 530, 12, ch=.1)), .6), 'steel')   # recoil lug
-    br = ring([[526, 14.5], [527, 15.4], [585, 15.4], [680, 13.2], [1176, 10.6], [1180.4, 10.2], [1181, 9.4], [1179, 6.6], [1178.6, 3.9]], 0, 0, 48); tag(br, 'blued', '', 30)
+    br = ring([[526, 14.5], [527, 15.4], [585, 15.4], [680, 13.2], [1176, 10.6], [1180.4, 10.2], [1181, 9.4], [1179, 6.6], [1178.6, 3.9]], 0, 0, 48); engrave(br, 'BLOCK STRIKE  MOD 700 P', 650, 0, 3.8, -1, 13.4, .8); engrave(br, '.308 WIN', 650, 0, 3.8, 1, 13.4, .8); tag(br, 'blued', '', 30)
     tag(rod(1150, 1178.4, 3.85, 0, 0, 20), 'hole')
     # bolt body with its shroud, fluted knob on a swept handle
     tag(rod(338, 474, 8.9, 0, 0, 36), 'stainless', 'bolt'); tag(bevel(box(440, 474, -3, 6, 5, 9.5), 1), 'steel', 'bolt')   # extractor claw

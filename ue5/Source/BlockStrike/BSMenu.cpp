@@ -1081,7 +1081,7 @@ void SBSMenu::Test(const FString& What)
 	else if (Kind == TEXT("slot")) { Slot = Id; Go(Loadout); }
 	else if (Kind == TEXT("market")) { Go(Market); }
 	else if (Kind == TEXT("store")) { Case = Id; Go(Store); }
-	else if (Kind == TEXT("look")) { UBSProfile::Find(Id) ? Inspect(Id) : Inspect(FString(), BSGuns::AK); }
+	else if (Kind == TEXT("look")) { int32 G = 0; for (int32 I = 0; I < BSGuns::HE; ++I) { if (Id == FString(BSGuns::List[I].Key) + TEXT("_")) { G = I; } } UBSProfile::Find(Id) ? Inspect(Id) : Inspect(FString(), G); }
 	else if (const FBSSkin* S = UBSProfile::Find(Id)) { Case = S->Case; OpenCase(Id); }
 }
 

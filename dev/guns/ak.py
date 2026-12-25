@@ -21,7 +21,7 @@ def build():
     # ---- milled receiver: solid sides with the long lightening cut, raised front block ----
     rc = plate([P(570, 765), P(1096, 760), P(1096, 726), P(1140, 726), P(1150, 746), P(1150, 831), P(890, 843), P(580, 858)], 31); bevel(rc, 1.6, 3)
     a, b = P(952, 778), P(1131, 831); both_(lambda s: cut(rc, bevel(slot(a[0], b[0], (a[1]+b[1])/2-.2, 22, 4.4, s*15.7), 1.3, 3, 50)))
-    cut(rc, box(P(612, 0)[0], P(1088, 0)[0], -4, 40, 24)); bevel(rc, .35, 1, 50); tag(rc, 'steel', 'skin', 40)
+    cut(rc, box(P(612, 0)[0], P(1088, 0)[0], -4, 40, 24)); bevel(rc, .35, 1, 50); engrave(rc, 'BS 47047', 482, 2.6, 4.6, -1, 15.5, .4) if 0 else None; engrave(rc, '1956', 312, -9, 5, -1, 15.5, .45); engrave(rc, 'BS 47047', 352, -9, 5, -1, 15.5, .45); engrave(rc, '7.62 X 39', 402, -9, 4, -1, 15.5, .45); engrave(rc, 'AB', 445, -13, 3.6, 1, 15.5, .45); engrave(rc, 'OD', 445, -24, 3.6, 1, 15.5, .45); tag(rc, 'steel', 'skin', 40)
     both_(lambda s: tag(bevel(plate([P(890, 843), P(1150, 831), P(1150, 824), P(890, 836)], 1.4, s*15.8), .5), 'steel', 'skin'))
     for x, y, r in ((757, 836, 3.2), (826, 828, 3.2), (905, 826, 2.6), (606, 838, 2.6), (1118, 754, 3), (680, 838, 2.6)): u, v = P(x, y); both_(lambda s: screw(u, v, s, r, s*15.3, 'pin', 'worn', 1.2))
     # ---- dust cover: sloped back, stepped sides, front cut away over the bolt ----

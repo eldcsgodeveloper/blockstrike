@@ -22,3 +22,5 @@ for m,(t,c) in MOVE.items():
 f=[p for p in glob.glob('/home/claude/ue/BlockStrikeUE/Content/Data/Maps/harbor_night.json')][0]; d=json.load(open(f))
 d['ai']['cthold']['B']=[{'p':[29,11],'l':[13,19]},{'p':[31,17],'l':[13,19]},{'p':[25,5],'l':[13,19]}]
 json.dump(d,open(f,'w'),separators=(',',':'))
+# Foundry's middle posts are reached after the attackers get there: those men go straight to a site instead
+f=D+'foundry.json'; d=json.load(open(f)); d['ai']['cthold']['mid']=[]; json.dump(d,open(f,'w'),separators=(',',':'))

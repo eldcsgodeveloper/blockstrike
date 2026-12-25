@@ -9,7 +9,7 @@ V = lambda y: (322-y)*K
 def build():
     # ---- receiver: moulded polymer, flat sides under a rounded shoulder ----
     rc = plate(T(f, (787, 237), (782, 204), (1000, 203), (1010, 196), (1225, 196))+T(r, (0, 184), (394, 180), ('q', 402, 181, 402, 190), (402, 452), (350, 452), (268, 372), (128, 362), (124, 480), (0, 480))+T(f, (1220, 420), (880, 396), (866, 394), (848, 354)), 50, n=6)
-    cut(rc, exsec([(11, 46), (13, 39.5), (17, 36), (22, 26), (24, 12), (24, -22), (21.5, -32), (17, -60)], 220, 520), op='INTERSECT'); cut(rc, box(400, 462, 6, 24, 14, 20)); bevel(rc, 1.5, 3, 30); tag(rc, 'poly', 'skin', 40)
+    cut(rc, exsec([(11, 46), (13, 39.5), (17, 36), (22, 26), (24, 12), (24, -22), (21.5, -32), (17, -60)], 220, 520), op='INTERSECT'); cut(rc, box(400, 462, 6, 24, 14, 20)); bevel(rc, 1.5, 3, 30); engrave(rc, 'BS G36C', 372, 2, 6, -1, 24, .5); engrave(rc, 'CAL 5.56 MM X 45', 372, -6, 4, -1, 24, .5); engrave(rc, 'BS G36C', 340, -8, 6, 1, 24, .5); tag(rc, 'poly', 'skin', 40)
     tag(rod(396, 466, 9, 14, 11, 28), 'bright'); tag(bevel(box(404, 460, 3, 6, 5, 24), 1), 'poly')                          # bolt in the port, brass deflector ledge
     both(lambda s: tag(bevel(box(r(396, 0)[0], r(0, 0)[0], V(214), V(208), 1.4, s*17.4), .4), 'poly', 'skin'))
     # ---- handguard: ventilated top, side rails, overlapping the receiver on a slant ----

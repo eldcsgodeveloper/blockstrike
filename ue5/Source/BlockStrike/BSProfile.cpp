@@ -56,6 +56,7 @@ namespace
 			double D;
 			S.Coat = O->TryGetNumberField(TEXT("coat"), D) ? float(D) : S.Coat;
 			S.Relief = O->TryGetNumberField(TEXT("rel"), D) ? float(D) : S.Relief;
+			S.Brush = O->TryGetNumberField(TEXT("br"), D) ? float(D) : 0.f;
 			S.Wear = O->TryGetNumberField(TEXT("wear"), D) ? float(D) : S.Wear;
 			if (O->TryGetStringField(TEXT("fx"), S.Fx))
 			{

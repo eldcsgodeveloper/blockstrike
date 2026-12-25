@@ -272,6 +272,7 @@ UMaterialInstanceDynamic* UBSAssets::Finished(const FString& Skin, const FString
 			Kept_->SetScalarParameterValue(TEXT("Relief"), S->bGlow ? 0.f : S->Relief);
 			Kept_->SetScalarParameterValue(TEXT("Glow"), S->bGlow ? 1.f : 0.f);
 			Kept_->SetScalarParameterValue(TEXT("Wear"), S->Wear);
+			Kept_->SetScalarParameterValue(TEXT("Brush"), S->Brush);
 		}
 		D = Kept_;
 	}

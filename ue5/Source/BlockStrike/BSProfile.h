@@ -10,7 +10,7 @@ struct FBSSkin
 {
 	FString Id, Weapon, Name, Rarity, Case;
 	bool bAnim = false, bGen = false;
-	float Coat = 0.4f, Relief = 1.f, Wear = 0.2f;
+	float Coat = 0.4f, Relief = 1.f, Wear = 0.2f, Brush = 0.f;
 	bool bGlow = false;
 	/** A finish that moves: its shader and the numbers it wants. */
 	FString Fx;

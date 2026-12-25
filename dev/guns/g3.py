@@ -22,7 +22,7 @@ def build():
     sec = [(2.6, 38.2), (6.4, 36.4), (8.6, 32.6), (8.6, 28.4), (7, 24.6), (6.6, 22.6), (9.4, 21.4), (14.4, 18.4), (17.4, 13), (18, 7.8), (16.6, 5.6), (16.6, 1.6), (18, -.4), (18, -9), (16.4, -12.5), (15, -18.5)]
     rc = exsec(sec, 236, 527); cut(rc, box(446, 512, .5, 17, 14, 14))
     both(lambda s: cut(rc, bevel(slot(262, 408, 3.6, 4.4, 2.4, s*17.6), .5, 1))); both(lambda s: cut(rc, bevel(slot(420, 520, -5, 3, 1.6, s*18), .4, 1)))
-    bevel(rc, .55, 2, 50); tag(rc, 'steel', 'skin', 34)
+    bevel(rc, .55, 2, 50); engrave(rc, 'BS G3A3   CAL 7.62 X 51', 342, -4.6, 4.4, -1, 18, .45); engrave(rc, 'FMP 0412', 342, -4.6, 4.4, 1, 18, .45); tag(rc, 'steel', 'skin', 34)
     tag(rod(440, 516, 11.5, 7, 3), 'bright'); tag(bevel(box(446, 470, 3, 13, 4, 13.6), 1), 'worn')                               # bolt head in the port
     for u in (300, 352, 404): both(lambda s: tag(ring([[-s*8.2 if s < 0 else 8.2, 1.7], [s*9.1, 1.5]] if s > 0 else [[-9.1, 1.5], [-8.2, 1.7]], 30, 0, 14, 'x', u), 'steel'))  # spot welds
     # cocking tube, its slot and the folding handle on the left, end cap under the front sight

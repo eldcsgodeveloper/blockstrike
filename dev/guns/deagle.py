@@ -33,6 +33,24 @@ def pebble(poly, x, side, step=1.2, h=.95):
         for t in (((i, j), (i+1, j), (i+o, j+1)), ((i, j), (i+o, j+1), (i+o-1, j+1))):
             if all(q in ix for q in t): F.append([ix[q] for q in t][::1 if side < 0 else -1])
     o = mesh(Vv, F); return o
+def chequer(poly, x, side, step=1.75, h=.75):
+    """cut diamonds inside an outline: rows of small sharp pyramids"""
+    P = curve(poly, 10); us = [p[0] for p in P]; vs = [p[1] for p in P]
+    def ins(u, v):
+        c = False; j = len(P)-1
+        for i in range(len(P)):
+            if (P[i][1] > v) != (P[j][1] > v) and u < (P[j][0]-P[i][0])*(v-P[i][1])/(P[j][1]-P[i][1])+P[i][0]: c = not c
+            j = i
+        return c
+    Vv, F = [], []; du, dv = step, step*1.5; j = 0; v = min(vs)
+    while v < max(vs):
+        u = min(us)+(j % 2)*du/2
+        while u < max(us):
+            C = [(u-du/2, v), (u, v+dv/2), (u+du/2, v), (u, v-dv/2)]
+            if all(ins(*c) for c in C): n = len(Vv); Vv += [(a, -(x-side*.12), b) for a, b in C]+[(u+(a-u)*.24, -(x+side*h), v+(b-v)*.24) for a, b in C]; F += [[n+q, n+(q+1) % 4, n+4+(q+1) % 4, n+4+q][::1 if side < 0 else -1] for q in range(4)]+[[n+4, n+5, n+6, n+7][::1 if side < 0 else -1]]
+            u += du
+        v += dv/2; j += 1
+    me = bpy.data.meshes.new('ch'); me.from_pydata(Vv, [], F); return link(me, 'ch')
 def build():
     # ---- slide: slab-sided rear with the raised chamber hood, and the long low arms that run forward beside the barrel ----
     rear = plate(Q((482, 161), (512, 83), (576, 83), ('q', 582, 82, 588, 71), ('q', 590, 69, 594, 69), (672, 69), (672, 161)), 32, n=8)
@@ -46,7 +64,7 @@ def build():
     cut(rear, bevel(box(U(606), U(700), V(98), V(50), 26, 13.5), 1.6, 3))                 # ejection port, open to the right and top
     tag(rear, 'stainless', 'skin slide', 34)
     arm = inter(plate(Q((668, 100), (676, 108), ('q', 684, 114, 696, 114.5), (952, 114.5), (952, 157.5), (668, 161)), 40, n=8), exsec([(15.9, V(90)), (15.9, V(134)), (11.6, V(158)), (11.6, V(170))], U(660), U(960)))
-    cut(arm, exsec([(11.9, V(80)), (11.9, V(150))], U(664), U(960))); bevel(arm, .7, 2, 28); tag(arm, 'stainless', 'skin slide', 30)
+    cut(arm, exsec([(11.9, V(80)), (11.9, V(150))], U(664), U(960))); bevel(arm, .7, 2, 28); engrave(arm, 'BLOCK STRIKE  .50 AE', U(810), V(124.3), 5.2, -1, 15.9, .5); engrave(arm, 'BS-50   SER 38146', U(830), V(124.3), 4.4, 1, 15.9, .5); tag(arm, 'stainless', 'skin slide', 30)
     tag(exsec([(11.6, V(118)), (11.6, V(156))], U(600), U(948)), 'hole')
     # ---- barrel: round chamber, scooped shoulders, ventilated rail, slab flanks that lean in towards the top, slanted muzzle ----
     ch = rod(U(604), U(800), 11.7, B, 0, 56, ch=.8); tag(ch, 'stainless', 'skin', 50)
@@ -104,9 +122,9 @@ def build():
     G = Q((519, 166), (561, 166), (565, 184), (604, 186), ('q', 611, 188, 611, 200), ('q', 610, 214, 606, 226), ('q', 602, 300, 598, 370), ('q', 540, 361, 471, 373), ('q', 463, 372, 466, 356), ('q', 468, 338, 484, 314), ('q', 512, 266, 517, 236), ('q', 520, 200, 519, 166))
     for s in (-1, 1):
         g = plate(G, 5.2, s*14.6, n=12); bevel(g, 2.1, 4, 26); tag(g, 'rubber', '', 60)
-        pebble(Q((529, 212), ('q', 560, 200, 598, 206), ('q', 600, 230, 597, 262), (584, 262), ('q', 570, 252, 556, 258), (536, 280), (506, 304), ('q', 528, 260, 529, 212)), s*17.15, s); tag(bpy.context.view_layer.objects.active if False else bpy.context.scene.collection.objects[-1], 'rubber', '', 180)
-        pebble(Q((596, 268), ('q', 593, 320, 590, 362), ('q', 540, 353, 478, 364), ('q', 474, 354, 482, 342), (512, 326), (566, 292), ('q', 580, 284, 582, 270)), s*17.15, s); tag(bpy.context.scene.collection.objects[-1], 'rubber', '', 180)
-        md = ring([[16, 8.4], [17.4, 8.4], [17.9, 7.8]] if s > 0 else [[-17.9, 7.8], [-17.4, 8.4], [-16, 8.4]], V(280), 0, 36, 'x', U(560)); tag(md, 'rubber', '', 30)
+        chequer(Q((529, 212), ('q', 560, 200, 598, 206), ('q', 600, 230, 597, 262), (584, 262), ('q', 570, 252, 556, 258), (536, 280), (506, 304), ('q', 528, 260, 529, 212)), s*17.15, s); tag(bpy.context.view_layer.objects.active if False else bpy.context.scene.collection.objects[-1], 'rubber', '', 180)
+        chequer(Q((596, 268), ('q', 593, 320, 590, 362), ('q', 540, 353, 478, 364), ('q', 474, 354, 482, 342), (512, 326), (566, 292), ('q', 580, 284, 582, 270)), s*17.15, s); tag(bpy.context.scene.collection.objects[-1], 'rubber', '', 180)
+        md = ring([[16, 8.4], [17.4, 8.4], [17.9, 7.8]] if s > 0 else [[-17.9, 7.8], [-17.4, 8.4], [-16, 8.4]], V(280), 0, 36, 'x', U(560)); tag(md, 'rubber', '', 30); lt = letters('BS', U(560), V(280), 7.4, s, 17.7, .55); tag(lt, 'dsteel', '', 30); tag(ring([[17.6, 7.6], [18.3, 7.6], [18.3, 6.9], [17.6, 6.9]] if s > 0 else [[-17.6, 7.6], [-18.3, 7.6], [-18.3, 6.9], [-17.6, 6.9]], V(280), 0, 44, 'x', U(560)), 'dsteel', '', 30)
         screw(U(489), V(321), s, 2.6, s*16.9, 'slot', 'dsteel', .9)
     # ---- magazine ----
     mb = plate(Q((501, 394), (621, 393), (624, 400), ('q', 622, 404, 616, 404), (504, 404), ('q', 499, 402, 501, 394)), 23); bevel(mb, 1.3, 2); tag(mb, 'dsteel', 'mag')

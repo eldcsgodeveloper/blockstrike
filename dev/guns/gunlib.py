@@ -88,6 +88,20 @@ def tag(o, mat, flags='', ang=38):
     o.data.shade_smooth(); mod(o, 'TRIANGULATE', quad_method='BEAUTY'); PARTS.append((o, mat, flags, ang)); return o
 def both(f, *a, **k):
     for s in (-1, 1): f(s, *a, **k)
+def narrow(o, f):
+    """thins a part across: f(u, v) = how much of its width is left there"""
+    for p in o.data.vertices: p.co.y *= f(p.co.x, p.co.z)
+    return o
+ease = lambda a, b, t: (lambda q: q*q*(3-2*q))(min(1., max(0., (t-a)/(b-a))))
+def dice(o, u):
+    """splits long faces at each u, so a part can be bent or thinned"""
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    for c in u: bmesh.ops.bisect_plane(bm, geom=bm.verts[:]+bm.edges[:]+bm.faces[:], plane_co=(c, 0, 0), plane_no=(1, 0, 0))
+    bm.to_mesh(o.data); bm.free(); return o
+def diceV(o, v):
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    for c in v: bmesh.ops.bisect_plane(bm, geom=bm.verts[:]+bm.edges[:]+bm.faces[:], plane_co=(0, 0, c), plane_no=(0, 0, 1))
+    bm.to_mesh(o.data); bm.free(); return o
 def screw(u, v, side, r=3.5, x=0, kind='slot', mat='steel', h=1.4, axis='x'):
     o = ring([[0, r], [h-.4, r], [h, r-.4]], v, x, 20, 'x', u) if side > 0 else ring([[-h, r-.4], [-h+.4, r], [0, r]], v, x, 20, 'x', u)
     t = plate([[u-r*1.2, v-.45], [u+r*1.2, v-.45], [u+r*1.2, v+.45], [u-r*1.2, v+.45]], 1.6, x+side*h) if kind == 'slot' else ring([[-1, r*.55], [1, r*.55]], v, x+side*h, 6, 'x', u)
@@ -105,6 +119,18 @@ def knurl(a, b, r, n, v=0, x=0, axis='u', at=0, d=.7):
         if L > r-.4 and L > .1:
             t = math.atan2(*[q[k] for k in range(3) if k != ax]); p.co -= q/L*(d if math.cos(t*n) < 0 else 0)
     return o
+FONT = '/home/claude/ue/BlockStrikeUE/Content/Data/Fonts/Barlow_600SemiBold.ttf'
+def letters(txt, u, v, size, side, face, depth=.35, out=False, rot=0):
+    """raised letters as a solid, standing across the side of a part at x = side*face; read along the gun from the side they are on. u, v: the middle"""
+    c = bpy.data.curves.new('t', 'FONT'); c.body = txt; c.size = size*1.42; c.align_x = 'CENTER'; c.align_y = 'CENTER'; c.extrude = depth; c.resolution_u = 2
+    if os.path.exists(FONT): c.font = bpy.data.fonts.load(FONT, check_existing=True)
+    o = link(c, 't'); bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(o); q = link(me, 't')
+    a = math.radians(rot); M = Matrix(((side, 0, 0, 0), (0, 0, -side, 0), (0, 1, 0, 0), (0, 0, 0, 1))) @ Matrix.Rotation(a, 4, 'Z'); me.transform(Matrix.Translation((u, -side*(face-(0 if out else 0)), v)) @ M)
+    bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); return q
+def engrave(o, txt, u, v, size, side, face, depth=.35, rot=0):
+    n = len(o.data.polygons); b = o.copy(); b.data = o.data.copy(); cut(o, letters(txt, u, v, size, side, face, depth, rot=rot))
+    if len(o.data.polygons) < n*.7: print('engraving failed', txt); o.data = b.data
+    bpy.data.objects.remove(b); return o
 # ---------- finishing: shared layout, baked masks and export ----------
 def finish(name, out, px=1024, samples=48, lod=3500):
     objs = []
@@ -139,7 +165,7 @@ def finish(name, out, px=1024, samples=48, lod=3500):
     import cv2; os.makedirs(out, exist_ok=True); b = (np.clip(a, 0, 1)*255).astype(np.uint8); b = cv2.bilateralFilter(b, 5, 18, 2); cv2.imwrite(f'{out}/{name}.webp', b[..., ::-1], [cv2.IMWRITE_WEBP_QUALITY, 90])
     write(J, name, f'{out}/{name}.glb'); full = len(J.data.polygons)
     if lod: mod(J, 'DECIMATE', ratio=min(1, lod/full), use_collapse_triangulate=True); write(J, name, f'{out}/{name}_far.glb')
-    print(name, 'triangles', full, 'far', len(J.data.polygons), [os.path.getsize(f'{out}/{name}{s}')//1024 for s in ('.glb', '_far.glb', '.webp')], 'KB'); return J
+    print(name, 'triangles', full, 'far', len(J.data.polygons), [os.path.getsize(f'{out}/{name}{s}')//1024 for s in ('.glb', '_far.glb', '.webp') if os.path.exists(f'{out}/{name}{s}')], 'KB'); return J
 def write(J, name, path):
     me = J.data; n = len(me.loops); me.calc_loop_triangles()
     co = np.empty(len(me.vertices)*3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
