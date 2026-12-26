@@ -11,6 +11,9 @@ MAN['materials'].update(MAPS['materials'])
 VM = json.load(open(IMP + 'vm.json')) if os.path.exists(IMP + 'vm.json') else {'materials': {}, 'files': [], 'arms': []}
 MAN['materials'].update({k: dict(color=c, rough=r, metal=m, vc=False, em=[0, 0, 0], ns=1, clear=0, two=False, mode='opaque', win=False, opacity=1) for k, c, r, m in (('V_cut_1', [.36, .035, .02], .42, 0), ('V_cut_2', [.42, .43, .45], .33, 1))})
 MAN['materials'].update({**VM['materials'], **{k: v for k, v in MAN['materials'].items() if k.startswith('V_arms')}})
+# the case that finishes come in
+MAN['materials'].update({'V_crate_' + k: dict(color=c, rough=r, metal=m, vc=False, em=[0, 0, 0], ns=.5, clear=0, two=False, mode='opaque', win=False, room=False, opacity=1, gun=1, mask='crate_mask') for k, c, r, m in (('poly', [.0242, .0252, .0262], .7, .05), ('dark', [.0091, .0091, .0103], .8, 0), ('foam', [.0091, .0091, .0103], .95, 0), ('rubber', [.0091, .0091, .0103], .8, 0), ('steel', [.1144, .1248, .1384], .5, .84), ('bright', [.3763, .3663, .3325], .4, .95), ('trim', [.1248, .1329, .1441], .5, .3))})
+MAN['materials']['V_crate_floor'] = dict(color=[.016, .0165, .017], rough=.42, metal=.1, vc=False, em=[0, 0, 0], ns=1, clear=0, two=False, mode='opaque', win=False, room=False, opacity=1)
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
@@ -124,7 +127,7 @@ def gun_master(name, coat):
     MEL.connect_material_property(custom('return lerp(lerp(M, M * A.b, B), max(M, E), W.x);', [('M', (S('Metal', 1.0, 380), '')), ('A', (Arm, 'RGB')), ('B', (S('MetalMap', 0.0, 440), '')), ('E', (S('EdgeMetal', .9, 480), '')), ('W', (wear, ''))], -600, 250, F1), '', P.MP_METALLIC)
     MEL.connect_material_property(custom(DETAIL + 'float2 g = 0; float f = Pb * saturate(1.7 - w / .8 * 1.3); if (f > .001) { float o = .16, a = q2.n(mm / .8), b = q2.n(mm / 1.7 + 4); g = float2(q2.n((mm + float2(o, 0)) / .8) - a + (q2.n((mm + float2(o, 0)) / 1.7 + 4) - b) * .7, q2.n((mm + float2(0, o)) / .8) - a + (q2.n((mm + float2(0, o)) / 1.7 + 4) - b) * .7) * f * 1.5; } return normalize(float3(N.xy * K - g, max(N.z, .02)));', [('U0', (uv0, '')), ('Pb', (PB, '')), ('N', (Nor, 'RGB')), ('K', (S('Ns', 1.0, 0), ''))], -600, -100, F3), '', P.MP_NORMAL)
     MEL.connect_material_property(custom('return clamp(pow(M.r, 1.3) * 1.05, 0, 1);', [('M', (Mask, 'RGB'))], -600, 400, F1), '', P.MP_AMBIENT_OCCLUSION)
-    inv = E(unreal.MaterialExpressionEyeAdaptationInverse, -1000, 900); MEL.connect_material_property(custom('return C * I * F;', [('C', (col, '')), ('I', (inv, '')), ('F', (S('Fill', 0.0, 900), ''))], -400, 800, F3), '', P.MP_EMISSIVE_COLOR)
+    inv = E(unreal.MaterialExpressionEyeAdaptationInverse, -1000, 900); MEL.connect_material_property(custom('float s = smoothstep(-.2, .9, R.z) * .3 + exp(-pow((R.z - .78) / .15, 2)); return C * (F + Gl * s * M.r * (1 - W.y)) * I;', [('C', (col, '')), ('I', (inv, '')), ('F', (S('Fill', 0.0, 900), '')), ('Gl', (S('Gleam', 0.0, 960), '')), ('R', (E(unreal.MaterialExpressionReflectionVectorWS, -1000, 980), '')), ('M', (Mask, 'RGB')), ('W', (wear, ''))], -400, 800, F3), '', P.MP_EMISSIVE_COLOR)
     if coat: MEL.connect_material_property(custom('return C * (1 - W.x) * (1 - W.y * .7);', [('C', (S('Coat', .35, 1000), '')), ('W', (wear, ''))], -600, 600, F1), '', P.MP_CUSTOM_DATA0); MEL.connect_material_property(S('CoatRough', .3, 1060), '', P.MP_CUSTOM_DATA1)
     for u in ('used_with_instanced_static_meshes', 'used_with_nanite'):
         try: m.set_editor_property(u, True)
@@ -343,6 +346,7 @@ def materials():
             if kind in ('steel', 'dsteel', 'worn', 'anod'): MEL.set_material_instance_vector_parameter_value(mi, 'Color', unreal.LinearColor(*[x * dict(steel=.92, dsteel=.9, worn=.85, anod=.92)[kind] for x in c], 1))
             if LOOK and d.get('surf') != 1: MEL.set_material_instance_scalar_parameter_value(mi, 'Rough', LOOK[0]); [MEL.set_material_instance_scalar_parameter_value(mi, q_, v_) for q_, v_ in zip(('Brush', 'Grain', 'Scratch', 'Pebble'), LOOK[1:])]
             else: LOOK = None; [MEL.set_material_instance_scalar_parameter_value(mi, q_, v_) for q_, v_ in (('Brush', 0), ('Grain', 0), ('Scratch', .35), ('Pebble', 0))]
+            MEL.set_material_instance_scalar_parameter_value(mi, 'Gleam', dict(steel=.40, blued=.55, dsteel=.40, anod=.36, worn=.3, scopeb=.4).get(kind, 0.0))  # a line of sky along the curves, also in the shade
             bare = kind in ('steel', 'blued', 'worn', 'anod', 'dsteel', 'stainless', 'bright', 'scopeb', 'brass', 'copper', 'satin', 'edge')
             for pn, v in (('Ns', 0 if LOOK else d['ns']), ('Edge', ek), ('Dirt', (.45 if bare or not LOOK else .15) if ek else 0), ('EdgeMetal', .9 if bare else 0), ('MetalMap', 0), ('Coat', d.get('clear') or 0), ('CoatRough', .3), ('Even', 1 if LOOK else 0)): MEL.set_material_instance_scalar_parameter_value(mi, pn, v)
             MEL.set_material_instance_vector_parameter_value(mi, 'EdgeColor', unreal.LinearColor(*ec, 1))
@@ -496,6 +500,29 @@ def near():
         if n < 3: REP['notes'].append('%s steps: %s' % (name, [SMS.get_number_verts(m, i) for i in range(SMS.get_lod_count(m))]))
     for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
     note('near guns %d' % n)
+
+@stage('crate')
+def crate():
+    """the case that is opened in the store, and the light that comes out of it"""
+    path = '/Game/BS/Materials/M_CaseRay'
+    if EAL.does_asset_exist(path): m = EAL.load_asset(path); MEL.delete_all_material_expressions(m)
+    else: m = TOOLS.create_asset('M_CaseRay', '/Game/BS/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ADDITIVE); m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT); m.set_editor_property('two_sided', True)
+    X = lambda c, y, **k: (lambda e: ([e.set_editor_property(a, v) for a, v in k.items()], e)[1])(MEL.create_material_expression(m, c, -900, y))
+    ins = (('U', X(unreal.MaterialExpressionTextureCoordinate, 0)), ('C', X(unreal.MaterialExpressionVectorParameter, 150, parameter_name='Color', default_value=unreal.LinearColor(1, 1, 1, 1))), ('K', X(unreal.MaterialExpressionScalarParameter, 300, parameter_name='K', default_value=0.0)), ('T', X(unreal.MaterialExpressionTime, 400)), ('I', X(unreal.MaterialExpressionEyeAdaptationInverse, 500)))
+    c = MEL.create_material_expression(m, unreal.MaterialExpressionCustom, -500, 0); c.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    c.set_editor_property('code', NOISE + 'float a = q.n(float2(U.x * 9 + T * .55, T * .2)), b = q.n(float2(U.x * 23 - T * .8, 7 + T * .3)); float r = .25 + .75 * a * (.45 + .55 * b); float e = saturate(1 - U.y); return C.rgb * K * r * (pow(e, 2.6) * .62 + pow(e, 14) * .9) * I;')
+    L = []
+    for nm, _ in ins: q = unreal.CustomInput(); q.set_editor_property('input_name', nm); L.append(q)
+    c.set_editor_property('inputs', L)
+    for nm, e in ins: MEL.connect_material_expressions(e, '', c, nm)
+    MEL.connect_material_property(c, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR); MEL.recompile_material(m); EAL.save_loaded_asset(m, False); INST['V_crate_ray'] = m
+    d = '/Game/BS/Mesh/Raw_Crate'; glb(IMP + 'Meshes/Crate_0.glb', d, False)
+    for q in assets(d, unreal.StaticMesh):
+        name = q.get_name(); dress(q); to = '/Game/BS/Mesh/' + name
+        if EAL.does_asset_exist(to): EAL.delete_asset(to)
+        EAL.save_loaded_asset(q, False); EAL.rename_asset(d + '/' + name, to); note('crate ' + name)
+    for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
 
 @stage('cases')
 def cases():
@@ -833,7 +860,7 @@ def want(n): return not only or n in only
 if want('textures') or 'retex' in only or any(o.startswith('tex:') for o in only): textures()
 if 'masks' in only: masks()
 if 'sounds' in only or any(o.startswith('snd:') for o in only) or not EAL.does_directory_exist('/Game/BS/Sounds'): sounds()
-if want('materials') or want('maps') or 'guns' in only or 'arms' in only or 'soldiers' in only or 'skins' in only or 'regun' in only or 'near' in only or 'tools' in only: materials()
+if want('materials') or want('maps') or 'guns' in only or 'arms' in only or 'soldiers' in only or 'skins' in only or 'regun' in only or 'near' in only or 'tools' in only or 'crate' in only: materials()
 if want('maps'): map_meshes()
 if 'rooms' in only or 'rematerial' in only or not only: rooms()
 if 'fx' in only: fx_materials()
@@ -846,6 +873,7 @@ if 'finishes' in only or 'refinish' in only: finishes()
 if 'guns' in only or 'arms' in only: guns()
 if 'near' in only: near()
 if 'cases' in only: cases()
+if 'crate' in only: crate()
 if 'tools' in only: tools()
 if 'mocap' in only: mocap()
 if 'soldiers' in only: soldiers()

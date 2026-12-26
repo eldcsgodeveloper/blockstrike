@@ -737,6 +737,7 @@ void SBSMenu::Shut()
 	bOver = false;
 	if (!Won.IsEmpty())
 	{
+		if (ABSShow* Studio = ABSShow::Get(Owner.Get())) { Studio->CrateAway(); }
 		Won.Empty();
 		Go(Tab);
 	}
@@ -1299,6 +1300,8 @@ void SBSMenu::Inspect(const FString& Id, int32 Item_)
 		]);
 }
 
+static const FLinearColor CaseLight[] = { FLinearColor(0.05f, 0.13f, 1.f), FLinearColor(0.25f, 0.05f, 1.f), FLinearColor(1.f, 0.03f, 0.7f), FLinearColor(1.f, 0.02f, 0.015f), FLinearColor(1.f, 0.46f, 0.03f) };
+
 /** The draw is made and saved first; then the light climbs through the rarities and stops at what is inside. */
 void SBSMenu::OpenCase(const FString& Pretend)
 {
@@ -1318,7 +1321,6 @@ void SBSMenu::OpenCase(const FString& Pretend)
 	{
 		EndT += 0.66f + I * 0.17f;
 	}
-	static const FLinearColor Light[] = { FLinearColor(0.05f, 0.13f, 1.f), FLinearColor(0.25f, 0.05f, 1.f), FLinearColor(1.f, 0.03f, 0.7f), FLinearColor(1.f, 0.02f, 0.015f), FLinearColor(1.f, 0.46f, 0.03f) };
 	const FString Name = S->Name, Id = S->Id, Kind = UBSProfile::RarityName(S->Rarity), Weapon = Title(S->Weapon);
 	const FLinearColor Col = UBSProfile::RarityColour(S->Rarity);
 	FString Base, Number;
@@ -1328,35 +1330,48 @@ void SBSMenu::OpenCase(const FString& Pretend)
 	{
 		It = UBSProfile::WeaponKey(I) == S->Weapon ? I : -1;
 	}
-	if (ABSShow* Studio = It >= 0 ? ABSShow::Get(Owner.Get()) : nullptr)
+	bool bReal = false;
+	if (ABSShow* Studio = ABSShow::Get(Owner.Get()))
 	{
-		Studio->Put(It, Won);
-		Studio->Light(Light[WonRank]);
+		if (It >= 0) { Studio->Put(It, Won); }
+		bReal = Studio->CrateFor(Case, It < 0);
 	}
 	const FSlateBrush* Glow = Picture(TEXT("glow"));
-	const FSlateBrush* Box = Picture(TEXT("case_") + Case);
+	const FSlateBrush* Box = bReal ? nullptr : Picture(TEXT("case_") + Case);
 	const FSlateBrush* Flat = Picture(Id);
-	auto After = [this]() { return ShowT >= EndT ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; };
+	auto After = [this, bReal]() { return ShowT >= EndT + (bReal ? 1.05f : 0.f) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; };
 	bOver = true;
 	OverT = 0.f;
 	Over->SetContent(SNew(SOverlay)
 		+ SOverlay::Slot()[SNew(SImage).Image(White()).ColorAndOpacity(BSHex(0x060708))]
 		+ SOverlay::Slot()
 		[
-			// the winner, at first behind the light
-			SNew(SBox).Visibility_Lambda([this]() { return ShowT >= EndT ? EVisibility::Visible : EVisibility::Collapsed; })
-			.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform_Lambda([this]() -> TOptional<FSlateRenderTransform> { const float K = 1.f - FMath::Pow(1.f - FMath::Clamp((ShowT - EndT) / 0.8f, 0.f, 1.f), 3.f); return FSlateRenderTransform(0.82f + 0.18f * K); })
-			[It >= 0 ? StaticCastSharedRef<SWidget>(SNew(SShow).Owner(Owner)) : StaticCastSharedRef<SWidget>(SNew(SBSDraw).Do([Flat](FBSPen& Q) { Q.Fit(Flat, Q.S.X * 0.25f, Q.S.Y * 0.16f, Q.S.X * 0.5f, Q.S.Y * 0.56f); }))]
+			// the case and what comes out of it
+			SNew(SBox).Visibility_Lambda([this, bReal]() { return bReal || ShowT >= EndT ? EVisibility::Visible : EVisibility::Collapsed; })
+			[bReal || It >= 0 ? StaticCastSharedRef<SWidget>(SNew(SShow).Owner(Owner)) : SNullWidget::NullWidget]
+		]
+		+ SOverlay::Slot()
+		[
+			// gloves have no model of their own here: their picture comes up instead
+			SNew(SBox).Visibility_Lambda([this, It]() { return It < 0 && ShowT >= EndT ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			.RenderTransformPivot(FVector2D(0.5f, 0.5f)).RenderTransform_Lambda([this]() -> TOptional<FSlateRenderTransform> { const float K = 1.f - FMath::Pow(1.f - FMath::Clamp((ShowT - EndT) / 0.9f, 0.f, 1.f), 3.f); return FSlateRenderTransform(0.55f + 0.45f * K, FVector2f(0.f, 160.f * (1.f - K))); })
+			[SNew(SBSDraw).Do([Flat](FBSPen& Q) { Q.Fit(Flat, Q.S.X * 0.25f, Q.S.Y * 0.16f, Q.S.X * 0.5f, Q.S.Y * 0.56f); })]
 		]
 		+ SOverlay::Slot()
 		[
 			SNew(SBSDraw).Do([this, Glow, Box](FBSPen& Q)
 			{
 				const float X = Q.S.X * 0.5f, Y = Q.S.Y * 0.47f;
-				if (ShowT < EndT)
+				if (ShowT < EndT && !Box && Climb >= 0)
+				{
+					// the light in the lens at every step
+					const float Beat = FMath::Exp(-StepT * 5.f), R = 760.f + 90.f * Climb;
+					Q.Pic(Glow, X - R * 1.4f, Y - R * 0.75f, R * 2.8f, R * 1.5f, BSFade(CaseLight[Climb], 0.03f + 0.02f * Climb + 0.13f * Beat));
+				}
+				else if (ShowT < EndT && Box)
 				{
 					// a soft light behind it, brighter with every step, and a ring that jumps out at each
-					const FLinearColor C = Climb < 0 ? FLinearColor(0.5f, 0.5f, 0.5f) : Light[Climb];
+					const FLinearColor C = Climb < 0 ? FLinearColor(0.5f, 0.5f, 0.5f) : CaseLight[Climb];
 					const float Beat = FMath::Exp(-StepT * 5.f), A = Climb < 0 ? 0.05f : 0.16f + 0.07f * Climb + 0.3f * Beat, R = 620.f + 90.f * Climb + 160.f * Beat;
 					Q.Pic(Glow, X - R * 1.3f, Y - R * 0.8f, R * 2.6f, R * 1.6f, BSFade(C, A));
 					Q.Pic(Glow, X - R * 0.6f, Y + 90.f, R * 1.2f, 160.f, BSFade(C, A * 0.8f));
@@ -1366,12 +1381,12 @@ void SBSMenu::OpenCase(const FString& Pretend)
 					Q.Fit(Box, X - W * 0.5f + FMath::Sin(ShowT * 61.f) * J, Y - W * 0.25f + (D * D - 1.f) * 620.f + FMath::Cos(ShowT * 53.f) * J, W, W * 0.5f);
 				}
 				// the flash as it opens
-				const float F = ShowT < EndT ? FMath::Clamp(1.f - (EndT - ShowT) / 0.12f, 0.f, 1.f) : FMath::Exp(-(ShowT - EndT) * 3.4f);
+				const float F = (Box ? 1.f : 0.5f) * (ShowT < EndT ? FMath::Clamp(1.f - (EndT - ShowT) / 0.12f, 0.f, 1.f) : FMath::Exp(-(ShowT - EndT) * (Box ? 3.4f : 5.f)));
 				if (F > 0.004f)
 				{
 					Q.Next();
-					Q.Pic(Glow, X - 1700.f, Y - 1100.f, 3400.f, 2200.f, BSFade(Light[WonRank], F));
-					Q.Pic(Glow, X - 700.f, Y - 460.f, 1400.f, 920.f, BSFade(FLinearColor::White, F));
+					Q.Pic(Glow, X - 1700.f, Y - 1100.f, 3400.f, 2200.f, BSFade(CaseLight[WonRank], F));
+					Q.Pic(Glow, X - 700.f, Y - 460.f, 1400.f, 920.f, BSFade(FLinearColor::White, F * (Box ? 1.f : 0.6f)));
 				}
 			})
 		]
@@ -1439,6 +1454,11 @@ void SBSMenu::Tick(const FGeometry& G, const double Now, const float Dt)
 	L.Add({ EndT, End[WonRank] });
 	StepT = At != Climb ? 0.f : StepT;
 	Climb = At;
+	if (ABSShow* Studio = ABSShow::Get(Owner.Get()))
+	{
+		Studio->Light(Climb < 0 ? FLinearColor(0.1f, 0.1f, 0.09f) : CaseLight[FMath::Min(Climb, 4)]);
+		Studio->CrateAt(ShowT, EndT, Climb, StepT);
+	}
 	while (Cue < L.Num() && L[Cue].At <= ShowT)
 	{
 		if (UBSAssets* As = UBSAssets::Get(Owner.Get()))

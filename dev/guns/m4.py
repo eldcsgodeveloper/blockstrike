@@ -14,8 +14,8 @@ def build():
     for k in range(4): cut(bt, rod(-30, -11, 3, 0, 0, 16, 'v', 192+k*14))
     [both(lambda s: engrave(bt, str(k+1), 199+k*14, 4, 4, s, 14.5, .3)) for k in range(4)] if 0 else None; tag(bt, 'anod'); nt_ = knurl(240, 247, 19, 9, 4, 0, 'u', 0, 1.6); tag(nt_, 'steel'); tag(bevel(plate([[247, 24], [252, 24], [252, -20], [247, -16]], 30), 1), 'anod')
     # lower receiver
-    lo = plate([[252, 1], [420, 1], [427, -4], [427, -14], [421, -66], [349, -66], [345, -42], [330, -37], [300, -37], [262, -31], [252, -15]], 22.5); bevel(lo, 2.6, 3); mw = plate([[344, -2], [427, -2], [427, -14], [421, -67], [348, -67], [344, -40]], 27); bevel(mw, 3, 3); add(lo, mw)
-    both(lambda s: cut(lo, bevel(plate([[356, -14], [414, -14], [411, -56], [360, -56]], 2, s*14), .8)))
+    lo = plate([[252, 1], [420, 1], [427, -4], [427, -14], [421, -66], [349, -66], [345, -42], [330, -37], [300, -37], [262, -31], [252, -15]], 22.5); bevel(lo, 3.4, 5); mw = plate([[344, -2], [427, -2], [427, -14], [421, -67], [348, -67], [344, -40]], 27); bevel(mw, 5, 6); add(lo, mw)
+    both(lambda s: cut(lo, bevel(plate([[358, -16], [413, -16], [410, -54], [361, -54]], 1.4, s*13.9), .6, 3)))
     cut(lo, box(355, 415, -80, -20, 21)); bevel(lo, .5, 2, 45)
     # what is written on it: on the left the maker's lines and the selector's three words, on the right the calibre
     engrave(lo, 'BLOCK STRIKE ARMS', 386, -24, 3.6, -1, 12.6); engrave(lo, 'MOD BS4-S', 386, -30.5, 4.2, -1, 12.6); engrave(lo, 'CAL 5.56 MM', 386, -37, 3.6, -1, 12.6); engrave(lo, 'S 041187', 386, -46, 4.2, -1, 12.6)
@@ -23,7 +23,7 @@ def build():
     engrave(lo, 'BS4-S', 386, -26, 6, 1, 12.6); engrave(lo, '5.56 X 45', 386, -36, 4, 1, 12.6); tag(lo, 'anod', 'skin', 40)
     fl = plate([[347.5, -70], [422.6, -70], [421.6, -64.4], [348, -64.4]], 28.4); cut(fl, box(354, 416, -90, 0, 21.6)); bevel(fl, 1.5, 3); tag(fl, 'anod', 'skin')   # flared well
     # upper receiver: round forging on flat sides, ejection port, brass deflector, forward assist
-    up = box(251, 470, 1.4, 14, 23); bevel(up, 1.5, 2); add(up, rod(250, 469, 12.4, 10.6, 0, 44, ch=1.2), box(262, 466, 14, 22.6, 17))
+    up = box(251, 470, 1.4, 12, 22.6); bevel(up, 3, 5); add(up, rod(250, 469, 12.9, 10.4, 0, 56, ch=1.2), box(262, 466, 14, 22.6, 17))
     cut(up, box(352, 424, 3.5, 16.5, 12, 11)); bevel(up, .5, 2, 45); tag(up, 'anod', 'skin', 45)
     df = plate([[334, 3], [350, 3], [350, 18], ['q', 338, 16, 334, 3]], 7, 13.5); bevel(df, 2.4, 3); tag(df, 'anod', 'skin')
     tag(rod(350, 426, 7.4, 9.5, 3.4), 'stainless', 'slide'); tag(bevel(box(404, 422, 5, 14, 3, 10.2), 1), 'worn', 'slide')     # bolt carrier
@@ -44,7 +44,7 @@ def build():
     tag(mb, 'steel'); fn = plate([[318, -13], [346, -13], ['q', 352, -14, 352, -22], [351, -33], ['q', 349, -37, 342, -36], ['q', 330, -35, 326, -26], ['q', 323, -19, 318, -18]], 3.4, 12.2, 8); cut(fn, bevel(plate([[330, -16.5], [347, -16.5], ['q', 348.6, -17, 348.6, -22], [347.6, -31], ['q', 345, -33.6, 340, -32], ['q', 332, -30, 330, -24]], 40, 0, 8), .3, 1)); bevel(fn, 1.1, 3, 30); tag(fn, 'anod', 'skin', 44)   # the fence that keeps a knee off the button
     # grip and trigger
     # A2 grip: raked back, a nub under the middle finger, fine ribs down the front and back, a stippled panel on each side
-    gr = plate([[258, -28], [306, -33], ['q', 306, -44, 300, -52], ['q', 296, -58, 297, -64], ['q', 304, -68, 302, -74], ['q', 296, -78, 295, -84], [287, -131], ['q', 284, -143, 266, -141], [252, -138], ['q', 246, -136, 247, -127], [260, -78], ['q', 264, -56, 256, -42], ['q', 252, -34, 258, -28]], 29, n=12); bevel(gr, 9.5, 6, 30)
+    gr = pillow([[258, -28], [306, -33], ['q', 306, -44, 300, -52], ['q', 296, -58, 297, -64], ['q', 304, -68, 302, -74], ['q', 296, -78, 295, -84], [287, -131], ['q', 284, -143, 266, -141], [252, -138], ['q', 246, -136, 247, -127], [260, -78], ['q', 264, -56, 256, -42], ['q', 252, -34, 258, -28]], 29.4, 13.5, 2.5)
     both(lambda s: cut(gr, bevel(plate([[272, -62], [289, -62], [288, -86], [281, -127], [260, -124], [269, -84]], 2.0, s*14.7), .7, 2)))
     for k in range(15): cut(gr, move(box(290, 312, -86.6-k*2.9, -85.2-k*2.9, 12), u=-k*.5)); cut(gr, move(box(240, 261.6-k*.78, -76.6-k*3.1, -75.2-k*3.1, 12)))
     tag(gr, 'poly', '', 44)
@@ -56,7 +56,7 @@ def build():
     # straight at the top, curving forward from the middle; two long pressed ribs each side, a stop shoulder, a seam down the back
     fw = lambda t: 24*max(0, t-.28)**1.75/.56; top, bot = -26, -208
     F = [(416+fw(t), top+(bot-top)*t) for t in np.linspace(0, 1, 26)]; B = [(354+fw(t)*1.04, top+(bot-top)*t-(6*t*t)) for t in np.linspace(0, 1, 26)]
-    mg = plate(F+B[::-1], 20.4); bevel(mg, 2.4, 4)
+    mg = plate(F+B[::-1], 20.6); bevel(mg, 5, 7)
     def strip(a, b, t0, t1, x, w): L = [(354+fw(t)+a, top+(bot-top)*t-4*t*t*(1-a/62)) for t in np.linspace(t0, t1, 18)]; R = [(354+fw(t)+b, top+(bot-top)*t-4*t*t*(1-b/62)) for t in np.linspace(t1, t0, 18)]; return plate(L+R, w, x)
     both(lambda s: cut(mg, bevel(strip(7, 25, .3, .93, s*10.6, 1.6), .5, 2), bevel(strip(33, 51, .3, .93, s*10.6, 1.6), .5, 2)))
     both(lambda s: [cut(mg, rod(-3, 3, .9, -92-k*22.5, s*10.4, 12, 'x', 383+fw((92+k*22.5-26)/182))) for k in range(5)])

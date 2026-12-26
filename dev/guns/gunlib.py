@@ -80,6 +80,18 @@ def sculpt(o, voxel=1.6, smooth=8, keep=None):
     o.data.remesh_voxel_size = voxel; act(o); bpy.ops.object.voxel_remesh(); mod(o, 'SMOOTH', factor=.5, iterations=smooth)
     if keep: n = len(o.data.polygons)*2; mod(o, 'DECIMATE', ratio=min(1, keep/n))
     return o
+def pillow(pts, w, r, n=2.4, vox=1.0, keep=7000, x=0, q=10, scale=None):
+    """a moulded part: full w wide inside, rounding away over the last r mm to its outline. n: 2 is a true round, more is flatter in the middle. scale(u, v): how much of the width is left there"""
+    import cv2; from skimage.measure import marching_cubes
+    P = np.array(curve(pts, q), float); lo = P.min(0)-3; hi = P.max(0)+3; U = np.arange(lo[0], hi[0]+vox, vox); Vv = np.arange(lo[1], hi[1]+vox, vox); X = np.arange(-w/2-3, w/2+3+vox, vox)
+    A, B = P, np.roll(P, -1, 0); g = np.stack(np.meshgrid(U, Vv, indexing='ij'), -1); d = np.full(g.shape[:2], 1e9); inside = np.zeros(g.shape[:2], bool)
+    for a, b in zip(A, B):
+        e = b-a; t = np.clip(((g-a)@e)/max(1e-9, e@e), 0, 1); d = np.minimum(d, np.linalg.norm(g-a-t[..., None]*e, axis=-1)); c = (a[1] > g[..., 1]) != (b[1] > g[..., 1])
+        if a[1] != b[1]: inside ^= c & (g[..., 0] < (b[0]-a[0])*(g[..., 1]-a[1])/(b[1]-a[1])+a[0])
+    d = np.where(inside, d, -d); d = cv2.GaussianBlur(d.astype(np.float32), (0, 0), 1.1/vox); e = np.clip((r-d)/r, 0, None); hw = w/2*(scale(g[..., 0], g[..., 1]) if scale else np.ones(d.shape))
+    f = 1-(e[..., None]**n+(np.abs(X)/hw[..., None])**n)**(1/n)
+    v, F, *_ = marching_cubes(f, 0); o = mesh([(lo[0]+p[0]*vox, -(X[0]+p[2]*vox)-x, lo[1]+p[1]*vox) for p in v], [list(map(int, t)) for t in F]); mod(o, 'SMOOTH', factor=.5, iterations=3)
+    k = len(o.data.polygons); return mod(o, 'DECIMATE', ratio=keep/k) if k > keep else o
 def move(o, u=0, v=0, x=0, rot=None, at=(0, 0, 0)):
     if rot: # degrees about the x (across), v, u axes through point at=(u,v,x)
         c = Vector((at[0], -at[2], at[1])); M = Matrix.Translation(c) @ Matrix.Rotation(math.radians(-rot[0]), 4, 'Y') @ Matrix.Rotation(math.radians(rot[1]), 4, 'Z') @ Matrix.Rotation(math.radians(rot[2]), 4, 'X') @ Matrix.Translation(-c); o.data.transform(M)

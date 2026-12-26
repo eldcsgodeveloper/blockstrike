@@ -1,6 +1,8 @@
 #include "BSShow.h"
 #include "BSAssets.h"
 #include "BSGuns.h"
+#include "BSProfile.h"
+#include "Components/PointLightComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/StaticMeshComponent.h"
@@ -90,7 +92,180 @@ ABSShow::ABSShow()
 		R->CastShadows = I == 0;
 		R->SetVisibility(false);
 		Lamps.Add(R);
+		Bright.Add(L[I].I);
 	}
+	// the case and the floor it lands on
+	auto Part = [this](const TCHAR* N, USceneComponent* To)
+	{
+		UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(N);
+		C->SetupAttachment(To);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetLightingChannels(false, true, false);
+		C->SetVisibility(false);
+		return C;
+	};
+	Base = Part(TEXT("CrateBase"), RootComponent);
+	Lid = Part(TEXT("CrateLid"), Base);
+	Latch[0] = Part(TEXT("CrateLatchL"), Base);
+	Latch[1] = Part(TEXT("CrateLatchR"), Base);
+	Rays = Part(TEXT("CrateRays"), Base);
+	Rays->SetCastShadow(false);
+	Floor = Part(TEXT("CrateFloor"), RootComponent);
+	Floor->SetCastShadow(false);
+	Inside = CreateDefaultSubobject<UPointLightComponent>(TEXT("CrateLight"));
+	Inside->SetupAttachment(Base);
+	Inside->IntensityUnits = ELightUnits::Candelas;
+	Inside->SourceRadius = 2.f;
+	Inside->SourceLength = 90.f; // a tube along the whole opening
+	Inside->SetRelativeRotation(FRotator(0.f, 0.f, 90.f));
+	Inside->LightingChannels.bChannel0 = false;
+	Inside->LightingChannels.bChannel1 = true;
+	Inside->CastShadows = true;
+	Inside->SetVisibility(false);
+}
+
+namespace
+{
+	/** The case as it is modelled, in cm: how wide, how high its tray, where the lid hinges and the latches turn. */
+	constexpr float CrW = 121.4f, CrH = 12.8f, CrHinge = 24.3f, CrLatchX = -24.4f, CrLatchY = 24.f, CrLatchZ = 5.8f;
+	float CrSoft(float X) { X = FMath::Clamp(X, 0.f, 1.f); return X * X * (3.f - 2.f * X); }
+	/** Goes a little too far and comes back. */
+	float CrSnap(float X) { X = FMath::Clamp(X, 0.f, 1.f) - 1.f; return 1.f + 2.4f * X * X * X + 1.4f * X * X; }
+}
+
+void ABSShow::CrateShow(bool bShow)
+{
+	for (UStaticMeshComponent* C : { Base.Get(), Lid.Get(), Latch[0].Get(), Latch[1].Get(), Rays.Get(), Floor.Get() }) { C->SetVisibility(bShow); }
+	Inside->SetVisibility(bShow);
+}
+
+bool ABSShow::Crate(const FLinearColor& Shell, const FLinearColor& Trim, bool bBare)
+{
+	UBSAssets* As = UBSAssets::Get(this);
+	UStaticMesh* B = As ? As->Mesh(TEXT("P_crate_base")) : nullptr;
+	if (!B)
+	{
+		return false;
+	}
+	if (Base->GetStaticMesh() != B)
+	{
+		Base->SetStaticMesh(B);
+		Lid->SetStaticMesh(As->Mesh(TEXT("P_crate_lid")));
+		Latch[0]->SetStaticMesh(As->Mesh(TEXT("P_crate_latch")));
+		Latch[1]->SetStaticMesh(As->Mesh(TEXT("P_crate_latch")));
+		Rays->SetStaticMesh(As->Mesh(TEXT("P_crate_rays")));
+		Floor->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
+		if (UMaterialInterface* M = As->Material(TEXT("I/MI_V_crate_floor"))) { Floor->SetMaterial(0, M); }
+		RayPaint = Rays->CreateDynamicMaterialInstance(0);
+		for (UStaticMeshComponent* C : { Base.Get(), Lid.Get() })
+		{
+			const int32 I = C->GetMaterialIndex(TEXT("V_crate_poly"));
+			if (I != INDEX_NONE) { if (UMaterialInstanceDynamic* D = C->CreateDynamicMaterialInstance(I)) { ShellPaint.Add(D); } }
+		}
+		const int32 Tr = Lid->GetMaterialIndex(TEXT("V_crate_trim"));
+		TrimPaint = Tr != INDEX_NONE ? Lid->CreateDynamicMaterialInstance(Tr) : nullptr;
+		for (UStaticMeshComponent* C : { Base.Get(), Lid.Get(), Latch[0].Get(), Latch[1].Get(), Rays.Get(), Floor.Get() }) { Camera->ShowOnlyComponents.Add(C); }
+	}
+	for (UMaterialInstanceDynamic* D : ShellPaint) { D->SetVectorParameterValue(TEXT("Color"), Shell); }
+	if (TrimPaint) { TrimPaint->SetVectorParameterValue(TEXT("Color"), Trim); }
+	bCrate = true;
+	bEmpty = bBare;
+	CrT = 0.f; CrEnd = 9.f; CrSince = 9.f; CrClimb = -1;
+	LidA = Leak = Push = 0.f;
+	CrateShow(true);
+	CrateTick(0.f);
+	return true;
+}
+
+bool ABSShow::CrateFor(const FString& Case, bool bBare)
+{
+	const FBSCase* C = UBSProfile::Cases().FindByPredicate([&Case](const FBSCase& X) { return X.Id == Case; });
+	const FLinearColor Tone = C ? C->Colour : FLinearColor(0.3f, 0.3f, 0.25f);
+	if (bCard) { Half = FVector(20.f, 50.f, 15.f); }
+	return Crate(FMath::Lerp(FLinearColor(0.021f, 0.023f, 0.020f), Tone * 0.2f, 0.42f), Tone * 0.8f, bBare);
+}
+
+void ABSShow::CrateAt(float T, float End, int32 Climb, float Since)
+{
+	CrT = T; CrEnd = End; CrClimb = Climb; CrSince = Since;
+}
+
+void ABSShow::CrateAway()
+{
+	if (!bCrate) { return; }
+	bCrate = false;
+	CrateShow(false);
+	Mesh->SetVisibility(true);
+	for (int32 I = 0; I < Lamps.Num(); ++I) { Lamps[I]->SetIntensity(Bright[I]); }
+	Camera->SetRelativeRotation(FRotator::ZeroRotator);
+	Wall->SetRelativeRotation(FRotator(0.f, 90.f, 90.f));
+}
+
+/** The case for this moment, the weapon in it or on its way up, and the camera going from the one to the other. */
+void ABSShow::CrateTick(float Dt)
+{
+	const float S = FMath::Max(Half.Y * 2.44f, 46.f) / CrW, W = CrW * S, T = CrT, O = T - CrEnd, Down = -W * 0.62f;
+	const float Beat = CrClimb < 0 ? 0.f : FMath::Exp(-CrSince * 5.f);
+	// it falls, lands on one edge and settles; later every step of the light jolts it
+	const float D = FMath::Clamp(T / 0.42f, 0.f, 1.f), L = FMath::Max(0.f, T - 0.42f);
+	const float Hop = (1.f - D * D) * W * 0.7f + (T > 0.42f ? W * 0.022f * FMath::Abs(FMath::Sin(L * 15.f)) * FMath::Exp(-L * 8.f) : 0.f);
+	const float Lean = (1.f - D) * 7.f + (T > 0.42f ? 1.3f * FMath::Sin(L * 28.f) * FMath::Exp(-L * 7.f) : 0.f);
+	const float Shake = O < 0.f && CrClimb >= 0 ? W * 0.0011f * (1.f + CrClimb) * (0.35f + 1.6f * Beat) : 0.f;
+	// a knock from each latch
+	const float Knock = 0.5f * (FMath::Exp(-FMath::Abs(T - 1.09f) * 22.f) + FMath::Exp(-FMath::Abs(T - 1.40f) * 22.f));
+	Base->SetRelativeScale3D(FVector(S));
+	Base->SetRelativeLocationAndRotation(FVector(FMath::Sin(T * 71.f) * Shake * 0.6f, FMath::Sin(T * 59.f) * Shake, Down - W * 0.7f * CrSoft((O - 0.75f) / 0.5f) + Hop + FMath::Abs(FMath::Sin(T * 83.f)) * Shake * 0.7f), FRotator(Knock * 0.5f, -9.f + 4.f * CrSoft(T / 3.f), Lean));
+	for (int32 I = 0; I < 2; ++I)
+	{
+		const float A = 128.f * CrSnap((T - (I ? 1.36f : 1.05f)) / 0.17f) * (T > (I ? 1.36f : 1.05f) ? 1.f : 0.f);
+		Latch[I]->SetRelativeLocationAndRotation(FVector(CrLatchX, I ? CrLatchY : -CrLatchY, CrLatchZ), FRotator(A, 0.f, 0.f));
+	}
+	// the lid: a crack, a little more with every step, and then all the way
+	const float Goal_ = T < 1.62f ? 0.f : 2.2f + 1.9f * (CrClimb + 1) + 2.6f * Beat;
+	LidA = O < 0.f ? FMath::FInterpTo(LidA, Goal_, Dt, 14.f) : FMath::Lerp(LidA, 114.f, Dt > 0.f ? FMath::Min(1.f, Dt * 13.f) : 0.f);
+	const float Slam = O > 0.f ? 5.f * FMath::Sin(O * 20.f) * FMath::Exp(-O * 6.f) * CrSoft(O / 0.25f) : 0.f;
+	Lid->SetRelativeLocationAndRotation(FVector(CrHinge, 0.f, CrH), FRotator(-(LidA + Slam), 0.f, 0.f));
+	// the light inside
+	const float Want = T < 1.75f ? 0.f : O < 0.f ? 0.10f + 0.16f * (CrClimb + 1) + 0.55f * Beat : 0.32f * (1.f - CrSoft((O - 0.55f) / 0.6f)) + 1.7f * FMath::Exp(-O * 4.2f);
+	Leak = FMath::FInterpTo(Leak, Want, Dt, 18.f);
+	const float Open = FMath::Clamp(LidA / 90.f, 0.f, 1.f);
+	Inside->SetRelativeLocation(FVector(O < 0.f ? -21.f : -2.f, 0.f, CrH + (O < 0.f ? 1.5f : 6.f)));
+	Inside->SetLightColor(CrClimb < 0 ? FLinearColor(1.f, 0.9f, 0.75f) : Goal);
+	Inside->SetIntensity(Leak * (O < 0.f ? 10.f : 18.f) * S * S);
+	Inside->SetSourceLength(96.f * S);
+	Inside->SetAttenuationRadius(260.f * S);
+	Rays->SetRelativeLocation(FVector(0.f, 0.f, CrH - 1.f));
+	Rays->SetRelativeScale3D(FVector(1.f, 1.f, 0.10f + 0.9f * Open));
+	if (RayPaint)
+	{
+		RayPaint->SetVectorParameterValue(TEXT("Color"), CrClimb < 0 ? FLinearColor(1.f, 0.9f, 0.75f) : Goal);
+		RayPaint->SetScalarParameterValue(TEXT("K"), Leak * (O < 0.f ? 0.9f : 0.6f));
+	}
+	Floor->SetRelativeLocation(FVector(300.f, 0.f, Down));
+	Floor->SetRelativeScale3D(FVector(24.f, 24.f, 1.f));
+	// the weapon: flat in the foam, then up and round to face you
+	const float R = CrSoft((O - 0.06f) / 1.05f), Up = 1.f - FMath::Pow(1.f - FMath::Clamp((O - 0.02f) / 1.2f, 0.f, 1.f), 2.3f), Eye = 1.f - FMath::Pow(1.f - FMath::Clamp((O - 0.1f) / 1.3f, 0.f, 1.f), 2.3f);
+	Mesh->SetVisibility(T > 0.5f && !bEmpty);
+	const FQuat Tilt = FRotator(0.f, (1.f - R) * -34.f + FMath::Sin(R * PI) * 16.f, 0.f).Quaternion() * FRotator(-90.f * (1.f - R), 0.f, 0.f).Quaternion() * Pose;
+	Mesh->SetRelativeLocationAndRotation(Tilt.RotateVector(-Middle) + FVector(0.f, 0.f, FMath::Lerp(Down + 9.f * S, 0.f, Up)), Tilt);
+	Yaw = Pitch = YawV = 0.f;
+	Idle = 9.f;
+	// the camera: down at the case, leaning in with every step, then level with the weapon
+	Push = FMath::FInterpTo(Push, float(CrClimb + 1), Dt, 3.f);
+	const float Q = FMath::Tan(FMath::DegreesToRadians(12.f)), C = CrSoft((O - 0.05f) / 1.2f);
+	const bool bWhole = Aspect > 1.5f && Px_.Y > 700;
+	const float Far = FMath::Lerp(W * 0.86f * (1.f - 0.022f * Push - 0.012f * Beat) / Q, Reach() * Near * (bWhole ? 1.18f : 1.f) / Q, C), P = FMath::Lerp(25.f, 0.f, C);
+	const FVector At = FMath::Lerp(FVector(0.f, 0.f, Down + CrH * S * 0.9f + (O > 0.f ? W * 0.05f : 0.f)), FVector(0.f, 0.f, bWhole ? -float(Half.Y) * 0.09f * Near : 0.f), double(Eye));
+	const FQuat Aim = FRotator(-P, 0.f, 0.f).Quaternion();
+	Camera->SetRelativeLocationAndRotation(At - Aim.GetForwardVector() * Far, Aim);
+	const float Back = FMath::Lerp(760.f, 160.f, C), Wide = (Far + Back) * Q * 2.f;
+	Wall->SetRelativeLocationAndRotation(At + Aim.GetForwardVector() * Back, Aim * FRotator(0.f, 90.f, 90.f).Quaternion());
+	Wall->SetRelativeScale3D(FVector(Wide * 1.04f / 100.f, Wide * 1.04f / Aspect / 100.f, 1.f));
+	for (int32 I = 0; I < Lamps.Num(); ++I) { Lamps[I]->SetIntensity(Bright[I] * (bCard ? 2.2f : 1.f) * FMath::Lerp(I == 0 ? 0.62f : 0.38f, 1.f, C)); }
+	if (bCard) { Floor->SetVisibility(false); }
+	Wall->SetVisibility(!bCard);
+	if (O > 1.6f && !bEmpty) { CrateAway(); }
+	else if (O > 1.25f && Base->GetVisibleFlag()) { CrateShow(false); }
 }
 
 ABSShow* ABSShow::Get(const UObject* Context)
@@ -136,6 +311,7 @@ void ABSShow::BeginPlay()
 
 void ABSShow::Put(int32 Item, const FString& Finish)
 {
+	CrateAway();
 	UBSAssets* As = UBSAssets::Get(this);
 	if (!As || (Item == Item_ && Finish == Finish_) || Item < 0 || Item >= BSGuns::Num)
 	{
@@ -188,6 +364,7 @@ void ABSShow::Put(int32 Item, const FString& Finish)
 
 void ABSShow::Turn(const FVector2D& By)
 {
+	if (bCrate) { return; }
 	Yaw -= float(By.X) * 0.45f;
 	YawV = -float(By.X) * 0.45f * 60.f;
 	Pitch = FMath::Clamp(Pitch + float(By.Y) * 0.35f, -85.f, 85.f);
@@ -203,6 +380,7 @@ float ABSShow::Reach() const
 
 void ABSShow::Zoom(float By, const FVector2D& At)
 {
+	if (bCrate) { return; }
 	const float Was = NearGoal;
 	NearGoal = FMath::Clamp(NearGoal * (1.f - By * 0.13f), 0.22f, 1.15f);
 	PanGoal += FVector2D(At.X, -At.Y / Aspect) * Reach() * (Was - NearGoal);
@@ -298,7 +476,7 @@ void ABSShow::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	Seen -= Dt;
-	const bool bOn = Seen > 0.f && Mesh->GetStaticMesh();
+	const bool bOn = Seen > 0.f && (Mesh->GetStaticMesh() || bCrate);
 	for (URectLightComponent* R : Lamps)
 	{
 		if (R->GetVisibleFlag() != bOn)
@@ -316,6 +494,16 @@ void ABSShow::Tick(float Dt)
 	Near = FMath::FInterpTo(Near, NearGoal, Dt, 10.f);
 	Now = FMath::Lerp(Now, Goal, 1.f - FMath::Exp(-Dt * 6.f));
 	Pan += (PanGoal - Pan) * (1.f - FMath::Exp(-Dt * 12.f));
+	if (bCrate)
+	{
+		CrateTick(FMath::Min(Dt, 0.05f));
+		if (bCrate)
+		{
+			if (WallPaint) { WallPaint->SetVectorParameterValue(TEXT("Tint"), Now.Desaturate(0.55f) * 1.35f * CrSoft((CrT - CrEnd) / 0.6f)); }
+			Camera->CaptureScene();
+			return;
+		}
+	}
 	if (!bTouched)
 	{
 		// until someone takes hold of it, it swings slowly from side to side, never quite edge on

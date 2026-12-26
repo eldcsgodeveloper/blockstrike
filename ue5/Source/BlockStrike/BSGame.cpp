@@ -1513,7 +1513,8 @@ void ABSPlayerController::BeginPlay()
 					As->bSee = One.RemoveFromEnd(TEXT("-see"));
 					As->bReel = One.RemoveFromEnd(TEXT("-reel"));
 					As->bOpening = One.RemoveFromEnd(TEXT("-intro"));
-					As->bPages = One.RemoveFromEnd(TEXT("!"));
+					As->bCaseFilm = One.RemoveFromEnd(TEXT("-case"));
+					As->bPages = One.RemoveFromEnd(TEXT("!")) || As->bCaseFilm;
 					As->bInMatch = !One.RemoveFromEnd(TEXT("#")) && !As->bPages && !As->bOpening;
 					// always from the start: the level that is open now is only the menu's
 					{
@@ -2390,6 +2391,24 @@ void ABSPlayerController::TickNet(float Dt)
 /** Tour only: every page of the menu, one after the other. */
 void ABSPlayerController::TickPages()
 {
+	if (const UBSAssets* X = UBSAssets::Get(this); X && X->bCaseFilm)
+	{
+		// a rifle, a pistol, a knife and a pair of gloves come out of their cases
+		static const TCHAR* W[] = { TEXT("ak_fire"), TEXT("de_blaze"), TEXT("kar_fade"), TEXT("gl_lava") };
+		static const float From[] = { 0.24f, 0.44f, 0.9f, 1.10f, 1.45f, 1.95f }, To[] = { -0.12f, 0.04f, 0.14f, 0.28f, 0.45f, 0.7f, 1.0f, 1.6f, 2.4f };
+		constexpr int32 Na = UE_ARRAY_COUNT(From), Nb = UE_ARRAY_COUNT(To), Nm = 3, All = Na + Nm + Nb;
+		if (ShotT < 9.f || !Menu.IsValid()) { return; }
+		const int32 K = ShotN / (All + 1), I = ShotN % (All + 1) - 1;
+		if (K >= int32(UE_ARRAY_COUNT(W))) { NextOnTour(); return; }
+		if (I < 0) { if (K == 0) { TestMenu(); } if (UBSProfile* P = UBSProfile::Get(this)) { P->bPretend = true; P->Coins = 2345; } Menu->Test(FString(TEXT("case:")) + W[K]); ++ShotN; return; }
+		const float End = Menu->CaseEnd(), When = I < Na ? From[I] : I < Na + Nm ? 2.1f + (End - 2.1f) * (I - Na) / Nm : End + To[I - Na - Nm];
+		if (Menu->CaseT() >= When)
+		{
+			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("case_%d_%02d.png"), K, I), true, false);
+			++ShotN;
+		}
+		return;
+	}
 	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("ranked"), TEXT("rivals"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:ak_fire"), TEXT("look:ak_synth"), TEXT("look:ak_circuit"), TEXT("look:ak_night"), TEXT("look:ak_rust"), TEXT("look:ak_dock"), TEXT("look:ak_vine"), TEXT("look:ak_tube"), TEXT("look:ak_frost"), TEXT("look:m4_hazard"), TEXT("look:m4_riviera"), TEXT("look:m4_glitch"), TEXT("look:m4_casehard"), TEXT("look:m4_vapor"), TEXT("look:awp_sakura"), TEXT("look:awp_storm"), TEXT("look:awp_aurora"), TEXT("look:awp_summit"), TEXT("look:awp_ink"), TEXT("look:awp_express"), TEXT("look:awp_overdrive"), TEXT("look:de_blaze"), TEXT("look:de_lemon"), TEXT("look:de_pixel"), TEXT("look:deagle_kintsugi"), TEXT("look:deagle_oil"), TEXT("look:kar_fade"), TEXT("look:kar_doppler"), TEXT("look:kar_tiger"), TEXT("look:m9_web"), TEXT("look:bf_slaughter"), TEXT("look:flip_marblef"), TEXT("look:stil_phantom"), TEXT("look:bowie_ink"), TEXT("case:kar_fade"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3")};
 	const float Each = 1.7f, At = ShotT - 8.f;
 	const int32 K = FMath::FloorToInt32(At / Each);
@@ -2452,7 +2471,8 @@ void ABSPlayerController::NextOnTour()
 		As->bSee = As->MapId.RemoveFromEnd(TEXT("-see"));
 		As->bReel = As->MapId.RemoveFromEnd(TEXT("-reel"));
 		As->bOpening = As->MapId.RemoveFromEnd(TEXT("-intro"));
-		As->bPages = As->MapId.RemoveFromEnd(TEXT("!"));
+		As->bCaseFilm = As->MapId.RemoveFromEnd(TEXT("-case"));
+		As->bPages = As->MapId.RemoveFromEnd(TEXT("!")) || As->bCaseFilm;
 		As->bInMatch = !As->MapId.RemoveFromEnd(TEXT("#")) && !As->bPages && !As->bOpening;
 		UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
 	}
@@ -2673,6 +2693,7 @@ void ABSPlayerController::TickCards(float Dt)
 			const FString W = UBSProfile::Find(Id)->Weapon;
 			for (int32 I = 0; I < BSGuns::HE; ++I) { if (W == BSGuns::List[I].Key) { L.Add({ Id, Id }); It.Add(I); } }
 		}
+		for (const FBSCase& C : UBSProfile::Cases()) { L.Add({ FString(TEXT("case_")) + C.Id, C.Id }); It.Add(-1); }
 		S->Put(It[0], L[0].Value); S->Sit(); Wait = 0.f;
 	}
 	S->Look();
@@ -2684,7 +2705,7 @@ void ABSPlayerController::TickCards(float Dt)
 	if (!S->Photo(FPaths::ProjectDir() / TEXT("Import/UI") / L[K].Key + TEXT(".png"))) { UE_LOG(LogTemp, Error, TEXT("Block Strike: no picture of %s"), *L[K].Key); }
 	Wait = 0.f;
 	if (++K >= L.Num()) { UE_LOG(LogTemp, Display, TEXT("Block Strike: %d cards"), K); K = 0; L.Reset(); It.Reset(); NextOnTour(); return; }
-	S->Put(It[K], L[K].Value); S->Sit();
+	if (It[K] >= 0) { S->Put(It[K], L[K].Value); S->Sit(); } else { S->Sit(); S->CrateFor(L[K].Value, true); S->CrateAt(0.98f, 9.f, -1, 9.f); }
 }
 
 /** Weapons at work: "item, what, seconds in, how many shots, seen from outside". Time almost stands still for each picture. */

@@ -9,6 +9,7 @@ class URectLightComponent;
 class USceneCaptureComponent2D;
 class UStaticMeshComponent;
 class UTextureRenderTarget2D;
+class UMaterialInstanceDynamic;
 
 /** A small photo studio far below the map: one weapon under lamps, filmed for the menu. Drag to turn it. */
 UCLASS()
@@ -35,6 +36,14 @@ public:
 	void Light(const FLinearColor& C) { Goal = C; }
 	/** The camera only runs while something on screen is looking. */
 	void Look() { Seen = 0.25f; }
+	/** Sets the case on the stage, shut, over whatever Put() has just laid in it. bBare: nothing. */
+	bool Crate(const FLinearColor& Shell, const FLinearColor& Trim, bool bBare = false);
+	/** The same in the colours of one collection. */
+	bool CrateFor(const FString& Case, bool bBare);
+	/** Where its opening has got to: seconds since the start, when the lid flies up, the step of the light (-1 before the first) and how long ago that step came. */
+	void CrateAt(float T, float End, int32 Climb, float Since);
+	/** Takes it off the stage. */
+	void CrateAway();
 	const struct FSlateBrush* Brush() const { return Pic.Get(); }
 	virtual void BeginPlay() override;
 	/** For the menu's cards: what is on show, without the wall, on a clear ground, 640 by 320, as a PNG file. Call Sit() some frames before. */
@@ -48,6 +57,21 @@ private:
 	UPROPERTY() TObjectPtr<USceneCaptureComponent2D> Camera;
 	UPROPERTY() TArray<TObjectPtr<URectLightComponent>> Lamps;
 	UPROPERTY() TObjectPtr<UTextureRenderTarget2D> Film;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Base;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Lid;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Latch[2];
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Rays;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Floor;
+	UPROPERTY() TObjectPtr<UPointLightComponent> Inside;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> ShellPaint;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> TrimPaint;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RayPaint;
+	TArray<float> Bright;
+	bool bCrate = false, bEmpty = false;
+	float CrT = 0.f, CrEnd = 9.f, CrSince = 9.f, LidA = 0.f, Leak = 0.f, Push = 0.f;
+	int32 CrClimb = -1;
+	void CrateTick(float Dt);
+	void CrateShow(bool bShow);
 	TSharedPtr<struct FSlateBrush> Pic;
 	FString Finish_;
 	int32 Item_ = -1;

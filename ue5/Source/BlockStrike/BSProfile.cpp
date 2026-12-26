@@ -89,6 +89,8 @@ namespace
 		return B;
 	}
 	FString File() { return BSSave::Folder() / TEXT("Profile.json"); }
+	/** A second copy among his documents, where backups and a new PC will find it. */
+	FString Spare() { return FString(FPlatformProcess::UserDir()) / TEXT("Scarline/Profile.json"); }
 }
 
 FString BSSave::Folder()
@@ -202,7 +204,13 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	Pid = FGuid::NewGuid().ToString();
 	const FString Mine = File(), Good = Mine + TEXT(".bak");
-	if (!Read(Mine, false) && !Read(Good, false))
+	const bool bHad = Read(Mine, false) || Read(Good, false);
+	if (!bHad && Read(Spare(), false))
+	{
+		bDirty = true;
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: profile brought back from the copy in Documents"));
+	}
+	else if (!bHad)
 	{
 		// the first start with one folder for all: gather up what the copies on this PC had each saved for themselves
 		const FString Here = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Profile.json")), Packed = FString(FPlatformProcess::UserSettingsDir()) / TEXT("BlockStrikeUE/Saved/Profile.json");
@@ -234,7 +242,10 @@ void UBSProfile::Flush(bool bNow)
 	}
 	bDirty = false;
 	WroteAt = FPlatformTime::Seconds();
-	auto Write = [Out = Text()]()
+	static double Spared = -1e9;
+	const bool bSpare = bNow || WroteAt - Spared > 600.0;
+	if (bSpare) { Spared = WroteAt; }
+	auto Write = [Out = Text(), bSpare]()
 	{
 		static FCriticalSection Door;
 		FScopeLock Lock(&Door);
@@ -248,6 +259,7 @@ void UBSProfile::Flush(bool bNow)
 		}
 		if (M.FileExists(*Mine)) { M.Move(*(Mine + TEXT(".bak")), *Mine, true, true); }
 		M.Move(*Mine, *New, true, true);
+		if (bSpare && !FFileHelper::SaveStringToFile(Out, *Spare(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) { UE_LOG(LogTemp, Warning, TEXT("Block Strike: no second copy of the profile at %s"), *Spare()); }
 	};
 	if (bNow) { Write(); } else { Async(EAsyncExecution::ThreadPool, MoveTemp(Write)); }
 }

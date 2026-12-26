@@ -42,6 +42,8 @@ public:
 	bool bSee = false, bReel = false, bOpening = false;
 	/** A test: pictures of every page of the menu. */
 	bool bPages = false;
+	/** The same for the opening of a case. */
+	bool bCaseFilm = false;
 
 	UStaticMesh* Mesh(const FString& Name);
 	USkeletalMesh* Soldier(bool bCT);

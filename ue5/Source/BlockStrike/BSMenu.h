@@ -20,6 +20,9 @@ public:
 	void Construct(const FArguments& Args);
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	/** For the test pictures: "case:<finish>", "store:<case>", "look:<finish>", "market". Nothing is bought or saved. */
+	/** For the pictures: how far the opening of a case has got, and when its lid flies up. */
+	float CaseT() const { return ShowT; }
+	float CaseEnd() const { return EndT; }
 	void Test(const FString& What);
 	virtual void Tick(const FGeometry& G, const double Now, const float Dt) override;
 	/** Escape: closes whatever is open on top. False when there was nothing. */
