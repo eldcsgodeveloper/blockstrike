@@ -1,0 +1,1 @@
+Update files for the Scarline (the Unreal game that was Block Strike UE5). The game's own Update button reads `latest.json` here. Made by `ue5/tools/publish.sh` on the main branch; not for hand editing.
