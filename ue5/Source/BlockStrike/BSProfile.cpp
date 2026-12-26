@@ -88,9 +88,10 @@ namespace
 		}
 		return B;
 	}
-	FString File() { return BSSave::Folder() / TEXT("Profile.json"); }
+	FString GTestDir; // set only while TestDisk runs
+	FString File() { return (GTestDir.IsEmpty() ? BSSave::Folder() : GTestDir) / TEXT("Profile.json"); }
 	/** A second copy among his documents, where backups and a new PC will find it. */
-	FString Spare() { return FString(FPlatformProcess::UserDir()) / TEXT("Scarline/Profile.json"); }
+	FString Spare() { return !GTestDir.IsEmpty() ? GTestDir / TEXT("Spare.json") : FString(FPlatformProcess::UserDir()) / TEXT("Scarline/Profile.json"); }
 }
 
 FString BSSave::Folder()
@@ -221,10 +222,60 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 		bDirty = bAny;
 		UE_LOG(LogTemp, Display, TEXT("Block Strike: profile gathered: %d coins, %d finishes, %d kills"), Coins, Items.Num(), Kills);
 	}
+	if (bHad)
+	{
+		// a copy in the project folder that the first gathering never saw, because the packaged game was started first
+		for (const FString& Old : { FPaths::ProjectSavedDir() / TEXT("Profile.json"), FPaths::RootDir() / TEXT("../../Saved/Profile.json") }) { Adopt(FPaths::ConvertRelativePathToFull(Old)); }
+	}
 	Total = FMath::Max3(Total, Played, Log.Num());
 	TotalWins = FMath::Min(Total, FMath::Max3(TotalWins, Wins, Log.FilterByPredicate([](const FBSLog& L) { return L.Result == TEXT("W"); }).Num()));
+	if (FParse::Param(FCommandLine::Get(), TEXT("BSShots"))) { TestDisk(); }
 	if (BSSave::IsTest()) { bPretend = true; Pid = FGuid::NewGuid().ToString(); }
 	Tick_ = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) { Flush(false); return true; }), 0.5f);
+}
+
+/** Adds an older profile once; its id is kept among the receipts so it can't be added twice. */
+void UBSProfile::Adopt(const FString& Path)
+{
+	UBSProfile* O = NewObject<UBSProfile>(GetOuter());
+	if (FPaths::IsSamePath(Path, File()) || !O->Read(Path, false) || O->Pid.IsEmpty() || O->Pid == Pid) { return; }
+	const FString Mark = TEXT("old:") + O->Pid;
+	if (Receipts.Contains(Mark)) { return; }
+	Read(Path, true);
+	Receipts.Add(Mark);
+	bDirty = true;
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: older profile added: %d finishes, %d coins"), O->Items.Num(), O->Coins);
+}
+
+/** Saves, damages and restores a made-up profile in a scratch folder. The real one is only looked at. */
+void UBSProfile::TestDisk()
+{
+	IFileManager& M = IFileManager::Get();
+	const FString Real = File();
+	FString Out = FString::Printf(TEXT("real: %lld bytes, saved %s, bak %d, copy %d\nnow: %d finishes, %d coins, %d kills\n"), M.FileSize(*Real), *M.GetTimeStamp(*Real).ToString(), M.FileExists(*(Real + TEXT(".bak"))), M.FileExists(*Spare()), Items.Num(), Coins, Kills);
+	GTestDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ProfileTest"));
+	M.DeleteDirectory(*GTestDir, false, true);
+	auto Save_ = [this](int32 C)
+	{
+		UBSProfile* P = NewObject<UBSProfile>(GetOuter());
+		P->Pid = TEXT("test"); P->Coins = C; P->Mmr = 1234; P->Items.Add({ TEXT("u1"), TEXT("ak_fire") }); P->Equipped.Add(TEXT("ak"), TEXT("ak_fire")); P->Counts.Add(TEXT("hsb"), 7);
+		P->bDirty = true;
+		P->Flush(true);
+	};
+	auto Load = [this](const FString& From, int32 C)
+	{
+		UBSProfile* P = NewObject<UBSProfile>(GetOuter());
+		return P->Read(From, false) && P->Coins == C && P->Mmr == 1234 && P->Items.Num() == 1 && P->Equipped.FindRef(TEXT("ak")) == TEXT("ak_fire") && P->Counts.FindRef(TEXT("hsb")) == 7;
+	};
+	auto Say = [&Out](const TCHAR* What, bool bOk) { Out += FString::Printf(TEXT("%s: %s\n"), What, bOk ? TEXT("ok") : TEXT("FAILED")); };
+	const FString Mine = File(), Good = Mine + TEXT(".bak");
+	Save_(111); Say(TEXT("saved and read back"), Load(Mine, 111));
+	Save_(222); Say(TEXT("saved again"), Load(Mine, 222)); Say(TEXT("previous kept"), Load(Good, 111));
+	FFileHelper::SaveStringToFile(TEXT("{ \"coins\": 5, "), *Mine);
+	Say(TEXT("half-written file refused"), !Load(Mine, 222)); Say(TEXT("previous still there"), Load(Good, 111));
+	Say(TEXT("copy in Documents"), Load(Spare(), 222));
+	GTestDir.Empty();
+	FFileHelper::SaveStringToFile(Out, *(FPaths::ProjectSavedDir() / TEXT("profile_test.txt")));
 }
 
 void UBSProfile::Deinitialize()

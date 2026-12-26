@@ -99,6 +99,8 @@ public:
 
 private:
 	bool Read(const FString& Path, bool bMore);
+	void Adopt(const FString& Path);
+	void TestDisk();
 	FString Text() const;
 	bool bDirty = false;
 	double WroteAt = 0.0;
