@@ -929,6 +929,10 @@ void ABSGameMode::TickUse(float Dt)
 		ABSCharacter* C = *It;
 		const bool bPlant = S->Phase == EBSPhase::Live && C->bHasBomb && S->SiteAt(C->GetActorLocation()) >= 0;
 		const bool bCut = S->Phase == EBSPhase::Planted && C->Team == 1 && S->Bomb && FVector::Dist2D(S->Bomb->GetActorLocation(), C->GetActorLocation()) < 150.f && FMath::Abs(S->Bomb->GetActorLocation().Z - C->GetActorLocation().Z) < 200.f;
+		if (C->bPosed)
+		{
+			continue;
+		}
 		if (C->bDead || !C->bWantUse || !(bPlant || bCut) || !C->GetCharacterMovement()->IsMovingOnGround())
 		{
 			C->UseSince = 0.f;
@@ -2688,6 +2692,7 @@ void ABSPlayerController::TickFilm(float Dt)
 {
 	struct FShot { int32 Item; const TCHAR* Do; float At; int32 N; bool bOut; const TCHAR* Skin; };
 	static const FShot L[] = {
+		{ BSGuns::AK, TEXT("plant"), 0.62f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 1.40f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 1.86f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 2.98f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 0.80f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 2.27f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 4.20f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 0.75f, 0, true, TEXT("") }, { BSGuns::AK, TEXT("plant"), 1.60f, 0, true, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 2.10f, 0, true, TEXT("") },
 		{ BSGuns::AK, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.045f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.012f, 8, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.35f, 8, false, TEXT("") },
 		{ BSGuns::M4, TEXT("fire"), 0.012f, 4, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.06f, 1, false, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.7f, 1, false, TEXT("") }, { BSGuns::G3, TEXT("fire"), 0.012f, 2, false, TEXT("") },
 		{ BSGuns::AK, TEXT("fire"), 0.012f, 2, true, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.012f, 1, true, TEXT("") },
@@ -2726,6 +2731,8 @@ void ABSPlayerController::TickFilm(float Dt)
 		Me->Mags[S.Item] = 30;
 		if (Do == TEXT("draw")) { Me->Equip(BSGuns::AK); } else { Me->Equip(S.Item); }
 		Me->Repaint();
+		Me->UseSince = 0.f; Me->bPosed = Do == TEXT("plant") || Do == TEXT("defuse");
+		if (Me->bPosed) { Me->SetTeam(Do == TEXT("plant") ? 0 : 1); }
 		Stage = 1; Wall = 0.f;
 	}
 	else if (Stage == 1 && Wall > 2.2f)
@@ -2734,6 +2741,7 @@ void ABSPlayerController::TickFilm(float Dt)
 		T0 = Now;
 		Shot0 = Me->ShotCount;
 		UGameplayStatics::SetGlobalTimeDilation(this, Do == TEXT("fire") ? 0.3f : 0.5f);
+		if (Me->bPosed) { Me->UseSince = Gs->Clock(); }
 		if (Do == TEXT("inspect")) { Me->Inspect(); }
 		else if (Do == TEXT("draw")) { Me->Equip(S.Item); }
 		else if (Do == TEXT("stab")) { Me->Aim(); }
@@ -2767,11 +2775,37 @@ void ABSPlayerController::TickFilm(float Dt)
 /** Every move of a soldier, one after another high above the map, and then a few falls on the ground. */
 void ABSPlayerController::TickMotion(float Dt)
 {
-	struct FCase { const TCHAR* Name; int32 Item; float Way, Speed, Pitch; bool bCrouch, bReload; };
-	static const FCase Cases[] = { { TEXT("idle_ak"), 0, 0.f, 0.f, 0.f, false, false }, { TEXT("idle_g3"), 1, 0.f, 0.f, 0.f, false, false }, { TEXT("idle_m4"), 2, 0.f, 0.f, 25.f, false, false }, { TEXT("idle_g36"), 3, 0.f, 0.f, -25.f, false, false }, { TEXT("idle_awp"), 4, 0.f, 0.f, 0.f, false, false }, { TEXT("idle_r700"), 5, 0.f, 0.f, 0.f, false, false }, { TEXT("idle_deagle"), 6, 0.f, 0.f, 0.f, false, false },
-		{ TEXT("run_f"), 0, 0.f, 600.f, 0.f, false, false }, { TEXT("run_fr"), 0, 45.f, 600.f, 0.f, false, false }, { TEXT("run_r"), 0, 90.f, 600.f, 0.f, false, false }, { TEXT("run_br"), 0, 135.f, 600.f, 0.f, false, false }, { TEXT("run_b"), 0, 180.f, 600.f, 0.f, false, false }, { TEXT("run_l"), 0, -90.f, 600.f, 0.f, false, false }, { TEXT("walk_f"), 2, 0.f, 200.f, 0.f, false, false }, { TEXT("walk_l"), 2, -90.f, 200.f, 0.f, false, false },
-		{ TEXT("crouch"), 0, 0.f, 0.f, 0.f, true, false }, { TEXT("crouch_l"), 0, -90.f, 200.f, 0.f, true, false }, { TEXT("reload_ak"), 0, 0.f, 0.f, 0.f, false, true }, { TEXT("reload_run"), 2, 0.f, 600.f, 0.f, false, true }, { TEXT("run_knife"), 7, 0.f, 700.f, 0.f, false, false }, { TEXT("run_deagle"), 6, 30.f, 640.f, 0.f, false, false } };
-	static const struct { const TCHAR* Bone; float Way; uint8 Force; } Falls[] = { { TEXT("Head"), 180.f, 100 }, { TEXT("Spine1"), 180.f, 40 }, { TEXT("LeftLeg"), 180.f, 60 }, { TEXT("Spine2"), 90.f, 110 }, { TEXT("Hips"), 0.f, 200 } };
+struct FCase { const TCHAR* Name; int32 Item; float Way, Speed, Pitch; bool bCrouch, bReload; int32 Work; };
+	static const FCase Cases[] = { { TEXT("idle_ak"), 0, 0.0f, 0.0f, 0.0f, false, false, 0 },
+		{ TEXT("idle_g3"), 1, 0.0f, 0.0f, 0.0f, false, false, 0 },
+		{ TEXT("idle_m4"), 2, 0.0f, 0.0f, 25.0f, false, false, 0 },
+		{ TEXT("idle_g36"), 3, 0.0f, 0.0f, -25.0f, false, false, 0 },
+		{ TEXT("idle_awp"), 4, 0.0f, 0.0f, 0.0f, false, false, 0 },
+		{ TEXT("idle_r700"), 5, 0.0f, 0.0f, 0.0f, false, false, 0 },
+		{ TEXT("idle_deagle"), 6, 0.0f, 0.0f, 0.0f, false, false, 0 },
+		{ TEXT("idle_knife"), 7, 0.0f, 0.0f, 0.0f, false, false, 0 },
+		{ TEXT("run_f"), 0, 0.0f, 600.0f, 0.0f, false, false, 0 },
+		{ TEXT("run_fr"), 0, 45.0f, 600.0f, 0.0f, false, false, 0 },
+		{ TEXT("run_r"), 0, 90.0f, 600.0f, 0.0f, false, false, 0 },
+		{ TEXT("run_br"), 0, 135.0f, 600.0f, 0.0f, false, false, 0 },
+		{ TEXT("run_b"), 0, 180.0f, 600.0f, 0.0f, false, false, 0 },
+		{ TEXT("run_bl"), 0, -135.0f, 600.0f, 0.0f, false, false, 0 },
+		{ TEXT("run_l"), 0, -90.0f, 600.0f, 0.0f, false, false, 0 },
+		{ TEXT("run_fl"), 0, -45.0f, 600.0f, 0.0f, false, false, 0 },
+		{ TEXT("walk_f"), 2, 0.0f, 300.0f, 0.0f, false, false, 0 },
+		{ TEXT("walk_l"), 2, -90.0f, 300.0f, 0.0f, false, false, 0 },
+		{ TEXT("walk_br"), 2, 135.0f, 300.0f, 0.0f, false, false, 0 },
+		{ TEXT("crouch"), 0, 0.0f, 0.0f, 0.0f, true, false, 0 },
+		{ TEXT("crouch_f"), 0, 0.0f, 200.0f, 0.0f, true, false, 0 },
+		{ TEXT("crouch_l"), 0, -90.0f, 200.0f, 0.0f, true, false, 0 },
+		{ TEXT("reload_ak"), 0, 0.0f, 0.0f, 0.0f, false, true, 0 },
+		{ TEXT("reload_run"), 2, 0.0f, 600.0f, 0.0f, false, true, 0 },
+		{ TEXT("run_knife"), 7, 0.0f, 700.0f, 0.0f, false, false, 0 },
+		{ TEXT("run_deagle"), 6, 30.0f, 640.0f, 0.0f, false, false, 0 },
+		{ TEXT("walk_knife"), 7, 0.0f, 280.0f, 0.0f, false, false, 0 },
+		{ TEXT("plant"), 0, 0.0f, 0.0f, 0.0f, false, false, 1 },
+		{ TEXT("defuse"), 2, 0.0f, 0.0f, 0.0f, false, false, 2 } };
+	static const struct { const TCHAR* Bone; float Way; uint8 Force; float Run; } Falls[] = { { TEXT("Head"), 180.f, 100, 0.f }, { TEXT("Spine1"), 180.f, 40, 0.f }, { TEXT("LeftArm"), 180.f, 60, 0.f }, { TEXT("RightArm"), 180.f, 60, 0.f }, { TEXT("Spine1"), 0.f, 60, 0.f }, { TEXT("Spine2"), 90.f, 100, 0.f }, { TEXT("Spine2"), -90.f, 100, 0.f }, { TEXT("LeftLeg"), 180.f, 60, 0.f }, { TEXT("Hips"), 0.f, 200, 0.f }, { TEXT("Spine2"), 90.f, 60, 560.f }, { TEXT("Head"), 180.f, 100, 560.f } };
 	UBSAssets* As = UBSAssets::Get(this);
 	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
 	if (!Me || ShotT < -1.f)
@@ -2818,7 +2852,8 @@ void ABSPlayerController::TickMotion(float Dt)
 		const FVector V = FRotator(0.f, Yaw + C.Way, 0.f).Vector() * C.Speed;
 		At += V * Dt;
 		FBSMan X;
-		X.P = At; X.Look = FRotator(C.Pitch, Yaw, 0.f); X.Held = uint8(C.Item); X.Team = K % 2; X.bCrouch = C.bCrouch; X.bReload = C.bReload && In > 0.1f;
+		X.P = At; X.Look = FRotator(C.Pitch, Yaw, 0.f); X.Held = uint8(C.Item); X.Team = K % 2; X.bCrouch = C.bCrouch; X.bReload = C.bReload && In > 0.1f; X.bBusy = C.Work > 0;
+		if (C.Work) { X.Team = C.Work - 1; }
 		Man->Set(X, V, Dt, false);
 		const FVector Eye = At + FRotator(0.f, Yaw + 52.f, 0.f).Vector() * 330.f + FVector(0.f, 0.f, 130.f);
 		Lens->SetActorLocationAndRotation(Eye, (At + FVector(0.f, 0.f, 92.f) - Eye).Rotation());
@@ -2851,6 +2886,10 @@ void ABSPlayerController::TickMotion(float Dt)
 		}
 		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 		{
+			if (It->bDead) { It->SetActorHiddenInGame(true); It->GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision); }
+		}
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+		{
 			if (*It != Me && !It->bDead)
 			{
 				Fallen = *It;
@@ -2863,14 +2902,22 @@ void ABSPlayerController::TickMotion(float Dt)
 			}
 		}
 	}
-	const FVector Eye = Spot + FRotator(0.f, 40.f + 65.f, 0.f).Vector() * 420.f + FVector(0.f, 0.f, 60.f);
+	if (!Fallen.IsValid())
+	{
+		// everyone is down: wait for the next round
+		Doing = -1;
+		ShotT -= Dt;
+		return;
+	}
+	const FVector Eye = Spot + FRotator(0.f, 40.f + 65.f, 0.f).Vector() * 540.f + FVector(0.f, 0.f, 60.f);
 	Lens->SetActorLocationAndRotation(Eye, (Spot - FVector(0.f, 0.f, 20.f) - Eye).Rotation());
-	static const float When[] = { 1.15f, 1.35f, 1.7f, 3.6f };
+	static const float When[] = { 1.12f, 1.28f, 1.5f, 1.8f, 3.6f };
 	if (Fallen.IsValid() && !Fallen->bDead && In2 > 1.f)
 	{
+		if (Falls[F].Run > 0.f) { Fallen->GetCharacterMovement()->Velocity = FRotator(0.f, 40.f, 0.f).Vector() * Falls[F].Run; }
 		Fallen->Drop(FRotator(0.f, 40.f + Falls[F].Way, 0.f).Vector(), Falls[F].Bone, Falls[F].Force);
 	}
-	if (ShotN < 4 && In2 > When[ShotN])
+	if (ShotN < 5 && In2 > When[ShotN])
 	{
 		Snap(FString::Printf(TEXT("m_fall%d_%d"), F, ShotN));
 		++ShotN;

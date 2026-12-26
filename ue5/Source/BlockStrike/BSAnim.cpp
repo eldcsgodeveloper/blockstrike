@@ -14,21 +14,21 @@ namespace
 {
 #include "BSHolds.inc"
 
-	/** Speed: how fast the recorded feet go, in metres a second. Pitch: where the recorded gun points. Lead: when in the stride the left foot is furthest ahead. */
-	struct FMove { const TCHAR* Name; float Speed, Pitch, Lead; };
-	const FMove Moves[] = {
-		{ TEXT("idle"), 0.f, -6.f, 0.f }, { TEXT("walk"), 1.5f, 0.6f, 0.587f }, { TEXT("back"), 1.4f, 0.f, 0.42f }, { TEXT("left"), 1.4f, 1.f, 0.654f }, { TEXT("right"), 1.4f, 1.f, 0.654f }, { TEXT("run"), 4.4f, -25.f, 0.62f },
-		{ TEXT("cidle"), 0.f, -22.f, 0.f }, { TEXT("cwalk"), 1.1f, -20.7f, 0.057f }, { TEXT("pidle"), 0.f, 15.3f, 0.f }, { TEXT("pwalk"), 1.5f, 20.3f, 0.587f }, { TEXT("prun"), 4.2f, -24.f, 0.62f }, { TEXT("pleft"), 1.4f, 18.f, 0.654f }, { TEXT("pright"), 1.4f, 18.f, 0.654f }, { TEXT("air"), 0.f, 26.f, 0.f } };
-	const FMove& Find(const TCHAR* Name)
+#include "BSMoves.inc"
+
+	/** The run or walk with this weapon (r rifle, p pistol, k knife), pace (j run, w walk, c low) and way (0 ahead, then an eighth to the right each). */
+	int32 GaitOf(TCHAR Kind, TCHAR Pace, int32 Way)
 	{
-		for (const FMove& M : Moves)
+		static TMap<uint32, int32> L;
+		if (!L.Num())
 		{
-			if (FCString::Strcmp(M.Name, Name) == 0)
+			for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Gaits)); ++I)
 			{
-				return M;
+				L.Add(uint32(Gaits[I].Name[0]) << 16 | uint32(Gaits[I].Name[1]) << 8 | uint32(Gaits[I].Name[2]), I);
 			}
 		}
-		return Moves[0];
+		const int32* I = L.Find(uint32(Kind) << 16 | uint32(Pace) << 8 | uint32(TEXT('0') + (Way & 7)));
+		return I ? *I : 0;
 	}
 	float Wrap(float A) { return float(FRotator::NormalizeAxis(A)); }
 
@@ -52,51 +52,28 @@ namespace
 	}
 }
 
-void UBSAnim::Play(UAnimSequence* Seq, float Rate, bool bLoop, float Fade, float Dt, float Lead)
+FBSLayer* UBSAnim::Want(UBSAssets* As, bool bCT, const TCHAR* Name, float W, int32 Gait, bool bLoop)
 {
+	if (W < 0.004f)
+	{
+		return nullptr;
+	}
+	UAnimSequence* Seq = As->Clip(bCT, Name);
 	if (!Seq)
 	{
-		return;
+		return nullptr;
 	}
-	if (!Layers.Num() || Layers.Last().Seq != Seq)
+	FBSLayer* L = Layers.FindByPredicate([Seq](const FBSLayer& X) { return X.Seq == Seq; });
+	if (!L)
 	{
 		Held.Add(Seq);
-		FBSLayer L;
-		L.Seq = Seq; L.bLoop = bLoop; L.W = 0.f; L.Lead = Lead;
-		const int32 Old = Layers.IndexOfByPredicate([Seq](const FBSLayer& X) { return X.Seq == Seq; });
-		if (Old != INDEX_NONE)
-		{
-			L = Layers[Old]; // it was still fading out: turn round
-			Layers.RemoveAt(Old);
-		}
-		else if (Layers.Num() && bLoop && Layers.Last().bLoop && Layers.Last().Seq->GetPlayLength() > 0.f)
-		{
-			// steps carry on from the same point of the stride
-			const float Phase = FMath::Frac(Layers.Last().Time / Layers.Last().Seq->GetPlayLength() - Layers.Last().Lead + Lead + 1.f);
-			L.Time = Phase * Seq->GetPlayLength();
-		}
-		if (!Layers.Num())
-		{
-			L.W = 1.f;
-		}
-		Layers.Add(L);
-		if (Layers.Num() > 4)
-		{
-			Layers.RemoveAt(0);
-		}
+		FBSLayer N;
+		N.Seq = Seq; N.bLoop = bLoop; N.Gait = Gait; N.W = Layers.Num() ? 0.f : W;
+		N.Time = bLoop && Gait < 0 ? FMath::FRandRange(0.f, Seq->GetPlayLength()) : 0.f;
+		L = &Layers.Add_GetRef(N);
 	}
-	FBSLayer& Top_ = Layers.Last();
-	Top_.Rate = Rate;
-	const float W0 = Top_.W, W1 = FMath::Min(1.f, W0 + Dt / FMath::Max(0.02f, Fade));
-	Top_.W = W1;
-	for (int32 I = Layers.Num() - 2; I >= 0; --I)
-	{
-		Layers[I].W *= W0 < 0.999f ? (1.f - W1) / (1.f - W0) : 0.f;
-		if (Layers[I].W < 0.004f)
-		{
-			Layers.RemoveAt(I);
-		}
-	}
+	L->To += W;
+	return L;
 }
 
 void UBSAnim::Drive(UBSAssets* As, const FBSMotion& M, float Dt)
@@ -107,8 +84,8 @@ void UBSAnim::Drive(UBSAssets* As, const FBSMotion& M, float Dt)
 	}
 	Clock += Dt;
 	const FVector Local = FRotator(0.f, M.Yaw, 0.f).UnrotateVector(M.Vel) / 100.f;
-	const float Hs = float(Local.Size2D()), Way = Hs > 0.1f ? FMath::RadiansToDegrees(FMath::Atan2(float(Local.Y), float(Local.X))) : 0.f;
-	const bool bRifle = BSGuns::List[M.Item].Slot == 1, bCrouch = M.bCrouch || M.bBusy;
+	const float Hs = float(Local.Size2D());
+	const bool bRifle = BSGuns::List[M.Item].Slot == 1, bCrouch = M.bCrouch;
 	if (bNew)
 	{
 		bNew = false;
@@ -147,89 +124,117 @@ void UBSAnim::Drive(UBSAssets* As, const FBSMotion& M, float Dt)
 		Dip = FMath::Clamp(Dip + DipV * Sub, 0.f, 0.7f);
 	}
 
-	// which move: eight directions out of the forward ones, by turning the hips and, going back, playing the stride backwards
-	const TCHAR* Name = bRifle ? TEXT("idle") : TEXT("pidle");
-	float Off = 0.f, Dir = 1.f, Fade = 0.17f;
-	bStep = false;
-	bBack = Hs > 0.4f && (bBack ? FMath::Abs(Way) > 95.f : FMath::Abs(Way) > 112.f);
-	bFast = bFast ? Hs > 2.9f : Hs > 3.4f;
-	if (!M.bGround && (AirT > 0.09f || FMath::Abs(M.Vel.Z) > 150.f) && !M.bBusy)
-	{
-		Name = TEXT("air");
-		Fade = 0.12f;
-	}
-	else if (Hs > 0.4f)
-	{
-		Off = FMath::Clamp(bBack ? Wrap(Way - 180.f) : Way, -72.f, 72.f);
-		Dir = bBack ? -1.f : 1.f;
-		if (bCrouch)
-		{
-			Name = TEXT("cwalk");
-			Off = FMath::Clamp(Off, -58.f, 58.f);
-		}
-		else if (bFast)
-		{
-			Name = bRifle ? TEXT("run") : TEXT("prun");
-		}
-		else if (FMath::Abs(Way) > 60.f && !bBack)
-		{
-			Name = Way > 0.f ? (bRifle ? TEXT("right") : TEXT("pright")) : (bRifle ? TEXT("left") : TEXT("pleft"));
-			Off = FMath::Clamp(Way - (Way > 0.f ? 90.f : -90.f), -45.f, 45.f);
-		}
-		else if (bBack && bRifle)
-		{
-			Name = TEXT("back");
-			Dir = 1.f;
-		}
-		else
-		{
-			Name = bRifle ? TEXT("walk") : TEXT("pwalk");
-		}
-	}
-	else
-	{
-		Fade = 0.24f;
-		Name = bCrouch ? TEXT("cidle") : Name;
-	}
+	// which move: the recorded walks and runs in eight directions, mixed by where he goes and how fast, all in the same step
+	Pace += (FVector2f(float(Local.X), float(Local.Y)) - Pace) * (1.f - FMath::Exp(-Dt * 16.f));
+	const float Ps = float(Pace.Size()), Turned = FMath::RadiansToDegrees(FMath::Atan2(Pace.Y, Pace.X));
+	const TCHAR Kind = bRifle ? TEXT('r') : BSGuns::List[M.Item].Slot == 2 ? TEXT('p') : TEXT('k'), Low = Kind == TEXT('k') ? TEXT('p') : Kind;
+	bFast = Ps > 3.9f;
+	for (FBSLayer& L : Layers) { L.To = 0.f; }
+	float Quick = 13.f;
 
 	// standing: the feet stay where they are until he has turned too far, then step round
+	bStep = false;
 	if (Hs > 0.4f || !M.bGround || M.bBusy)
 	{
 		Feet = M.Yaw;
 		bTurning = false;
-		Hips = FMath::FInterpTo(Hips, Off, Dt, 9.f);
+		Hips = FMath::FInterpTo(Hips, 0.f, Dt, 9.f);
 	}
 	else
 	{
 		float D = Wrap(Feet - M.Yaw);
-		if (FMath::Abs(D) > 71.f)
+		if (FMath::Abs(D) > 62.f)
 		{
-			Feet = M.Yaw + FMath::Sign(D) * 71.f;
+			Feet = M.Yaw + FMath::Sign(D) * 62.f;
 			D = Wrap(Feet - M.Yaw);
 		}
-		bTurning |= FMath::Abs(D) > 45.f;
+		bTurning |= FMath::Abs(D) > 38.f;
 		if (bTurning)
 		{
-			bStep = FMath::Abs(D) > 5.f;
-			Feet -= FMath::Sign(D) * FMath::Min(FMath::Abs(D), Dt * 240.f);
+			bStep = FMath::Abs(D) > 4.f;
+			Feet -= FMath::Sign(D) * FMath::Min(FMath::Abs(D), Dt * 210.f);
 			bTurning = bStep;
 		}
 		D = Wrap(Feet - M.Yaw);
 		Hips = FMath::FInterpTo(Hips, D, Dt, 30.f);
-		if (bStep)
-		{
-			Name = bCrouch ? TEXT("cwalk") : bRifle ? TEXT("walk") : TEXT("pwalk");
-		}
 	}
 
-	const FMove& Mv = Find(Name);
-	const float Rate = bStep ? 0.9f : Mv.Speed > 0.f ? FMath::Clamp(Hs / Mv.Speed, 0.55f, 1.75f) * Dir : 1.f;
-	Play(As->Clip(M.bCT, Name), Rate, true, Fade, Dt, Mv.Lead);
-	if (UAnimSequence* Kn = As->Clip(M.bCT, TEXT("cidle")))
+	if (M.bBusy)
+	{
+		if (FBSLayer* L = Want(As, M.bCT, M.bPlant ? TEXT("plant") : TEXT("defuse"), 1.f, -1, false))
+		{
+			const float Len = L->Seq->GetPlayLength();
+			L->Rate = 0.f;
+			L->Time = M.bPlant ? FMath::Min(M.Busy, Len) : M.Busy < Len ? M.Busy : Len - 1.f + FMath::Fmod(M.Busy - Len, 1.f);
+		}
+		Quick = 8.5f;
+	}
+	else if (!M.bGround && (AirT > 0.07f || FMath::Abs(M.Vel.Z) > 150.f))
+	{
+		if (FBSLayer* L = Want(As, M.bCT, Low == TEXT('r') ? TEXT("rjump") : TEXT("pjump"), 1.f, -1, false))
+		{
+			// off an edge without a jump he starts in the middle of it
+			if (L->W < 0.02f) { L->Time = M.Vel.Z > 60.f ? 0.03f : 0.5f; }
+		}
+		Quick = 15.f;
+	}
+	else
+	{
+		const float Go = FMath::Max(FMath::SmoothStep(0.25f, 1.5f, Ps), bStep ? 0.55f : 0.f);
+		const TCHAR* Still = bCrouch ? (Low == TEXT('r') ? TEXT("rcidle") : TEXT("pcidle")) : Kind == TEXT('r') ? TEXT("ridle") : Kind == TEXT('p') ? TEXT("pidle") : TEXT("kidle");
+		Want(As, M.bCT, Still, 1.f - Go, -1);
+		if (Go > 0.f)
+		{
+			// turning on the spot he shuffles sideways, the way he turns
+			const float Way8 = Ps > 0.4f ? FMath::Frac(Turned / 360.f + 1.f) * 8.f : Wrap(Feet - M.Yaw) > 0.f ? 6.f : 2.f;
+			const int32 A = FMath::FloorToInt32(Way8);
+			const float F = FMath::SmoothStep(0.f, 1.f, Way8 - A), Run = bCrouch ? 0.f : FMath::SmoothStep(3.5f, 4.7f, Ps);
+			auto Two = [&](TCHAR K, TCHAR P, float W)
+			{
+				for (int32 I = 0; I < 2; ++I)
+				{
+					const int32 G = GaitOf(K, P, A + I);
+					Want(As, M.bCT, Gaits[G].Name, W * (I ? F : 1.f - F), G);
+				}
+			};
+			if (bCrouch) { Two(Low, TEXT('c'), Go); }
+			else { Two(Kind, TEXT('w'), Go * (1.f - Run)); Two(Kind, TEXT('j'), Go * Run); }
+		}
+		Quick = bCrouch ? 11.f : 15.f;
+	}
+	{
+		const float K = 1.f - FMath::Exp(-Dt * Quick);
+		float All = 0.f, Beat = 0.f, Legs = 0.f;
+		for (int32 I = Layers.Num() - 1; I >= 0; --I)
+		{
+			FBSLayer& L = Layers[I];
+			L.W += (L.To - L.W) * K;
+			if (L.To <= 0.f && L.W < 0.012f) { Layers.RemoveAt(I); continue; }
+			All += L.W;
+			if (L.Gait >= 0)
+			{
+				const FBSGait& G = Gaits[L.Gait];
+				Legs += L.W;
+				Beat += L.W * G.Strides / FMath::Max(0.1f, L.Seq->GetPlayLength()) * FMath::Clamp((bStep ? 1.7f : Ps) / G.Speed, 0.42f, 1.4f);
+			}
+		}
+		Stride += Legs > 0.001f ? Beat / Legs * Dt : 0.f;
+		for (FBSLayer& L : Layers)
+		{
+			L.W /= FMath::Max(0.001f, All);
+			if (L.Gait >= 0)
+			{
+				const FBSGait& G = Gaits[L.Gait];
+				L.Rate = 0.f;
+				L.Time = FMath::Frac(Stride / G.Strides + G.Lead) * L.Seq->GetPlayLength();
+			}
+		}
+	}
+	if (UAnimSequence* Kn = As->Clip(M.bCT, Low == TEXT('r') ? TEXT("rc0") : TEXT("pc0")))
 	{
 		Held.Add(Kn);
-		Kneel.Seq = Kn;
-		Kneel.W = bCrouch || Name[0] == TEXT('a') ? 0.f : Dip;
+		Kneel.Seq = Kn; Kneel.Time = 0.f; Kneel.Rate = 0.f;
+		Kneel.W = bCrouch || !M.bGround ? 0.f : Dip;
 	}
 
 	// lean toward the push that starts, turns or stops him
@@ -237,13 +242,13 @@ void UBSAnim::Drive(UBSAssets* As, const FBSMotion& M, float Dt)
 	Was = Local;
 	const float KG = FMath::Min(1.f, Dt * 11.f), KT = FMath::Min(1.f, Dt * 12.f);
 	Gain += (Push - Gain) * KG;
-	FVector2f Want = M.bGround ? Gain * 0.0062f + (bFast && Hs > 0.4f ? FVector2f(float(Local.X), float(Local.Y)) / Hs * 0.05f : FVector2f::ZeroVector) : FVector2f::ZeroVector;
+	FVector2f Want = M.bGround ? Gain * 0.0062f : FVector2f::ZeroVector;
 	Want = Want.GetClampedToMaxSize(0.2f);
 	Tilt += (Want - Tilt) * KT;
 
-	// the back bends so the gun points along the aim: the recorded gun's own angle comes out, the look goes in
-	const float Look = M.bBusy ? -28.f : FMath::Clamp(M.Pitch, -66.f, 66.f);
-	const float To = (Look - (BSGuns::List[M.Item].Slot < 3 ? Mv.Pitch : Mv.Pitch * 0.4f)) * (bCrouch ? 0.61f : 1.f) - (M.Reload >= 0.f ? 7.f * FMath::Sin(M.Reload * PI) : 0.f);
+	// the back bends so the gun points along the aim: every recorded gun points straight ahead
+	const float Look = M.bBusy ? 0.f : FMath::Clamp(M.Pitch, -66.f, 66.f);
+	const float To = Look - (M.Reload >= 0.f ? 7.f * FMath::Sin(M.Reload * PI) : 0.f);
 	Aim += (To - Aim) * FMath::Min(1.f, Dt * 14.f);
 
 	if (Item != M.Item)
@@ -288,16 +293,16 @@ void UBSAnim::Ground(float Dt)
 	}
 }
 
-void UBSAnim::Fall(UAnimSequence* Seq)
+void UBSAnim::Fall(UAnimSequence* Seq, float From)
 {
-	if (!Seq || bLimp)
+	if (!Seq)
 	{
 		return;
 	}
 	bLimp = true;
 	Held.Add(Seq);
 	FBSLayer L;
-	L.Seq = Seq; L.bLoop = false;
+	L.Seq = Seq; L.bLoop = false; L.Time = From;
 	// it takes over from whatever he was doing
 	for (FBSLayer& X : Layers)
 	{
@@ -305,7 +310,7 @@ void UBSAnim::Fall(UAnimSequence* Seq)
 	}
 	L.W = Layers.Num() ? 0.f : 1.f;
 	Layers.Add(L);
-	Over.W = 0.f; Kneel.W = 0.f; HandK = 0.f; Jolt = 0.f;
+	Over.W = 0.f; Kneel.W = 0.f; Hurt.W = 0.f; HandK = 0.f; Jolt = 0.f;
 }
 
 void UBSAnim::Toss(UAnimSequence* Seq)
@@ -326,6 +331,8 @@ void UBSAnim::NativeUpdateAnimation(float DeltaSeconds)
 	}
 	Advance(Kneel, DeltaSeconds);
 	Advance(Over, DeltaSeconds);
+	Advance(Hurt, DeltaSeconds);
+	if (Hurt.Seq && Hurt.Time >= Hurt.Seq->GetPlayLength() - 0.02f) { Hurt.W = 0.f; }
 	if (Over.W > 0.f)
 	{
 		Over.W = Over.Time > 1.15f ? FMath::Max(0.f, Over.W - DeltaSeconds * 3.5f) : FMath::Min(1.f, Over.W + DeltaSeconds * 14.f);
@@ -346,11 +353,18 @@ void UBSAnim::NativeUpdateAnimation(float DeltaSeconds)
 	}
 }
 
-void UBSAnim::Flinch(bool bHead, const FVector& Dir)
+void UBSAnim::Flinch(UBSAssets* As, bool bCT, bool bHead, const FVector& Dir)
 {
 	Jolt = 1.f;
 	bJoltHead = bHead;
 	JoltDir = FVector2f(float(Dir.X), float(Dir.Y)).GetSafeNormal();
+	// and the recorded wince on top of whatever he is doing
+	static const TCHAR* Front[] = { TEXT("hit1"), TEXT("hit2"), TEXT("hit3"), TEXT("hit4") };
+	if (UAnimSequence* Seq = As ? As->Clip(bCT, Dir.X > 0.35f ? TEXT("hitB") : bHead ? TEXT("hitH") : Front[FMath::RandRange(0, 3)]) : nullptr)
+	{
+		Held.Add(Seq);
+		Hurt.Seq = Seq; Hurt.Time = 0.f; Hurt.Rate = 1.25f; Hurt.bLoop = false; Hurt.W = 0.85f;
+	}
 }
 
 void FBSAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
@@ -361,7 +375,7 @@ void FBSAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 	{
 		return;
 	}
-	Layers = I->Layers; Over = I->Over; Kneel = I->Kneel;
+	Layers = I->Layers; Over = I->Over; Kneel = I->Kneel; Hurt = I->Hurt;
 	ToWorld = I->GetSkelMeshComponent()->GetComponentTransform();
 	Dt = FMath::Min(0.1f, Dt + DeltaSeconds);
 	Speed = I->Speed; bRun = I->bFast; Item = FMath::Max(0, I->Item); Reload = I->Reload; HandK = I->HandK * (1.f - I->Over.W); bLimp = I->bLimp;
@@ -370,8 +384,8 @@ void FBSAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 	Hips = I->Hips; Tilt = I->Tilt;
 	const float J = I->Jolt * I->Jolt, Br = FMath::Sin(I->Clock * 1.7f + I->Nudge) * 0.63f * (I->Speed < 0.5f ? 1.f : 0.4f), Sway = FMath::Sin(I->Clock * 0.8f + I->Nudge * 2.f) * 0.5f, Up = (1.f - I->RaiseT) * (1.f - I->RaiseT), Deg = FMath::RadiansToDegrees(1.f);
 	// the hips turn toward the run and lean; the back takes both out again so the gun stays on its target
-	Bend = I->bLimp ? FRotator(I->Aim, -I->Hips, 0.f) : FRotator(I->Aim + Br + I->Recoil * 2.2f - Up * 16.f + I->Tilt.X * Deg * 0.8f - I->JoltDir.X * (I->bJoltHead ? 6.f : 13.f) * J, -I->Hips + Sway + I->JoltDir.Y * 10.f * J, -I->Tilt.Y * Deg * 0.8f + I->JoltDir.Y * 9.f * J);
-	Nod = I->bLimp ? FRotator::ZeroRotator : FRotator(-I->JoltDir.X * (I->bJoltHead ? 30.f : -6.f) * J - (I->Reload >= 0.f ? 12.f * FMath::Sin(I->Reload * PI) : 0.f), I->JoltDir.Y * 12.f * J, 0.f);
+	Bend = I->bLimp ? FRotator(I->Aim, -I->Hips, 0.f) : FRotator(I->Aim + Br + I->Recoil * 2.2f - Up * 16.f + I->Tilt.X * Deg * 0.8f - I->JoltDir.X * (I->bJoltHead ? 3.f : 6.f) * J, -I->Hips + Sway + I->JoltDir.Y * 6.f * J, -I->Tilt.Y * Deg * 0.8f + I->JoltDir.Y * 6.f * J);
+	Nod = I->bLimp ? FRotator::ZeroRotator : FRotator(-I->JoltDir.X * (I->bJoltHead ? 22.f : -4.f) * J - (I->Reload >= 0.f ? 12.f * FMath::Sin(I->Reload * PI) : 0.f), I->JoltDir.Y * 12.f * J, 0.f);
 	// a cut with the knife: the arm comes across and back
 	const float S = I->SwingT / 0.42f;
 	Arm = S < 1.f ? FRotator(FMath::Sin(S * PI) * 26.f, S < 0.25f ? 34.f * (S / 0.25f) : FMath::Lerp(34.f, -62.f, FMath::Min(1.f, (S - 0.25f) / 0.3f)) * (S > 0.6f ? (1.f - S) / 0.4f : 1.f), 0.f) : FRotator::ZeroRotator;
@@ -511,6 +525,24 @@ bool FBSAnimProxy::Evaluate(FPoseContext& Output)
 			{
 				In[I.GetInt()] = true;
 				Output.Pose[I].BlendWith(Up.Pose[I], K);
+			}
+		}
+	}
+	if (Hurt.Seq && Hurt.W > 0.f && !bLimp)
+	{
+		// what the wince changes, from the waist up, added to the pose
+		FPoseContext A0(Output), A1(Output);
+		FAnimationPoseData D0(A0), D1(A1);
+		Hurt.Seq->GetAnimationPose(D0, FAnimExtractContext(0.0, false));
+		Hurt.Seq->GetAnimationPose(D1, FAnimExtractContext((double)Hurt.Time, false));
+		static const FName Up[] = { TEXT("Spine"), TEXT("Spine1"), TEXT("Spine2"), TEXT("Neck"), TEXT("Head"), TEXT("LeftShoulder"), TEXT("RightShoulder"), TEXT("LeftArm"), TEXT("RightArm"), TEXT("LeftForeArm"), TEXT("RightForeArm") };
+		for (const FName& N : Up)
+		{
+			const FCompactPoseBoneIndex I = B.Get(N);
+			if (I.IsValid())
+			{
+				const FQuat Q = FQuat::Slerp(FQuat::Identity, (A0.Pose[I].GetRotation().Inverse() * A1.Pose[I].GetRotation()).GetNormalized(), Hurt.W);
+				Output.Pose[I].SetRotation((Output.Pose[I].GetRotation() * Q).GetNormalized());
 			}
 		}
 	}

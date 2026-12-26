@@ -43,7 +43,7 @@ TSharedPtr<UBSRig::FSet> UBSRig::Load(int32 Item)
 			Bones.Add(FName(*V->AsString()));
 		}
 	}
-	const FString Key = BSGuns::List[Item].Key;
+	const FString Key = Item == Work ? FString(TEXT("bomb")) : FString(BSGuns::List[Item].Key);
 	TArray<uint8> Raw;
 	const TSharedPtr<FJsonObject>* J;
 	if (!Index->TryGetObjectField(Key, J) || !FFileHelper::LoadFileToArray(Raw, *(Dir / (Key + TEXT(".bin")))))
@@ -192,7 +192,7 @@ void UBSRig::Shoot()
 
 void UBSRig::Warm()
 {
-	Async(EAsyncExecution::ThreadPool, []() { for (int32 I = 0; I < BSGuns::Num; ++I) { Load(I); } });
+	Async(EAsyncExecution::ThreadPool, []() { for (int32 I = 0; I < BSGuns::Num; ++I) { Load(I); } Load(Work); });
 }
 
 bool UBSRig::Has(FName Clip) const
@@ -253,6 +253,7 @@ void UBSRig::Hold(int32 InItem, bool bCT)
 	{
 		Parts[I]->SetStaticMesh(Set->Parts.IsValidIndex(I) ? As->Mesh(Set->Parts[I]) : nullptr);
 	}
+	for (UStaticMeshComponent* C : Parts) { if (C && Item == Work) { C->EmptyOverrideMaterials(); } }
 	Paint(Worn);
 	Now = NAME_None;
 	Blend = Slide = Heat = 0.f;
@@ -279,7 +280,7 @@ void UBSRig::Paint(const FString& Finish)
 	Counted = -1;
 	for (UStaticMeshComponent* C : Parts)
 	{
-		if (As && C && C->GetStaticMesh() && Item >= 0)
+		if (As && C && C->GetStaticMesh() && Item >= 0 && Item != Work)
 		{
 			As->Paint(C, Worn, BSGuns::List[Item].Key);
 		}

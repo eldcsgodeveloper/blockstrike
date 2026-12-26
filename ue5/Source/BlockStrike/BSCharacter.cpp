@@ -17,6 +17,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "BSBody.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -76,6 +78,11 @@ ABSCharacter::ABSCharacter(const FObjectInitializer& Init)
 	BodyGun->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	BodyGun->SetOwnerNoSee(true);
 	BodyGun->bCastHiddenShadow = true;
+
+	Charge = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Charge"));
+	Charge->SetupAttachment(GetCapsuleComponent());
+	Charge->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Charge->SetVisibility(false);
 }
 
 void ABSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -920,7 +927,7 @@ void ABSCharacter::MultiHit_Implementation(FVector_NetQuantize At, FVector_NetQu
 	}
 	if (UBSAnim* An = Cast<UBSAnim>(GetMesh()->GetAnimInstance()))
 	{
-		An->Flinch(bHead, GetActorRotation().UnrotateVector(FVector(Dir)));
+		An->Flinch(UBSAssets::Get(this), IsCT(), bHead, GetActorRotation().UnrotateVector(FVector(Dir)));
 	}
 	// the head rolls more than it turns: the sights must not leave the spot the bullets go to
 	Punch = FRotator(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f) * (bHead ? 0.7f : 0.3f);
@@ -991,6 +998,7 @@ void ABSCharacter::OnRep_Dead()
 	}
 	bFire = false;
 	DeadT = 0.f;
+	DeathV = GetVelocity(); // before it is taken from him
 	GetCharacterMovement()->DisableMovement();
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -1002,53 +1010,134 @@ void ABSCharacter::OnRep_Dead()
 		USkeletalMeshComponent* M = GetMesh();
 		UBSAnim* An = Cast<UBSAnim>(M->GetAnimInstance());
 		const FVector Dir = FVector(DeathDir), Local = GetActorRotation().UnrotateVector(Dir);
-		// the recorded fall is what his muscles still try to do; the body itself is loose
+		Charge->SetVisibility(false);
+		// where it hit him, seen from himself
+		FName Bone = TEXT("Spine1");
+		float Best = 60.f * 60.f;
+		for (const TCHAR* N : { TEXT("Head"), TEXT("Spine2"), TEXT("Spine1"), TEXT("Hips"), TEXT("LeftArm"), TEXT("RightArm"), TEXT("LeftUpLeg"), TEXT("RightUpLeg"), TEXT("LeftLeg"), TEXT("RightLeg") })
+		{
+			const float D2 = float(FVector::DistSquared(M->GetSocketLocation(N), FVector(DeathAt)));
+			if (D2 < Best)
+			{
+				Best = D2;
+				Bone = N;
+			}
+		}
+		DeathBone = Bone;
+		const FVector At = GetActorRotation().UnrotateVector(FVector(DeathAt) - GetActorLocation());
+		const bool bHead = Bone == TEXT("Head"), bLeg = Bone.ToString().Contains(TEXT("Leg")), bFront = Local.X < -0.55f, bBack = Local.X > 0.55f;
+		const TCHAR* Clip = bBack ? TEXT("dBack") : !bFront ? (Local.Y > 0.f ? TEXT("dLeft") : TEXT("dRight")) : FMath::Abs(float(At.Y)) > 9.f || Bone.ToString().Contains(TEXT("Arm")) ? (At.Y < 0.f ? TEXT("dSpinL") : TEXT("dSpinR")) : TEXT("dGut");
+		// shot in the body while he stands or walks, he staggers first, as recorded; a head shot, a blast, a leg shot away, a jump or a sprint drop him at once
+		const bool bStagger = !bHead && !bLeg && DeathForce <= 110 && !bWasBusy && !IsCrouched() && DeathV.Size() < 260.f && FMath::Abs(DeathV.Z) < 60.f;
 		if (An)
 		{
-			An->Fall(As->Clip(IsCT(), Local.X < 0.f ? TEXT("dieB") : TEXT("dieF")));
+			An->Fall(As->Clip(IsCT(), Clip), bStagger ? 0.f : bHead ? 0.05f : 0.2f);
 		}
-		if (M->GetPhysicsAsset())
+		bWasBusy = false;
+		HipWas = M->GetSocketLocation(TEXT("Hips"));
+		HipV = DeathV;
+		if (bStagger)
 		{
-			const float Force = FMath::Max<float>(DeathForce, 40.f) / 100.f;
-			M->SetCollisionProfileName(TEXT("Ragdoll"));
-			M->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-			M->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
-			M->bUpdateJointsFromAnimation = true;
-			M->SetSimulatePhysics(true);
-			M->SetLinearDamping(0.12f);
-			M->SetAngularDamping(1.6f);
-			M->SetAllMotorsAngularPositionDrive(true, true);
-			Limp = 1.f;
-			M->SetPhysicsLinearVelocity(GetVelocity() * 0.85f);
-			if (DeathForce > 110)
-			{
-				// a blast lifts all of him
-				M->AddImpulseToAllBodiesBelow(Dir * 420.f + FVector(0.f, 0.f, 330.f), NAME_None, true, true);
-				M->SetPhysicsAngularVelocityInDegrees(FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 260.f, false, TEXT("Hips"));
-			}
-			else
-			{
-				// the bullet throws the part that it hit, and the rest follows
-				FName Hit = TEXT("Spine1");
-				float Best = 60.f * 60.f;
-				for (const TCHAR* N : { TEXT("Head"), TEXT("Spine2"), TEXT("Spine1"), TEXT("Hips"), TEXT("LeftArm"), TEXT("RightArm"), TEXT("LeftUpLeg"), TEXT("RightUpLeg"), TEXT("LeftLeg"), TEXT("RightLeg") })
-				{
-					const float D2 = float(FVector::DistSquared(M->GetSocketLocation(N), FVector(DeathAt)));
-					if (D2 < Best && M->GetBodyInstance(N))
-					{
-						Best = D2;
-						Hit = N;
-					}
-				}
-				const bool bHead = Hit == TEXT("Head"), bLeg = Hit.ToString().Contains(TEXT("Leg"));
-				M->AddImpulse(Dir * (bHead ? 420.f : bLeg ? 340.f : 330.f) * Force + FVector(0.f, 0.f, bHead ? 50.f : 20.f), Hit, true);
-				M->AddImpulseToAllBodiesBelow(Dir * (bHead ? 45.f : bLeg ? 25.f : 85.f) * Force, NAME_None, true, true);
-				if (bLeg)
-				{
-					M->AddImpulse(Dir * -60.f - FVector(0.f, 0.f, 60.f), TEXT("Spine2"), true); // the leg goes from under him
-				}
-			}
+			LooseIn = FMath::FRandRange(0.30f, 0.46f);
 		}
+		else
+		{
+			GoLoose(false);
+		}
+	}
+}
+
+/** From here on he is a body: joints, weight, and for a moment the last of his muscles. */
+void ABSCharacter::GoLoose(bool bStaggered)
+{
+	LooseIn = -1.f;
+	USkeletalMeshComponent* M = GetMesh();
+	if (UBSAssets* As = UBSAssets::Get(this))
+	{
+		if (UPhysicsAsset* Pa = As->Body(IsCT())) { M->SetPhysicsAsset(Pa, true); }
+	}
+	if (!M->GetPhysicsAsset())
+	{
+		return;
+	}
+	const FVector Dir = FVector(DeathDir);
+	const float Force = FMath::Max<float>(DeathForce, 40.f) / 100.f;
+	const bool bHead = DeathBone == TEXT("Head"), bLeg = DeathBone.ToString().Contains(TEXT("Leg"));
+	M->SetCollisionProfileName(TEXT("Ragdoll"));
+	M->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	M->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+	M->bUpdateJointsFromAnimation = true;
+	M->SetSimulatePhysics(true);
+	BSBody::Seat(M);
+	M->SetLinearDamping(0.05f);
+	M->SetAngularDamping(0.7f);
+	M->SetAllMotorsAngularPositionDrive(true, true);
+	M->SetAllMotorsAngularVelocityDrive(true, true);
+	// a man shot in the head has nothing left to hold himself up with
+	Limp = bHead ? 0.3f : 1.f;
+	M->SetAllMotorsAngularDriveParams(520.f * Limp * Limp, 26.f * Limp + 3.f, 0.f);
+	M->SetPhysicsLinearVelocity(bStaggered ? HipV : DeathV * 0.85f);
+	if (DeathForce > 110)
+	{
+		// a blast lifts all of him
+		M->AddImpulseToAllBodiesBelow(Dir * 420.f + FVector(0.f, 0.f, 330.f), NAME_None, true, true);
+		M->SetPhysicsAngularVelocityInDegrees(FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * 260.f, false, TEXT("Hips"));
+	}
+	else if (bStaggered)
+	{
+		// the shot has already done its work: he goes on the way he was going, the upper body first
+		M->AddImpulse(HipV * 0.45f + FVector(0.f, 0.f, -30.f), TEXT("Spine2"), true);
+	}
+	else
+	{
+		// the bullet throws the part that it hit, and the rest follows
+		M->AddImpulse(Dir * (bHead ? 360.f : bLeg ? 340.f : 330.f) * Force + FVector(0.f, 0.f, bHead ? 30.f : 20.f), DeathBone, true);
+		M->AddImpulseToAllBodiesBelow(Dir * (bHead ? 30.f : bLeg ? 25.f : 85.f) * Force, NAME_None, true, true);
+		if (bLeg)
+		{
+			M->AddImpulse(Dir * -60.f - FVector(0.f, 0.f, 60.f), TEXT("Spine2"), true); // the leg goes from under him
+		}
+	}
+}
+
+void ABSCharacter::TickWork(float Dt)
+{
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const bool bBusy = UseSince > 0.f && Gs;
+	bWasBusy = bBusy;
+	const float T = bBusy ? Gs->Clock() - UseSince : 0.f;
+	const float Was = LayT;
+	LayT = FMath::Clamp(LayT + (bBusy && T > 0.22f ? Dt / 0.3f : -Dt / 0.22f), 0.f, 1.f);
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	if (LayT > 0.f)
+	{
+		// the TP_ guns all lie the same way in the hand: barrel and top in the hand's space
+		static const FQuat In = FRotationMatrix::MakeFromXZ(FVector(0.008f, 0.565f, 0.825f), FVector(0.012f, 0.825f, -0.566f)).ToQuat();
+		const FQuat Flat = FRotationMatrix::MakeFromXZ(GetActorForwardVector() * 0.94f + GetActorRightVector() * 0.34f, GetActorRightVector() * 0.94f - GetActorForwardVector() * 0.34f + FVector(0.f, 0.f, 0.12f)).ToQuat() * In.Inverse();
+		const FTransform Hand = GetMesh()->GetSocketTransform(TEXT("RightHand")), Down(Flat, Feet + GetActorRightVector() * 44.f - GetActorForwardVector() * 6.f + FVector(0.f, 0.f, 4.f));
+		const float K = LayT * LayT * (3.f - 2.f * LayT);
+		BodyGun->SetWorldLocationAndRotation(FMath::Lerp(Hand.GetLocation(), Down.GetLocation(), double(K)), FQuat::Slerp(Hand.GetRotation(), Down.GetRotation(), K));
+	}
+	else if (Was > 0.f)
+	{
+		BodyGun->SetRelativeTransform(FTransform::Identity);
+	}
+	const bool bShow = bBusy && Team == 0 && T > 0.12f;
+	if (bShow)
+	{
+		if (!Charge->GetStaticMesh())
+		{
+			if (UBSAssets* As = UBSAssets::Get(this)) { Charge->SetStaticMesh(As->Mesh(TEXT("P_charge"))); }
+			Charge->SetOwnerNoSee(true);
+		}
+		// out of the bag between both hands, then down on the ground
+		const float K = FMath::SmoothStep(0.35f, 0.75f, T);
+		const FVector Palm = (GetMesh()->GetSocketLocation(TEXT("LeftHand")) + GetMesh()->GetSocketLocation(TEXT("RightHand"))) * 0.5 + GetActorForwardVector() * 8.f - FVector(0.f, 0.f, 10.f);
+		Charge->SetWorldLocationAndRotation(FMath::Lerp(Palm, Feet + GetActorForwardVector() * 45.f, double(K)), FRotator((1.f - K) * 25.f, GetActorRotation().Yaw, 0.f));
+	}
+	if (bShow != Charge->IsVisible())
+	{
+		Charge->SetVisibility(bShow);
 	}
 }
 
@@ -1273,6 +1362,12 @@ void ABSCharacter::TickView(float Dt)
 	}
 	if (bDead)
 	{
+		if (bVeiled)
+		{
+			const ABSGameState* Site = GetWorld()->GetGameState<ABSGameState>();
+			if (Site && Site->Bomb) { Site->Bomb->Veil(false); }
+			bVeiled = false;
+		}
 		DeadT += Dt;
 		const float F = FMath::Min(1.f, DeadT / 0.6f);
 		Camera->SetRelativeLocation(FVector(0.f, 0.f, FMath::Lerp(82.f, -68.f, F * F)));
@@ -1280,7 +1375,29 @@ void ABSCharacter::TickView(float Dt)
 		Camera->SetFieldOfView(UBSAssets::Get(this) ? UBSAssets::Get(this)->FovWide() : 102.5f);
 		return;
 	}
-	EyeH = FMath::FInterpTo(EyeH, IsCrouched() ? 118.f : 172.f, Dt, 12.f);
+	// on one knee over the bomb: the gun goes down, both hands go to work, and afterwards the gun comes up again
+	const bool bWork = UseSince > 0.f;
+	WorkT = bWork ? WorkT + Dt : 0.f;
+	WorkDip = FMath::Clamp(WorkDip + (bWork && !bHands ? Dt / 0.14f : -Dt / 0.05f), 0.f, 1.f);
+	if (bWork && !bHands && WorkDip >= 1.f)
+	{
+		bHands = true;
+		WorkDip = 0.f;
+		Rig->Hold(UBSRig::Work, IsCT());
+		Rig->Play(Team == 0 ? TEXT("plant") : TEXT("defuse"));
+	}
+	else if (!bWork && bHands)
+	{
+		bHands = false;
+		Rig->Hold(Held, IsCT());
+		Rig->Play(TEXT("draw"));
+	}
+	if (const ABSGameState* Site = GetWorld()->GetGameState<ABSGameState>())
+	{
+		const bool bVeil = bHands && Team == 1;
+		if (Site->Bomb && bVeil != bVeiled) { bVeiled = bVeil; Site->Bomb->Veil(bVeil); }
+	}
+	EyeH = FMath::FInterpTo(EyeH, bWork ? 112.f : IsCrouched() ? 118.f : 172.f, Dt, bWork || EyeH < 116.f ? 8.f : 12.f);
 	const bool bGround = GetCharacterMovement()->IsMovingOnGround();
 	// stairs and kerbs: the body steps up at once, the eyes follow
 	const float FeetZ = float(GetActorLocation().Z) - GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), Up = FeetZ - LastFeet;
@@ -1333,7 +1450,7 @@ void ABSCharacter::TickView(float Dt)
 	const float Lens = Scope == 1 ? 54.f : Scope == 2 ? 21.2f : UBSAssets::Get(this) ? UBSAssets::Get(this)->FovWide() : 102.5f;
 	LensNow = LensNow <= 0.f || FMath::Abs(LensNow - Lens) < 0.2f ? Lens : FMath::Lerp(LensNow, Lens, 1.f - FMath::Exp(-Dt * 38.f));
 	Camera->SetFieldOfView(LensNow - Zip * 0.9f);
-	Rig->Hold(Held, IsCT());
+	Rig->Hold(bHands ? UBSRig::Work : int32(Held), IsCT());
 	Rig->Show(Scope == 0);
 	Rig->Open(Def().Slot == 2 && Mags[Held] == 0 && IsLocallyControlled());
 	Rig->Step(Dt);
@@ -1351,7 +1468,7 @@ void ABSCharacter::TickView(float Dt)
 	const float Side = FMath::Sin(Bob), Fall = FMath::Cos(Bob * 2.f), Calm = Scope ? 0.f : 1.f - 0.6f * Stride;
 	const FVector2D Breath(FMath::Sin(Clock * 0.83f) * 0.07f * Calm, FMath::Sin(Clock * 1.6f) * 0.11f * Calm);
 	const float Low = Drift.X > 0.f ? float(Drift.X) : 0.f;
-	const FVector Off(-Low * 0.9f, Side * 0.75f * Stride + Sway.X * 0.32f - Drift.Y * 0.55f + Breath.X, Fall * 0.42f * Stride + Breath.Y + Sway.Y * 0.28f + Land * 0.22f - Low * 0.45f - Drift.Z * 0.9f);
+	const FVector Off(-Low * 0.9f - WorkDip * 6.f, Side * 0.75f * Stride + Sway.X * 0.32f - Drift.Y * 0.55f + Breath.X, Fall * 0.42f * Stride + Breath.Y + Sway.Y * 0.28f + Land * 0.22f - Low * 0.45f - Drift.Z * 0.9f - WorkDip * WorkDip * 34.f);
 	const FRotator Lean(Sway.Y - Fall * 0.35f * Stride - Drift.Z * 1.6f + Land * 0.12f, Sway.X + Side * 0.45f * Stride, Sway.X * 1.5f + Side * 0.7f * Stride + Drift.Y * 2.2f);
 	// the kick turns the gun about the shoulder it rests on, not about the eye
 	const FVector Butt(6.f, 15.f, -20.f);
@@ -1366,16 +1483,30 @@ void ABSCharacter::TickBody(float Dt)
 	const bool bGround = GetCharacterMovement()->IsMovingOnGround();
 	const bool bMine = IsSeen();
 	UBSAssets* As = UBSAssets::Get(this);
+	if (bDead && LooseIn >= 0.f)
+	{
+		// the stagger: how fast it carries him, and whether there is a wall in the way
+		const FVector Hip = GetMesh()->GetSocketLocation(TEXT("Hips"));
+		if (Dt > 0.0001f) { HipV = FMath::Lerp(HipV, (Hip - HipWas) / Dt, 0.35).GetClampedToMaxSize(420.f); }
+		HipWas = Hip;
+		LooseIn -= Dt;
+		FHitResult Wall;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(BSStagger), false, this);
+		const FVector Ahead = Hip + HipV.GetSafeNormal2D() * 48.f;
+		if (LooseIn <= 0.f || (HipV.Size2D() > 40.f && GetWorld()->LineTraceSingleByObjectType(Wall, Hip, Ahead, FCollisionObjectQueryParams(ECC_WorldStatic), Q)))
+		{
+			GoLoose(true);
+		}
+	}
 	if (bDead && Limp > 0.f)
 	{
 		// the last strength leaves him within a second
-		Limp = FMath::Max(0.f, Limp - Dt / 0.75f);
+		Limp = FMath::Max(0.f, Limp - Dt / 0.7f);
 		const float K = Limp * Limp;
-		GetMesh()->SetAllMotorsAngularDriveParams(9000.f * K, 700.f * K, 0.f);
+		GetMesh()->SetAllMotorsAngularDriveParams(520.f * K, 26.f * Limp + 3.f, 0.f);
 		if (Limp <= 0.f)
 		{
 			GetMesh()->SetAllMotorsAngularPositionDrive(false, false);
-			GetMesh()->SetAngularDamping(0.7f);
 		}
 	}
 	if (!As || bDead)
@@ -1410,6 +1541,13 @@ void ABSCharacter::TickBody(float Dt)
 	M.Pitch = float(FRotator::NormalizeAxis(LookRot().Pitch)); M.Yaw = float(GetActorRotation().Yaw);
 	M.Vel = V;
 	M.Item = FMath::Min<int32>(Held, BSGuns::Num - 1);
+	TickWork(Dt);
+	if (M.bBusy)
+	{
+		const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+		M.Busy = Gs ? FMath::Max(0.f, Gs->Clock() - UseSince) : 0.f;
+		M.bPlant = Team == 0;
+	}
 	M.Reload = bReloading && Def().Reload > 0.f ? FMath::Min(1.f, ReloadT / Def().Reload) : -1.f;
 	An->Drive(As, M, Dt);
 }

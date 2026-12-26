@@ -9,6 +9,7 @@ MAPS = json.load(open(IMP + 'maps.json')) if os.path.exists(IMP + 'maps.json') e
 MAN['materials'] = {k: v for k, v in MAN['materials'].items() if v.get('gun') or v.get('skin') or k.startswith('S_')}
 MAN['materials'].update(MAPS['materials'])
 VM = json.load(open(IMP + 'vm.json')) if os.path.exists(IMP + 'vm.json') else {'materials': {}, 'files': [], 'arms': []}
+MAN['materials'].update({k: dict(color=c, rough=r, metal=m, vc=False, em=[0, 0, 0], ns=1, clear=0, two=False, mode='opaque', win=False, opacity=1) for k, c, r, m in (('V_cut_1', [.36, .035, .02], .42, 0), ('V_cut_2', [.42, .43, .45], .33, 1))})
 MAN['materials'].update({**VM['materials'], **{k: v for k, v in MAN['materials'].items() if k.startswith('V_arms')}})
 EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
@@ -338,8 +339,8 @@ def materials():
             kind, ec, ek = gunmat(d)
             if kind in ('stainless', 'bright') and '_fin_' not in name: MEL.set_material_instance_vector_parameter_value(mi, 'Color', unreal.LinearColor(c[0] * .62, c[1] * .62, c[2] * .64, 1))  # pins and levers: bare steel, not chrome
             # even: no picture, only the detail below. then roughness, brushing, grain, hairlines, pebbling
-            LOOK = dict(steel=(.4, .1, .8, .45, 0), blued=(.31, .1, .25, .8, 0), dsteel=(.38, .12, .6, .45, 0), worn=(.45, .2, .8, .6, 0), anod=(.47, 0, .9, .55, 0), stainless=(.31, .5, 0, .22, 0), bright=(.32, .6, 0, .3, 0), satin=(.28, .55, 0, .2, 0), edge=(.17, .5, 0, .1, 0), brass=(.27, .2, .1, .35, 0), copper=(.33, .3, .1, .6, 0), scopeb=(.4, 0, .5, .5, 0), poly=(.6, 0, .4, .35, .36), rubber=(.82, 0, .3, 0, .45), g10=(.62, .3, .5, .2, .16), kevlar=(.56, 0, .4, .3, .7), green=(.55, 0, .4, .4, .4)).get(kind)
-            if kind in ('steel', 'dsteel', 'worn', 'anod'): MEL.set_material_instance_vector_parameter_value(mi, 'Color', unreal.LinearColor(*[x * dict(steel=.6, dsteel=.75, worn=.75, anod=.8)[kind] for x in c], 1))
+            LOOK = dict(steel=(.34, .12, .5, .5, 0), blued=(.31, .1, .25, .8, 0), dsteel=(.38, .12, .6, .45, 0), worn=(.45, .2, .8, .6, 0), anod=(.43, 0, .7, .55, 0), stainless=(.31, .5, 0, .22, 0), bright=(.32, .6, 0, .3, 0), satin=(.28, .55, 0, .2, 0), edge=(.17, .5, 0, .1, 0), brass=(.27, .2, .1, .35, 0), copper=(.33, .3, .1, .6, 0), scopeb=(.4, 0, .5, .5, 0), poly=(.6, 0, .4, .35, .36), rubber=(.82, 0, .3, 0, .45), g10=(.62, .3, .5, .2, .16), kevlar=(.56, 0, .4, .3, .7), green=(.55, 0, .4, .4, .4)).get(kind)
+            if kind in ('steel', 'dsteel', 'worn', 'anod'): MEL.set_material_instance_vector_parameter_value(mi, 'Color', unreal.LinearColor(*[x * dict(steel=.92, dsteel=.9, worn=.85, anod=.92)[kind] for x in c], 1))
             if LOOK and d.get('surf') != 1: MEL.set_material_instance_scalar_parameter_value(mi, 'Rough', LOOK[0]); [MEL.set_material_instance_scalar_parameter_value(mi, q_, v_) for q_, v_ in zip(('Brush', 'Grain', 'Scratch', 'Pebble'), LOOK[1:])]
             else: LOOK = None; [MEL.set_material_instance_scalar_parameter_value(mi, q_, v_) for q_, v_ in (('Brush', 0), ('Grain', 0), ('Scratch', .35), ('Pebble', 0))]
             bare = kind in ('steel', 'blued', 'worn', 'anod', 'dsteel', 'stainless', 'bright', 'scopeb', 'brass', 'copper', 'satin', 'edge')
@@ -741,10 +742,13 @@ def gloves():
 
 @stage('soldiers')
 def soldiers(fresh=True):
-    clips = ['idle', 'walk', 'back', 'left', 'right', 'run', 'cidle', 'cwalk', 'reload', 'dieF', 'dieB', 'pidle', 'pwalk', 'prun', 'pleft', 'pright', 'throw', 'air']
+    clips = ['rj0', 'rj1', 'rj2', 'rj3', 'rj4', 'rj5', 'rj6', 'rj7', 'rw0', 'rw1', 'rw2', 'rw3', 'rw4', 'rw5', 'rw6', 'rw7', 'pj0', 'pj1', 'pj2', 'pj3', 'pj4', 'pj5', 'pj6', 'pj7', 'pw0', 'pw1', 'pw2', 'pw3', 'pw4', 'pw5', 'pw6', 'pw7', 'kj0', 'kj1', 'kj2', 'kj3', 'kj4', 'kj5', 'kj6', 'kj7', 'kw0', 'kw1', 'kw2', 'kw3', 'kw4', 'kw5', 'kw6', 'kw7', 'ridle', 'pidle', 'kidle', 'rc0', 'rc1', 'rc2', 'rc3', 'rc4', 'rc5', 'rc6', 'rc7', 'rcidle', 'pc0', 'pc1', 'pc2', 'pc3', 'pc4', 'pc5', 'pc6', 'pc7', 'pcidle', 'plant', 'defuse', 'rjump', 'pjump', 'hitB', 'hitH', 'hit1', 'hit2', 'hit3', 'hit4', 'dBack', 'dGut', 'dSpinL', 'dSpinR', 'dLeft', 'dRight', 'throw', 'dieF', 'dieB']
     for t in ('CT', 'T'):
         d = '/Game/BS/Soldiers/' + t
-        if fresh: glb(IMP + 'Meshes/Soldier_%s.glb' % t, d)
+        if fresh:
+            # over an existing soldier Unreal leaves the moves out: start clean
+            for q in sorted(EAL.list_assets(d, True, False), key=lambda q: (0 if '/A_' in q else 1 if 'Physics' in q else 3 if 'Skeleton' in q else 2)): EAL.delete_asset(q)
+            unreal.SystemLibrary.collect_garbage(); note('cleared %s, left %s' % (t, EAL.list_assets(d, True, False))); glb(IMP + 'Meshes/Soldier_%s.glb' % t, d)
         if fresh and EAL.does_asset_exist(d + '/SK_' + t): note('old one gone: %s' % EAL.delete_asset(d + '/SK_' + t))
         for m in assets(d, unreal.SkeletalMesh) if fresh or 'skins' in only else []:
             ms = [x.copy() for x in m.get_editor_property('materials')]
@@ -768,7 +772,53 @@ def soldiers(fresh=True):
                 if EAL.does_asset_exist(to): EAL.delete_asset(to)
                 EAL.save_loaded_asset(a, False); EAL.rename_asset(a.get_path_name().split('.')[0], to); got.append(tail)
             else: note('clip not recognised ' + n)
+        for a in assets(d, unreal.AnimSequence):
+            if a.get_name().startswith('A_%s_' % t) and a.get_name()[len('A_%s_' % t):] not in clips: EAL.delete_asset(a.get_path_name().split('.')[0]) # moves of an older version
         note('clips %s %s missing %s' % (t, len(got), [c for c in clips if c not in got]))
+
+@stage('tools')
+def tools():
+    """small things held in the first person: the cutters"""
+    d = '/Game/BS/Mesh/Raw_Tool'; glb(IMP + 'Meshes/Tool_0.glb', d, False)
+    for m in assets(d, unreal.StaticMesh):
+        name = m.get_name(); dress(m); to = '/Game/BS/Mesh/' + name
+        if EAL.does_asset_exist(to): EAL.delete_asset(to)
+        EAL.save_loaded_asset(m, False); EAL.rename_asset(d + '/' + name, to); note('tool ' + name)
+    for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
+
+@stage('mocap')
+def mocap():
+    # reads the soldier moves that come with Unreal (Templates) into Saved/mocap.bin, for tools/moves to fit to our own men
+    import shutil, gzip, struct
+    src = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.engine_dir()), '..', 'Templates', 'TemplateResources', 'High', 'Characters', 'Content', 'Mannequins')
+    dst = ROOT + 'Content/Characters/Mannequins'; mine = not os.path.exists(ROOT + 'Content/Characters')
+    if mine:
+        for k in ('Anims', 'Meshes'): shutil.copytree(os.path.join(src, k), dst + '/' + k)
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(['/Game/Characters'], True)
+    X = unreal.AnimPoseExtensions; AL = unreal.AnimationLibrary; out = {}; data = bytearray(); ref = None
+    opt = unreal.AnimPoseEvaluationOptions(); opt.set_editor_property('evaluation_type', unreal.AnimDataEvalType.RAW)
+    try: opt.set_editor_property('should_retarget', False)
+    except Exception: pass
+    for path in EAL.list_assets('/Game/Characters/Mannequins/Anims', True, False):
+        a = EAL.load_asset(path)
+        if not isinstance(a, unreal.AnimSequence): continue
+        try:
+            n = AL.get_num_frames(a); L = AL.get_sequence_length(a); F = max(2, int(round(L * 60)) + 1); at = len(data) // 4; names = None
+            for f in range(F):
+                P = X.get_anim_pose_at_time(a, min(L, f / 60.0), opt)
+                if names is None: names = [str(b) for b in X.get_bone_names(P)]
+                for b in names:
+                    t = X.get_bone_pose(P, b, unreal.AnimPoseSpaces.WORLD); q = t.rotation; v = t.translation; data.extend(struct.pack('<7f', v.x, v.y, v.z, q.x, q.y, q.z, q.w))
+                if ref is None: ref = {b: [float(c) for t in [X.get_ref_bone_pose(P, b, unreal.AnimPoseSpaces.WORLD)] for c in (t.translation.x, t.translation.y, t.translation.z, t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w)] for b in names}
+            out[a.get_name()] = dict(frames=F, length=L, keys=n, at=at, bones=names, additive=str(a.get_editor_property('additive_anim_type')))
+        except Exception: REP['errors'].append('mocap ' + path + ' ' + traceback.format_exc()[-300:])
+    h = json.dumps(dict(clips=out, ref=ref)).encode()
+    with gzip.open(ROOT + 'Saved/mocap.bin', 'wb', 5) as g: g.write(struct.pack('<I', len(h)) + h + bytes(data))
+    note('mocap %d clips %d floats' % (len(out), len(data) // 4))
+    if mine:
+        try: note('copies gone %s' % EAL.delete_directory('/Game/Characters'))
+        except Exception: note('copies stay')
+        unreal.SystemLibrary.collect_garbage(); shutil.rmtree(ROOT + 'Content/Characters', ignore_errors=True)
 
 @stage('level')
 def level():
@@ -783,7 +833,7 @@ def want(n): return not only or n in only
 if want('textures') or 'retex' in only or any(o.startswith('tex:') for o in only): textures()
 if 'masks' in only: masks()
 if 'sounds' in only or any(o.startswith('snd:') for o in only) or not EAL.does_directory_exist('/Game/BS/Sounds'): sounds()
-if want('materials') or want('maps') or 'guns' in only or 'arms' in only or 'soldiers' in only or 'skins' in only or 'regun' in only or 'near' in only: materials()
+if want('materials') or want('maps') or 'guns' in only or 'arms' in only or 'soldiers' in only or 'skins' in only or 'regun' in only or 'near' in only or 'tools' in only: materials()
 if want('maps'): map_meshes()
 if 'rooms' in only or 'rematerial' in only or not only: rooms()
 if 'fx' in only: fx_materials()
@@ -796,6 +846,8 @@ if 'finishes' in only or 'refinish' in only: finishes()
 if 'guns' in only or 'arms' in only: guns()
 if 'near' in only: near()
 if 'cases' in only: cases()
+if 'tools' in only: tools()
+if 'mocap' in only: mocap()
 if 'soldiers' in only: soldiers()
 elif 'clips' in only or 'skins' in only: soldiers(False)
 if want('level') or want('maps'): level()

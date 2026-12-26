@@ -78,6 +78,8 @@ public:
 	UPROPERTY(Replicated) float BlowsAt = 0.f;
 	UFUNCTION(NetMulticast, Reliable) void MultiBoom();
 	UFUNCTION(NetMulticast, Unreliable) void MultiSound(const FString& Name);
+	/** Whoever works on it has it in his hands: he doesn't see it a second time on the ground. */
+	void Veil(bool bOn);
 
 private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;

@@ -20,6 +20,8 @@
 #include "Engine/GameInstance.h"
 #include "Engine/NetDriver.h"
 #include "Engine/SkeletalMesh.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "BSBody.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -173,6 +175,15 @@ UStaticMesh* UBSAssets::Mesh(const FString& Name) { return Cast<UStaticMesh>(Loa
 UMaterialInterface* UBSAssets::Material(const FString& Name) { return Cast<UMaterialInterface>(Load(TEXT("/Game/BS/Materials/") + Name)); }
 USkeletalMesh* UBSAssets::Skin(const FString& Name) { return Cast<USkeletalMesh>(Load(TEXT("/Game/BS/Mesh/") + Name)); }
 USkeletalMesh* UBSAssets::Soldier(bool bCT) { return Cast<USkeletalMesh>(Load(bCT ? TEXT("/Game/BS/Soldiers/CT/Soldier_CT") : TEXT("/Game/BS/Soldiers/T/Soldier_T"))); }
+UPhysicsAsset* UBSAssets::Body(bool bCT)
+{
+	TObjectPtr<UPhysicsAsset>& B = Bodies[bCT ? 1 : 0];
+	if (!B)
+	{
+		B = BSBody::Make(Soldier(bCT), this);
+	}
+	return B;
+}
 
 UAnimSequence* UBSAssets::Clip(bool bCT, FName Name)
 {

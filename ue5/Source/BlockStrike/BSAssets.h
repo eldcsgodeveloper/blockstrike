@@ -45,6 +45,8 @@ public:
 
 	UStaticMesh* Mesh(const FString& Name);
 	USkeletalMesh* Soldier(bool bCT);
+	/** The same soldier as weight and joints, for his fall. */
+	class UPhysicsAsset* Body(bool bCT);
 	USkeletalMesh* Skin(const FString& Name);
 	UAnimSequence* Clip(bool bCT, FName Name);
 	UMaterialInterface* Material(const FString& Name);
@@ -96,6 +98,7 @@ private:
 	FString Slow;
 	TSet<FString> Asked;
 
+	UPROPERTY() TObjectPtr<class UPhysicsAsset> Bodies[2];
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<UObject>> Kept;
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<USoundAttenuation>> Falloff;
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<class UMaterialInstanceDynamic>> Paints;

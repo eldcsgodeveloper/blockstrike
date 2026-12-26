@@ -120,13 +120,19 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 		if (!bDown)
 		{
 			bDown = true;
-			An->Fall(As->Clip(M.Team == 1, TEXT("dieB")));
+			An->Fall(As->Clip(M.Team == 1, TEXT("dGut")));
 		}
+		// nobody is loose on the tape: the stagger runs into a recorded fall
+		const float T0 = DownT;
+		DownT += Dt;
+		if (T0 < 0.34f && DownT >= 0.34f) { An->Fall(As->Clip(M.Team == 1, TEXT("dieF")), 0.42f); }
 		return;
 	}
 	ReloadT = M.bReload ? ReloadT + Dt : 0.f;
 	FBSMotion X;
 	X.bCT = M.Team == 1; X.bGround = M.bGround; X.bCrouch = M.bCrouch; X.bBusy = M.bBusy;
+	BusyT = M.bBusy ? BusyT + Dt : 0.f;
+	X.Busy = BusyT; X.bPlant = M.Team == 0;
 	X.Pitch = float(FRotator::NormalizeAxis(M.Look.Pitch)); X.Yaw = float(M.Look.Yaw);
 	X.Vel = V;
 	X.Item = FMath::Min<int32>(M.Held, BSGuns::Num - 1);
@@ -234,7 +240,7 @@ void ABSKillCam::Tick(float Dt)
 				M.Team = It->Team;
 				M.Shots = It->ShotCount;
 				M.Scope = uint8(It->Scope);
-				M.bCrouch = It->IsCrouched();
+				M.bCrouch = It->IsCrouched(); M.bBusy = It->UseSince > 0.f;
 				M.bDead = It->bDead;
 				M.bGround = It->GetCharacterMovement()->IsMovingOnGround();
 				M.bReload = It->bReloading;

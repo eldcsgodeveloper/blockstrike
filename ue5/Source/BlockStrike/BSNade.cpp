@@ -449,6 +449,14 @@ void ABSBomb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeP
 	DOREPLIFETIME(ABSBomb, BlowsAt);
 }
 
+void ABSBomb::Veil(bool bOn)
+{
+	if (Mesh->IsVisible() == bOn)
+	{
+		Mesh->SetVisibility(!bOn);
+	}
+}
+
 void ABSBomb::Tick(float Dt)
 {
 	Super::Tick(Dt);

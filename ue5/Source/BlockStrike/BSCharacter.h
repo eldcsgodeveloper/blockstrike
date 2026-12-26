@@ -66,6 +66,17 @@ public:
 	UPROPERTY(Replicated) FVector_NetQuantize DeathAt = FVector::ZeroVector;
 	UPROPERTY(Replicated) uint8 DeathForce = 60;
 	float Limp = 0.f, ReloadT = 0.f;
+	/** Counts down while the recorded stagger still carries him; then the body goes loose. */
+	float LooseIn = -1.f;
+	FVector HipWas = FVector::ZeroVector, HipV = FVector::ZeroVector, DeathV = FVector::ZeroVector;
+	bool bWasBusy = false;
+	FName DeathBone;
+	void GoLoose(bool bStaggered);
+	/** The rifle laid down beside him and the bomb under his hands. */
+	void TickWork(float Dt);
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Charge;
+	float LayT = 0.f, WorkT = 0.f, WorkDip = 0.f;
+	bool bHands = false, bVeiled = false;
 	UPROPERTY(Replicated) bool bHasBomb = false;
 	/** The rifle picked up off the ground keeps the finish it had: which one, and what it wears. */
 	UPROPERTY(ReplicatedUsing = OnRep_Found) uint8 FoundGun = 255;
@@ -81,6 +92,8 @@ public:
 	virtual void SetBase(FMovementBaseInterfaceData* Under, const FName Bone = NAME_None, bool bTell = true) override { Super::SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr), NAME_None, bTell); }
 	/** Planting or defusing since this moment of the host's clock; 0 when he isn't. */
 	UPROPERTY(Replicated) float UseSince = 0.f;
+	/** Test pictures: he works on a bomb that isn't there. */
+	bool bPosed = false;
 	/** Can't be hurt until then. */
 	float SafeUntil = 0.f;
 	bool bWantUse = false;

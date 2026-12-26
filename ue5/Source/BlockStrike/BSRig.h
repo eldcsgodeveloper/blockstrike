@@ -17,6 +17,8 @@ class UBSRig : public USceneComponent
 	GENERATED_BODY()
 
 public:
+	/** Both hands on the bomb instead of on a weapon: the moves "plant" and "defuse". */
+	static constexpr int32 Work = 1000;
 	void Hold(int32 Item, bool bCT);
 	/** Reads every recorded move in the background. */
 	static void Warm();
