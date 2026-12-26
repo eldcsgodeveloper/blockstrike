@@ -2754,7 +2754,7 @@ void ABSPlayerController::TickCards(float Dt)
 	static TArray<TPair<FString, FString>> L; // file, finish
 	static TArray<int32> It;
 	ABSShow* S = ABSShow::Get(this);
-	if (!S || GetWorld()->GetTimeSeconds() < 12.f) { return; }
+	if (!S || GetWorld()->GetTimeSeconds() < 12.f || UBSAssets::Get(this)->LateCount()) { return; }
 	if (!L.Num())
 	{
 		for (int32 I = 0; I < BSGuns::HE; ++I)

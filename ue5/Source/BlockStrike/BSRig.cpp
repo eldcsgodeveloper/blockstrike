@@ -289,11 +289,13 @@ void UBSRig::Paint(const FString& Finish)
 
 void UBSRig::Count(int32 Kills)
 {
-	if (Kills == Counted)
+	const UBSAssets* As = UBSAssets::Get(this);
+	if (Kills == Counted && (!As || LateSeen == As->Late))
 	{
 		return;
 	}
 	Counted = Kills;
+	LateSeen = As ? As->Late : 0;
 	for (UStaticMeshComponent* C : Parts)
 	{
 		for (int32 I = 0; C && I < C->GetNumMaterials(); ++I)
@@ -315,6 +317,12 @@ void UBSRig::Glove(const FString& Finish)
 		return;
 	}
 	Gloves = Key;
+	Fitting = nullptr;
+	if (!Finish.IsEmpty())
+	{
+		Fitting = NewObject<UPoseableMeshComponent>(As, NAME_None, RF_Transient);
+		Fitting->SetSkinnedAssetAndUpdate(Arms->GetSkinnedAsset());
+	}
 	const TArray<FSkeletalMaterial>& L = Cast<USkeletalMesh>(Arms->GetSkinnedAsset())->GetMaterials();
 	for (int32 I = 0; I < L.Num(); ++I)
 	{
@@ -323,6 +331,7 @@ void UBSRig::Glove(const FString& Finish)
 		if (!M || !Own)
 		{
 			Arms->SetMaterial(I, Own);
+			if (Fitting) { Fitting->SetMaterial(I, Own); }
 			continue;
 		}
 		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(M, this);
@@ -344,8 +353,9 @@ void UBSRig::Glove(const FString& Finish)
 		{
 			D->SetScalarParameterValue(TEXT("Rough"), R);
 		}
-		Arms->SetMaterial(I, D);
+		Fitting->SetMaterial(I, D);
 	}
+	if (Fitting) { Fitting->PrecachePSOs(); }
 }
 
 void UBSRig::Play(FName Clip, float Rate)
@@ -383,6 +393,11 @@ void UBSRig::Step(float Dt)
 	if (!Set.IsValid() || !Arms)
 	{
 		return;
+	}
+	if (Fitting && !Fitting->IsPSOPrecaching())
+	{
+		for (int32 I = 0; I < Fitting->GetNumMaterials(); ++I) { Arms->SetMaterial(I, Fitting->GetMaterial(I)); }
+		Fitting = nullptr;
 	}
 	const FClip* C = Now.IsNone() ? nullptr : Set->Clips.Find(Now);
 	if (C)

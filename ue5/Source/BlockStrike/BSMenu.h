@@ -105,7 +105,7 @@ private:
 	int32 MarketSeen = 0;
 	/** Opening a case: what was won, how far the show has got, and the light climbing through the rarities. */
 	FString Won;
-	float ShowT = 0.f, EndT = 0.f, StepT = 9.f;
+	float ShowT = 0.f, EndT = 0.f, StepT = 9.f, HoldT = 0.f;
 	int32 Climb = -1, WonRank = 0;
 	int32 Cue = 0;
 };

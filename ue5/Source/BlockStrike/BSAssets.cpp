@@ -2,6 +2,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "BSGuns.h"
 #include "BSHits.h"
 #include "BSProfile.h"
 #include "BSWorld.h"
@@ -11,6 +12,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "PipelineStateCache.h"
+#include "PSOPrecacheComponent.h"
+#include "Misc/App.h"
 #include "AudioDevice.h"
 #include "Engine/Texture2D.h"
 #include "Styling/SlateBrush.h"
@@ -40,6 +44,7 @@ UBSAssets* UBSAssets::Get(const UObject* Context)
 void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	Tick_ = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) { if (FApp::CanEverRender()) { Dresser(); } return true; }), 0.f);
 	if (GEngine)
 	{
 		GEngine->OnNetworkFailure().AddUObject(this, &UBSAssets::OnNetError);
@@ -76,7 +81,7 @@ bool UBSAssets::WarmStep(float Ms)
 			}
 			else
 			{
-				Finished(F.Key, F.Value);
+				Ready(Mesh(TEXT("TP_") + F.Value), F.Key, F.Value, false);
 			}
 		}
 		else
@@ -325,24 +330,142 @@ UMaterialInstanceDynamic* UBSAssets::Finished(const FString& Skin, const FString
 	return D;
 }
 
+void UBSAssets::Dress(UStaticMeshComponent* C, UMaterialInstanceDynamic* D)
+{
+	// by the slot's own name or its material's: the imported name is only there in the editor and is gone from the packed game
+	const TArray<FStaticMaterial>& L = C->GetStaticMesh()->GetStaticMaterials();
+	for (int32 I = 0; D && I < L.Num(); ++I)
+	{
+		if (L[I].MaterialSlotName.ToString().Contains(TEXT("_fin")) || GetNameSafe(L[I].MaterialInterface).Contains(TEXT("_fin"))) { C->SetMaterial(I, D); }
+	}
+}
+
+bool UBSAssets::Ready(UStaticMesh* M, const FString& Skin, const FString& Gun, bool bFull)
+{
+	UMaterialInstanceDynamic* D = Finished(Skin, Gun);
+	if (!M || (!D && !Skin.IsEmpty()))
+	{
+		return true;
+	}
+	TObjectPtr<UStaticMeshComponent>& P = Probes.FindOrAdd(M->GetName() + TEXT("|") + Skin + (bFull ? TEXT("|1") : TEXT("|0")));
+	if (!P)
+	{
+		P = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		P->SetMobility(EComponentMobility::Movable);
+		P->SetForcedLodModel(bFull ? 1 : 0);
+		P->SetStaticMesh(M);
+		Dress(P, D);
+		P->PrecachePSOs();
+	}
+	return !P->IsPSOPrecaching();
+}
+
 void UBSAssets::Paint(UStaticMeshComponent* C, const FString& Skin, const FString& Gun)
 {
-	const UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
+	UStaticMesh* M = C ? C->GetStaticMesh() : nullptr;
 	if (!M)
 	{
 		return;
 	}
+	Waiting.RemoveAll([C](const FWait& W) { return W.C.Get() == C || !W.C.IsValid(); });
+	const FBSSkin* S = Skin.IsEmpty() ? nullptr : UBSProfile::Find(Skin);
+	UMaterialInstanceDynamic* D = S ? Finished(S->Id, Gun) : nullptr;
 	// paint left on from the model that was here before would sit on the wrong parts
 	C->EmptyOverrideMaterials();
-	UMaterialInstanceDynamic* D = Finished(Skin, Gun);
-	const TArray<FStaticMaterial>& L = M->GetStaticMaterials();
-	for (int32 I = 0; I < L.Num(); ++I)
+	if (C->IsPSOPrecaching()) { C->CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest); }
+	if (!D)
 	{
-		if (L[I].ImportedMaterialSlotName.ToString().Contains(TEXT("_fin")))
+		return;
+	}
+	const bool bFull = C->GetForcedLodModel() > 0;
+	if (Ready(M, S->Id, Gun, bFull))
+	{
+		Dress(C, D);
+		return;
+	}
+	Probes[M->GetName() + TEXT("|") + S->Id + (bFull ? TEXT("|1") : TEXT("|0"))]->CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest);
+	FWait& W = Waiting.AddDefaulted_GetRef();
+	W.C = C;
+	W.M = M;
+	W.Skin = S->Id;
+	W.Gun = Gun;
+	W.Since = FPlatformTime::Seconds();
+}
+
+void UBSAssets::Dresser()
+{
+	const double T = FPlatformTime::Seconds();
+	for (int32 I = Waiting.Num() - 1; I >= 0; --I)
+	{
+		const FWait W = Waiting[I];
+		UStaticMeshComponent* C = W.C.Get();
+		if (!C || C->GetStaticMesh() != W.M.Get())
 		{
-			if (D) { C->SetMaterial(I, D); }
+			Waiting.RemoveAt(I);
+		}
+		else if (Ready(W.M.Get(), W.Skin, W.Gun, C->GetForcedLodModel() > 0) || T - W.Since > 60.0)
+		{
+			Waiting.RemoveAt(I);
+			Dress(C, Finished(W.Skin, W.Gun));
+			++Late;
+			UE_LOG(LogTemp, Display, TEXT("Scarline: %s on %s was ready after %.1f s"), *W.Skin, *W.M->GetName(), T - W.Since);
 		}
 	}
+	// the rest, so a finish is ready long before anybody looks at it: what this player wears first, then one of every kind of paint
+	if (bInMatch || bIntroOn || bFilm || bCards || bReel || T < NextAt || Queue.Num() || QueueFin.Num() || Waiting.Num() || PipelineStateCache::NumActivePrecacheRequests() > 24)
+	{
+		return;
+	}
+	const UBSProfile* P = UBSProfile::Get(this);
+	NextAt = T + 0.05;
+	auto Prepare = [this](int32 It, const FString& Id)
+	{
+		const FString Gun = BSGuns::List[It].Key;
+		Ready(Mesh(TEXT("TP_") + Gun), Id, Gun, true);
+		Ready(Mesh(TEXT("TP_") + Gun), Id, Gun, false);
+	};
+	for (int32 I = 0; P && I < BSGuns::HE; ++I)
+	{
+		const FBSSkin* S = UBSProfile::Find(P->Worn(UBSProfile::WeaponKey(I)));
+		const FString Key = BSGuns::List[I].Key + FString(TEXT("|")) + (S ? S->Id : FString());
+		if (!Done.Contains(Key))
+		{
+			Done.Add(Key);
+			Prepare(I, FString());
+			if (S) { Prepare(I, S->Id); }
+			return;
+		}
+	}
+	const TArray<FString>& All = UBSProfile::Order();
+	while (Next < All.Num())
+	{
+		const FBSSkin* S = UBSProfile::Find(All[Next++]);
+		const FString Kind = S ? TEXT("fx|") + S->Fx : FString();
+		if (!S || Done.Contains(Kind))
+		{
+			continue;
+		}
+		for (int32 I = 0; I < BSGuns::HE; ++I)
+		{
+			if (UBSProfile::WeaponKey(I) == S->Weapon)
+			{
+				Done.Add(Kind);
+				Prepare(I, S->Id);
+				return;
+			}
+		}
+	}
+	if (NoteAt == 0.0)
+	{
+		NoteAt = T;
+		UE_LOG(LogTemp, Display, TEXT("Scarline: every finish prepared, %d looks, %.0f s after the start"), Probes.Num(), T - GStartTime);
+	}
+}
+
+void UBSAssets::Deinitialize()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(Tick_);
+	Super::Deinitialize();
 }
 
 const FSlateBrush* UBSAssets::Picture(const FString& Name)

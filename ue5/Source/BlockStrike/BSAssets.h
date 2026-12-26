@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "BSCross.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
@@ -22,6 +23,7 @@ class UBSAssets : public UGameInstanceSubsystem
 public:
 	static UBSAssets* Get(const UObject* Context);
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	/** Lists every weapon, sound, move and effect, so they can be read before the match and not in the middle of a fight. */
 	void Warm();
@@ -54,6 +56,11 @@ public:
 	UMaterialInterface* Material(const FString& Name);
 	/** Puts a finish on every paintable part of a weapon; an empty id takes it off. Gun is the model's own key. */
 	void Paint(class UStaticMeshComponent* C, const FString& Skin, const FString& Gun);
+	/** Whether a weapon can be drawn in this finish right now. A finish that still compiles would make it vanish: until then it is shown in its plain one. */
+	bool Ready(UStaticMesh* M, const FString& Skin, const FString& Gun, bool bFull);
+	/** Goes up when a finish lands late, so whoever set its numbers sets them again. */
+	int32 Late = 0;
+	int32 LateCount() const { return Waiting.Num(); }
 
 	/** Plays a random take of a sound, such as "own_ak". Loc is ignored when bFlat. */
 	void Play(const UObject* Context, const FString& Name, const FVector& Loc, float Volume = 1.f, bool bFlat = false, float Radius = 4000.f);
@@ -99,6 +106,17 @@ private:
 	TArray<FString> Queue;
 	TArray<TPair<FString, FString>> QueueFin;
 	class UMaterialInstanceDynamic* Finished(const FString& Skin, const FString& Gun);
+	struct FWait { TWeakObjectPtr<class UStaticMeshComponent> C; TWeakObjectPtr<UStaticMesh> M; FString Skin, Gun; double Since = 0.0; };
+	TArray<FWait> Waiting;
+	void Dress(class UStaticMeshComponent* C, class UMaterialInstanceDynamic* D);
+	/** Every frame: finishes that are ready go on; with nothing else to do the rest are prepared, one after another. */
+	void Dresser();
+	FTSTicker::FDelegateHandle Tick_;
+	int32 Next = 0;
+	double NextAt = 0.0, NoteAt = 0.0;
+	TSet<FString> Done;
+	/** Never shown: a weapon in a finish, so the engine compiles what drawing it takes. */
+	UPROPERTY(Transient) TMap<FString, TObjectPtr<class UStaticMeshComponent>> Probes;
 	FString Slow;
 	TSet<FString> Asked;
 

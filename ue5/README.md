@@ -14,7 +14,7 @@ The new name is only what people see: window title, menu, icon, `Scarline.exe` (
 - `Setup/build_map.py` runs inside Unreal and imports `Import/` in stages. Writes `Saved/import_report.json`.
 - `tools/code.sh "<stages>" "<maps>"` packs code for the owner's PC. `Setup/2 Build Game.bat` unpacks `Setup/Parts/*.zip`, compiles, runs the stages and takes pictures into `Saved/Shots`. A map with `+` in the list is a 100-second bot match at three times speed, logged as `Block Strike: ...` in `Saved/shots_log.txt`.
 - `Setup/5 Test Online.bat` runs two copies that play each other over the local network and write `Saved/net_host.txt` and `net_join.txt`.
-- `Setup/4 Make File For Friend.bat` packages it into `ForFriend/Scarline.zip` (about eight minutes). `7 Test Packed Game` then plays it by itself and leaves pictures in `Saved/Packed`. The zip holds the owner's Epic keys. Always open the packaged game afterwards: engine files that the code asks for by name (`/Engine/EngineSky`, `BasicShapes`, `EngineFonts`) are only packed because `DefaultGame.ini` lists them, and the sky was missing without that.
+- `Setup/4 Make File For Friend.bat` packages it into `ForFriend/Scarline.zip` (about eight minutes). `7 Test Packed Game` then plays it by itself and leaves pictures in `Saved/PackedNew` (`packed_tour.txt` lists what it looks at: menu, finishes, cases, weapons in hand). Editor-only names and data are stripped when packing, so what works in `3 Play` can fail there: until 1.7.4 no finish ever showed in the packed game because `Paint` went by `ImportedMaterialSlotName`. Look at these pictures before every release. The zip holds the owner's Epic keys. Always open the packaged game afterwards: engine files that the code asks for by name (`/Engine/EngineSky`, `BasicShapes`, `EngineFonts`) are only packed because `DefaultGame.ini` lists them, and the sky was missing without that.
 - `Content/Online/EpicKeys.ini` holds the owner's Epic keys on his PC. Never commit the filled-in file.
 
 Notes from the first builds:
@@ -103,3 +103,4 @@ Notes from the first builds:
 - Gifts: `UBSProfile::Gift(mark, coins, words)` pays once per profile. A new gift needs a new mark.
 - Hosting tries Epic three times; if it stays silent the match opens on this PC's own address (`bUseIPSockets`), because Epic's network driver refuses to listen without a signed-in user.
 - The crouch key is a choice in Settings (Ctrl or C), never both.
+- Finishes are compiled before they are shown (`UBSAssets::Ready`, `Dresser`): Unreal hides a mesh whose shaders still compile, so a gun keeps its plain look until its finish is ready, and the menu prepares every kind of paint in the background. The case's lid waits up to six seconds for one.

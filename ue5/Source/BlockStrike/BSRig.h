@@ -64,7 +64,9 @@ private:
 	FString Worn, Gloves;
 	float T = 0.f, Speed = 1.f, Blend = 0.f;
 	bool bSide = false, bShown = true;
-	int32 Counted = -1;
+	int32 Counted = -1, LateSeen = 0;
+	/** The arms in new gloves, kept aside until they can be drawn. */
+	UPROPERTY() TObjectPtr<UPoseableMeshComponent> Fitting;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Fires;
 	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> FirePaint;
 	FVector PushV = FVector::ZeroVector, TwistV = FVector::ZeroVector, TwistP = FVector::ZeroVector;

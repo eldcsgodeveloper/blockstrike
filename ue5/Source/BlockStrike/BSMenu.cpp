@@ -1313,7 +1313,7 @@ void SBSMenu::OpenCase(const FString& Pretend)
 		return;
 	}
 	WonRank = FMath::Min(UBSProfile::RarityRank(S->Rarity), 4);
-	ShowT = 0.f;
+	ShowT = HoldT = 0.f;
 	Cue = 0;
 	Climb = -1;
 	EndT = 2.05f;
@@ -1437,7 +1437,11 @@ void SBSMenu::Tick(const FGeometry& G, const double Now, const float Dt)
 	{
 		return;
 	}
-	ShowT += D;
+	// the lid waits for a weapon that can't be drawn in its finish yet
+	const UBSAssets* Lib = UBSAssets::Get(Owner.Get());
+	const bool bWait = Lib && Lib->LateCount() && HoldT < 6.f && ShowT < EndT && ShowT + D >= EndT - 0.05f;
+	HoldT = bWait ? HoldT + D : HoldT;
+	ShowT += bWait ? 0.f : D;
 	StepT += D;
 	// the sounds, in order
 	struct FCue { float At; FString Snd; };
