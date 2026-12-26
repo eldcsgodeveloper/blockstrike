@@ -1,6 +1,7 @@
 #include "BSOnline.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Containers/Ticker.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -157,7 +158,22 @@ void UBSOnline::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UBSOnline::SignIn(TFunction<void(bool)> Then)
+void UBSOnline::SignIn(TFunction<void(bool)> Then, int32 Try)
+{
+	SignInOnce([this, Then, Try](bool bOk)
+	{
+		if (bOk || Try >= 3 || !Impl.IsValid() || !Impl->Platform.IsValid())
+		{
+			if (!bOk) { Status = TEXT("Epic's servers aren't answering."); }
+			Then(bOk);
+			return;
+		}
+		Status = FString::Printf(TEXT("Epic isn't answering, trying again (%d of 3)"), Try + 1);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, Then, Try](float) { SignIn(Then, Try + 1); return false; }), 2.f);
+	});
+}
+
+void UBSOnline::SignInOnce(TFunction<void(bool)> Then)
 {
 	if (!Start())
 	{
@@ -260,8 +276,15 @@ void UBSOnline::Login(TFunction<void(bool)> Then, bool bRetry)
 
 void UBSOnline::Host(TFunction<void(bool)> Then)
 {
+	if (Status.StartsWith(TEXT("Connecting")) || Status.Contains(TEXT("trying again"))) { return; } // already at it
 	Status = TEXT("Connecting to Epic...");
-	SignIn(MoveTemp(Then));
+	bDirect = false;
+	SignIn([this, Then](bool bOk)
+	{
+		bDirect = !bOk;
+		Status = bOk ? FString() : FString(TEXT("Epic's servers aren't answering. Friends can join with your address if UDP port 7777 is open."));
+		Then(bOk);
+	});
 }
 
 void UBSOnline::Announce()
@@ -312,6 +335,7 @@ void UBSOnline::Announce()
 void UBSOnline::StopHosting()
 {
 	Code.Empty();
+	if (bDirect) { bDirect = false; Status.Empty(); }
 	if (!Impl.IsValid() || Impl->LobbyId.IsEmpty() || !Impl->Utils->User)
 	{
 		return;

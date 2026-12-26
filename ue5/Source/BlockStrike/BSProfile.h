@@ -65,6 +65,7 @@ public:
 	/** A test: nothing is written. */
 	bool bPretend = false;
 	void AddCoins(int32 N, const FString& Why);
+	bool Gift(const FString& Mark, int32 N, const FString& Why);
 	/** Pays for a case and draws from it. Returns an empty id when there aren't enough coins. */
 	FString Open(const FString& Case);
 	int32 Sell(const FString& Uid);

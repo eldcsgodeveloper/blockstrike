@@ -230,8 +230,21 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 	Total = FMath::Max3(Total, Played, Log.Num());
 	TotalWins = FMath::Min(Total, FMath::Max3(TotalWins, Wins, Log.FilterByPredicate([](const FBSLog& L) { return L.Result == TEXT("W"); }).Num()));
 	if (FParse::Param(FCommandLine::Get(), TEXT("BSShots"))) { TestDisk(); }
+	if (!BSSave::IsTest()) { Gift(TEXT("gift:2026-12-26"), 3000, TEXT("A gift for everyone")); }
 	if (BSSave::IsTest()) { bPretend = true; Pid = FGuid::NewGuid().ToString(); }
 	Tick_ = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) { Flush(false); return true; }), 0.5f);
+}
+
+/** Coins for everybody, once each: the mark is kept among the receipts, so restarts, updates and joined profiles don't pay twice. */
+bool UBSProfile::Gift(const FString& Mark, int32 N, const FString& Why)
+{
+	if (Receipts.Contains(Mark)) { return false; }
+	Receipts.Add(Mark);
+	Coins += N;
+	Notes.Add({ FString::Printf(TEXT("+%d  %s"), N, *Why), 9.f });
+	bDirty = true;
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: gift %s, %d coins now"), *Mark, Coins);
+	return true;
 }
 
 /** Adds an older profile once; its id is kept among the receipts so it can't be added twice. */

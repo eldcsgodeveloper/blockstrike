@@ -70,7 +70,7 @@ def textures():
 @stage('masks')
 def masks():
     """the wear and shadow pictures of the weapons"""
-    d = IMP + 'Textures/'; L = [f for f in sorted(os.listdir(d)) if f.endswith('_mask.png')]; simple_import([d + f for f in L], '/Game/BS/Tex')
+    d = IMP + 'Textures/'; L = [f for f in sorted(os.listdir(d)) if f.endswith('_mask.png') and (not ONE or f[:-9] in ONE)]; simple_import([d + f for f in L], '/Game/BS/Tex')
     for f in L: t = EAL.load_asset('/Game/BS/Tex/' + f[:-4]); t.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_MASKS); t.set_editor_property('srgb', False); EAL.save_loaded_asset(t, False)
     note('masks %d' % len(L))
 
@@ -465,7 +465,7 @@ return float4(g, hole);""".replace('UPV', '-1')
 def guns():
     """weapons part by part, and the first-person arms"""
     n = 0
-    for f in VM['files'] if 'arms' not in only else []:
+    for f in ['Guns_%s.glb' % k for k in ONE] if ONE else VM['files'] if 'arms' not in only else []:
         d = '/Game/BS/Mesh/Raw_' + f[:-4]; glb(IMP + 'Meshes/' + f, d, False)
         for m in assets(d, unreal.StaticMesh):
             name = m.get_name(); dress(m); to = '/Game/BS/Mesh/' + name
@@ -473,7 +473,7 @@ def guns():
             EAL.save_loaded_asset(m, False); EAL.rename_asset(d + '/' + name, to); n += 1
         for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
     note('gun parts %d' % n)
-    for f in VM['arms']:
+    for f in VM['arms'] if not ONE else []:
         d = '/Game/BS/Mesh/Arms_' + f[:-4]; glb(IMP + 'Meshes/' + f, d); ms = assets(d, unreal.SkeletalMesh); note('arms %s: %s' % (f, [(m.get_name(), m.get_path_name()) for m in ms]))
         for m in ms:
             L = [x.copy() for x in m.get_editor_property('materials')]
@@ -490,7 +490,7 @@ def guns():
 def near():
     """what others carry, what lies on the ground and what the menu shows: the same detail as in your own hands, with lighter steps for further away"""
     SMS = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem); n = 0
-    d = '/Game/BS/Mesh/Raw_Near'; [glb(IMP + 'Meshes/' + f, d, False) for f in json.load(open(IMP + 'near.json'))]
+    d = '/Game/BS/Mesh/Raw_Near'; [glb(IMP + 'Meshes/' + f, d, False) for f in (['Near_%s.glb' % k for k in ONE] or json.load(open(IMP + 'near.json')))]
     for m in assets(d, unreal.StaticMesh):
         name = m.get_name(); dress(m); to = '/Game/BS/Mesh/' + name; o = unreal.StaticMeshReductionOptions(); L = []
         for pct, size in ((1.0, 1.0), (0.4, 0.3), (0.13, 0.12), (0.05, 0.04)): L.append(unreal.StaticMeshReductionSettings(percent_triangles=pct, screen_size=size))
@@ -622,7 +622,7 @@ def studio():
 
 @stage('ui')
 def ui():
-    d = IMP + 'UI/'; new = [f for f in sorted(os.listdir(d)) if 'reui' in only or ('recards' in only and f.startswith('map_')) or not EAL.does_asset_exist('/Game/BS/UI/' + f[:-4])]; note('new pictures %d' % len(new))
+    d = IMP + 'UI/'; new = [f for f in sorted(os.listdir(d)) if 'reui' in only or any(o.startswith('pic:') and o[4:] in f for o in only) or ('recards' in only and f.startswith('map_')) or not EAL.does_asset_exist('/Game/BS/UI/' + f[:-4])]; note('new pictures %d' % len(new))
     for i in range(0, len(new), 40):
         simple_import([d + f for f in new[i:i + 40]], '/Game/BS/UI')
         for f in new[i:i + 40]:
@@ -856,6 +856,7 @@ def level():
 os.makedirs(ROOT + 'Saved', exist_ok=True)
 flag = ROOT + 'Setup/rebuild_map.txt'; only = open(flag).read().split() if os.path.exists(flag) else []
 if 'all' in only: only = []
+ONE = [o[4:] for o in only if o.startswith('one:')]   # one:m4 brings in just that weapon again (files Guns_m4.glb, Near_m4.glb, m4_mask.png)
 def want(n): return not only or n in only
 if want('textures') or 'retex' in only or any(o.startswith('tex:') for o in only): textures()
 if 'masks' in only: masks()
@@ -868,7 +869,7 @@ if 'moving' in only: moving()
 if 'lux' in only: lux()
 if 'gloves' in only: gloves()
 if 'studio' in only or not EAL.does_asset_exist('/Game/BS/Materials/M_Studio'): studio()
-if 'ui' in only or 'reui' in only or 'recards' in only: ui()
+if 'ui' in only or any(o.startswith('pic:') for o in only) or 'reui' in only or 'recards' in only: ui()
 if 'finishes' in only or 'refinish' in only: finishes()
 if 'guns' in only or 'arms' in only: guns()
 if 'near' in only: near()

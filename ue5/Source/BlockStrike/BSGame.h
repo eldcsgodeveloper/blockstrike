@@ -217,6 +217,8 @@ private:
 	TArray<FVector> Path, Route;
 	TWeakObjectPtr<ABSCharacter> Foe;
 	FVector LastSeen = FVector::ZeroVector, Goal = FVector::ZeroVector, Watch = FVector::ZeroVector, Heard = FVector::ZeroVector, NadeAt = FVector::ZeroVector, TradeAt = FVector::ZeroVector;
+	float Side = 1.f;
+	int32 Stuck = 0;
 	float ThinkT = 0.f, SeenT = 0.f, LostT = 9.f, BurstT = 0.f, RestT = 0.f, StrafeT = 0.f, Strafe = 0.f, StuckT = 0.f, HeardT = -99.f, BlindT = 0.f, HoldT = 0.f, NadeT = 0.f, WaitT = 0.f, PeekT = 0.f, UseT = 0.f, NextPlan = 0.f, ChaseT = 0.f, TradeT = -99.f, Slow = 1.f, AlarmT = 0.f;
 	FVector2D Err = FVector2D::ZeroVector;
 	int32 Job = 0, MySite = 0, Num = 0, NadeKind = -1;

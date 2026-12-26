@@ -637,7 +637,7 @@ void ABSBot::Tick(float Dt)
 				const FVector Gap = (It->GetActorLocation() - Me->GetActorLocation()) * FVector(1.f, 1.f, 0.f);
 				if (*It != Me && !It->bDead && Gap.Size() < 105.f && (Gap.GetSafeNormal() | Go) > 0.35f)
 				{
-					Go = (Go * 0.45f + FVector(-Go.Y, Go.X, 0.f)).GetSafeNormal();
+					Go = (Go * 0.45f + FVector(-Go.Y, Go.X, 0.f) * Side).GetSafeNormal();
 					break;
 				}
 			}
@@ -647,6 +647,9 @@ void ABSBot::Tick(float Dt)
 				StuckT = 0.f;
 				Path.Reset();
 				Me->PressJump();
+				// there may be a crate on his right: try the other side next, and after a few goes stay where he is for a while
+				Side = -Side;
+				if (++Stuck >= 4) { Stuck = 0; WaitT = 4.f; }
 				Goal = Job == Roam ? FVector::ZeroVector : Goal;
 			}
 		}

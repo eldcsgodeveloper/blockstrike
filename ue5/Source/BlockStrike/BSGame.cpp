@@ -1507,12 +1507,16 @@ static float Delay()
 static bool GTaps = false;
 
 /** A stop on the test tour can name a way to play: dunes:dm, dunes:hard, dunes:rank. */
+/** "dunes:m4=" and "dunes:m4$": cards and film of that weapon alone. */
+static int32 GOnly = -1;
 static FString TourStop(UBSAssets* As)
 {
 	FString M, How;
 	if (!As->MapId.Split(TEXT(":"), &M, &How)) { return TEXT("bsmap=") + As->MapId; }
 	As->MapId = M;
 	GTaps = How == TEXT("tap");
+	GOnly = -1;
+	for (int32 I = 0; I < BSGuns::HE; ++I) { if (How == BSGuns::List[I].Key) { GOnly = I; } }
 	return TEXT("bsmap=") + M + (GTaps ? TEXT("?bsmode=dm") : How == TEXT("dm") ? TEXT("?bsmode=dm") : How == TEXT("rank") ? TEXT("?bsrank=1050") : TEXT("?bslevel=2"));
 }
 
@@ -1553,7 +1557,8 @@ void ABSPlayerController::BeginPlay()
 				if (NetRole_ == 1)
 				{
 					As->bHosting = true;
-					UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=dunes_scars?bslevel=0?listen"));
+					if (UBSOnline* Net_ = UBSOnline::Get(this)) { Net_->bDirect = Net_->Ready(); UE_LOG(LogTemp, Display, TEXT("Block Strike: net without Epic, kit %d"), Net_->bDirect ? 1 : 0); }
+					UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=dunes_scars?bslevel=0?listen?bUseIPSockets"));
 				}
 				return;
 			}
@@ -1631,6 +1636,7 @@ void ABSPlayerController::LoadMouse()
 		As->Fov = FMath::Clamp(As->Fov, 60.f, 90.f);
 		GConfig->GetBool(TEXT("BlockStrike"), TEXT("ShowFps"), As->bFps, BSSave::Ini());
 		GConfig->GetBool(TEXT("BlockStrike"), TEXT("WheelJumps"), As->bWheelJumps, BSSave::Ini());
+		GConfig->GetBool(TEXT("BlockStrike"), TEXT("CrouchC"), As->bCrouchC, BSSave::Ini());
 		GConfig->GetInt(TEXT("BlockStrike"), TEXT("Intro"), As->Intro, BSSave::Ini());
 		As->SetVolume(FMath::Clamp(V, 0.f, 1.f));
 	}
@@ -1657,6 +1663,7 @@ void ABSPlayerController::SaveMouse() const
 		GConfig->SetFloat(TEXT("BlockStrike"), TEXT("Fov"), As->Fov, BSSave::Ini());
 		GConfig->SetBool(TEXT("BlockStrike"), TEXT("ShowFps"), As->bFps, BSSave::Ini());
 		GConfig->SetBool(TEXT("BlockStrike"), TEXT("WheelJumps"), As->bWheelJumps, BSSave::Ini());
+		GConfig->SetBool(TEXT("BlockStrike"), TEXT("CrouchC"), As->bCrouchC, BSSave::Ini());
 		GConfig->SetInt(TEXT("BlockStrike"), TEXT("Intro"), As->Intro, BSSave::Ini());
 	}
 	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, BSSave::Ini());
@@ -2284,7 +2291,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			Me->PressJump();
 		}
 	}
-	if (IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::C))
+	if (IsInputKeyDown(UBSAssets::Get(this) && UBSAssets::Get(this)->bCrouchC ? EKeys::C : EKeys::LeftControl))
 	{
 		Me->Crouch();
 	}
@@ -2762,6 +2769,7 @@ void ABSPlayerController::TickCards(float Dt)
 			for (int32 I = 0; I < BSGuns::HE; ++I) { if (W == BSGuns::List[I].Key) { L.Add({ Id, Id }); It.Add(I); } }
 		}
 		for (const FBSCase& C : UBSProfile::Cases()) { L.Add({ FString(TEXT("case_")) + C.Id, C.Id }); It.Add(-1); }
+		if (GOnly >= 0) { for (int32 I = L.Num() - 1; I >= 0; --I) { if (It[I] != GOnly) { L.RemoveAt(I); It.RemoveAt(I); } } }
 		S->Put(It[0], L[0].Value); S->Sit(); Wait = 0.f;
 	}
 	S->Look();
@@ -2785,7 +2793,7 @@ void ABSPlayerController::TickFilm(float Dt)
 		{ BSGuns::AK, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.045f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.012f, 8, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.35f, 8, false, TEXT("") },
 		{ BSGuns::M4, TEXT("fire"), 0.012f, 4, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.06f, 1, false, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.7f, 1, false, TEXT("") }, { BSGuns::G3, TEXT("fire"), 0.012f, 2, false, TEXT("") },
 		{ BSGuns::AK, TEXT("fire"), 0.012f, 2, true, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.012f, 1, true, TEXT("") },
-		{ BSGuns::AK, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("inspect"), 2.9f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::AWP, TEXT("inspect"), 1.2f, 0, false, TEXT("awp_dragon") }, { BSGuns::Deagle, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::Deagle, TEXT("inspect"), 2.1f, 0, false, TEXT("") },
+		{ BSGuns::AK, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("inspect"), 2.9f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("inspect"), 2.4f, 0, false, TEXT("m4_reactor") }, { BSGuns::M4, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("idle"), 0.5f, 0, true, TEXT("") }, { BSGuns::M4, TEXT("reload"), 0.35f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 0.70f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 1.60f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 2.10f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 2.30f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 2.60f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 0.35f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 0.60f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 1.40f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 1.75f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 1.93f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 2.10f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("draw"), 0.40f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("draw"), 0.53f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("draw"), 0.75f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("draw"), 0.3f, 0, false, TEXT("") }, { BSGuns::AWP, TEXT("inspect"), 1.2f, 0, false, TEXT("awp_dragon") }, { BSGuns::Deagle, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::Deagle, TEXT("inspect"), 2.1f, 0, false, TEXT("") },
 		{ BSGuns::Karambit, TEXT("idle"), 0.5f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("draw"), 0.4f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("slash"), 0.17f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("stab"), 0.2f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 0.95f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 2.4f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 3.5f, 0, false, TEXT("kar_fade") } };
 	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
 	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
@@ -2796,7 +2804,8 @@ void ABSPlayerController::TickFilm(float Dt)
 	if (ShotT < 0.f || Dt <= 0.f) { ShotT = 0.f; K = Stage = 0; Wall = 0.f; for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (*It != Me) { It->SetActorTickEnabled(false); It->SetActorLocation(FVector(0.f, 0.f, -3000.f)); } } }
 	Wall += float(FApp::GetDeltaTime());
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (K >= UE_ARRAY_COUNT(L)) { UGameplayStatics::SetGlobalTimeDilation(this, 1.f); NextOnTour(); return; }
+	if (GOnly >= 0 && Stage == 0 && (K > 0 || Wall >= 14.f)) { while (K < UE_ARRAY_COUNT(L) && L[K].Item != GOnly) { ++K; } }
+	if (K >= UE_ARRAY_COUNT(L)) { K = Stage = 0; Wall = 0.f; UGameplayStatics::SetGlobalTimeDilation(this, 1.f); NextOnTour(); return; }
 	const FShot& S = L[K];
 	Me->Health = 100.f;
 	Me->SetActorLocation(Views[0].GetLocation());
@@ -2818,7 +2827,7 @@ void ABSPlayerController::TickFilm(float Dt)
 		}
 		else if (GetViewTarget() != Me) { SetViewTarget(Me); }
 		Me->Mags[S.Item] = 30;
-		if (Do == TEXT("draw")) { Me->Equip(BSGuns::AK); } else { Me->Equip(S.Item); }
+		if (Do == TEXT("draw")) { Me->Equip(S.Item == BSGuns::AK ? BSGuns::M4 : BSGuns::AK); } else { Me->Equip(S.Item); }
 		Me->Repaint();
 		Me->UseSince = 0.f; Me->bPosed = Do == TEXT("plant") || Do == TEXT("defuse");
 		if (Me->bPosed) { Me->SetTeam(Do == TEXT("plant") ? 0 : 1); }
@@ -2832,6 +2841,7 @@ void ABSPlayerController::TickFilm(float Dt)
 		UGameplayStatics::SetGlobalTimeDilation(this, Do == TEXT("fire") ? 0.3f : 0.5f);
 		if (Me->bPosed) { Me->UseSince = Gs->Clock(); }
 		if (Do == TEXT("inspect")) { Me->Inspect(); }
+		else if (Do == TEXT("reload")) { Me->Mags[S.Item] = 5; Me->StartReload(); }
 		else if (Do == TEXT("draw")) { Me->Equip(S.Item); }
 		else if (Do == TEXT("stab")) { Me->Aim(); }
 	}

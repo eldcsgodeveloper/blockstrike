@@ -78,6 +78,8 @@ public:
 	/** The same for a 16:9 camera, which is told its width. */
 	float FovWide() const { return FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Fov * 0.5f)) * 16.f / 9.f)); }
 	bool bFps = false, bWheelJumps = false;
+	/** Which one key crouches: Ctrl, or C. */
+	bool bCrouchC = false;
 	/** The opening: 0 never, 1 once a day in full and short otherwise, 2 always in full. Whether it is on the screen, and how long ago it ended. */
 	int32 Intro = 1;
 	bool bIntroOn = false, bIntroDone = false;

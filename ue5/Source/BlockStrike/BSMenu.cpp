@@ -533,7 +533,7 @@ void SBSMenu::Construct(const FArguments& Args)
 		];
 	}
 	const UBSOnline* Epic = UBSOnline::Get(Owner.Get());
-	if (bIn && As->bHosting && !(Epic && const_cast<UBSOnline*>(Epic)->HasKeys()))
+	if (bIn && As->bHosting && (!Epic || Epic->bDirect || !const_cast<UBSOnline*>(Epic)->HasKeys()))
 	{
 		FindMyAddress();
 	}
@@ -1746,7 +1746,7 @@ SBSMenu::W SBSMenu::SetControls()
 	auto Mouse = [this](float ABSPlayerController::* M) { return [this, M]() { return Owner.IsValid() ? Owner.Get()->*M : 1.f; }; };
 	auto SetTo = [this](float ABSPlayerController::* M) { return [this, M](float V) { if (Owner.IsValid()) { Owner.Get()->*M = V; } }; };
 	static const TCHAR* Keys[][2] = {
-		{ TEXT("W A S D"), TEXT("Move") }, { TEXT("Shift"), TEXT("Walk") }, { TEXT("Ctrl / C"), TEXT("Crouch") }, { TEXT("Space"), TEXT("Jump") },
+		{ TEXT("W A S D"), TEXT("Move") }, { TEXT("Shift"), TEXT("Walk") }, { TEXT("Space"), TEXT("Jump") },
 		{ TEXT("Mouse 1"), TEXT("Shoot, throw") }, { TEXT("Mouse 2"), TEXT("Scope, stab, lob") }, { TEXT("R"), TEXT("Reload") }, { TEXT("F"), TEXT("Inspect") },
 		{ TEXT("1 2 3 4"), TEXT("Rifle, pistol, knife, grenades") }, { TEXT("Q"), TEXT("Last weapon") }, { TEXT("E"), TEXT("Pick up, plant, defuse, take over a bot") }, { TEXT("B"), TEXT("Choose weapons") },
 		{ TEXT("Tab"), TEXT("Scores") }, { TEXT("M"), TEXT("Other side next round") }, { TEXT("Esc"), TEXT("Menu") } };
@@ -1754,6 +1754,7 @@ SBSMenu::W SBSMenu::SetControls()
 	Top_.Add(Slide(TEXT("Mouse sensitivity"), Mouse(&ABSPlayerController::Sens), SetTo(&ABSPlayerController::Sens), 0.05f, 4.f));
 	Top_.Add(Slide(TEXT("In a scope"), Mouse(&ABSPlayerController::ScopeSens), SetTo(&ABSPlayerController::ScopeSens), 0.1f, 2.f));
 	Top_.Add(Choice(TEXT("Mouse wheel"), { TEXT("Switch weapon"), TEXT("Jump") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->bWheelJumps ? 1 : 0; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->bWheelJumps = V == 1; } }));
+	Top_.Add(Choice(TEXT("Crouch"), { TEXT("Ctrl"), TEXT("C") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->bCrouchC ? 1 : 0; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->bCrouchC = V == 1; } }));
 	for (const auto& K : Keys)
 	{
 		L.Add(SNew(SHorizontalBox)
@@ -1889,7 +1890,7 @@ SBSMenu::W SBSMenu::SetAbout()
 void SBSMenu::Start(bool bHost)
 {
 	TWeakObjectPtr<ABSPlayerController> Who = Owner;
-	auto Open = [Who, bHost](bool)
+	auto Open = [Who, bHost](bool bEpic)
 	{
 		if (UBSAssets* X = UBSAssets::Get(Who.Get()))
 		{
@@ -1900,7 +1901,7 @@ void SBSMenu::Start(bool bHost)
 			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Mode"), X->PlayMode, BSSave::Ini());
 			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Level"), X->Level, BSSave::Ini());
 			GConfig->Flush(false, BSSave::Ini());
-			UGameplayStatics::OpenLevel(Who.Get(), TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + (X->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : X->MapId) + (X->PlayMode == UBSAssets::Deathmatch ? FString(TEXT("?bsmode=dm")) : X->PlayMode == UBSAssets::Rivals ? FString(TEXT("?bsmode=rivals")) : X->PlayMode == UBSAssets::Ranked ? FString::Printf(TEXT("?bsrank=%d"), UBSProfile::Get(Who.Get()) ? UBSProfile::Get(Who.Get())->Mmr : 1000) : FString()) + FString::Printf(TEXT("?bslevel=%d"), X->Level) + (bHost ? TEXT("?listen") : TEXT("")));
+			UGameplayStatics::OpenLevel(Who.Get(), TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + (X->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : X->MapId) + (X->PlayMode == UBSAssets::Deathmatch ? FString(TEXT("?bsmode=dm")) : X->PlayMode == UBSAssets::Rivals ? FString(TEXT("?bsmode=rivals")) : X->PlayMode == UBSAssets::Ranked ? FString::Printf(TEXT("?bsrank=%d"), UBSProfile::Get(Who.Get()) ? UBSProfile::Get(Who.Get())->Mmr : 1000) : FString()) + FString::Printf(TEXT("?bslevel=%d"), X->Level) + (!bHost ? TEXT("") : bEpic ? TEXT("?listen") : TEXT("?listen?bUseIPSockets")));
 		}
 	};
 	UBSOnline* On = UBSOnline::Get(Owner.Get());
@@ -1911,7 +1912,7 @@ void SBSMenu::Start(bool bHost)
 	}
 	else
 	{
-		Open(true);
+		Open(false);
 	}
 }
 

@@ -85,7 +85,10 @@ for k in ORDER:
     # does every triangle face the way its normals say?
     for r in tpo[:2]+out[0][:2]: t=r[6][:4000]; fn=np.cross(r[1][t[:,1]]-r[1][t[:,0]],r[1][t[:,2]]-r[1][t[:,0]]); s=np.sign((fn*r[2][t[:,0]]).sum(1)).mean(); print('   facing %.2f'%s,end='')
     print()
-FILES=[]; exec(src[src.index('def ship('):src.index("ship('Props',PMESH)")]); ship('Guns',MS); a=FILES; FILES=[]; ship('Near',TP)
+FILES=[]; exec(src[src.index('def ship('):src.index("ship('Props',PMESH)")])
+for k in sys.argv[2:]: # python3 hd.py <folder> m4: also a pair of files with that weapon alone, for the stage one:m4
+    n0=len(IDX[k]['parts']); FILES=[]; ship('One',[q for q in MS if q[0] in IDX[k]['parts']]); assert FILES==['One_0.glb'],FILES; os.rename(O+'Meshes/One_0.glb',O+f'Meshes/Guns_{k}.glb'); FILES=[]; ship('One',[q for q in TP if q[0]==f'TP_{k}']); os.rename(O+'Meshes/One_0.glb',O+f'Meshes/Near_{k}.glb')
+FILES=[]; ship('Guns',MS); a=FILES; FILES=[]; ship('Near',TP)
 for n,d in MAT.items():
     if n in base_vm['materials'] and json.dumps(base_vm['materials'][n],sort_keys=True)!=json.dumps(d,sort_keys=True): print('changed',n)
 print('added',[n for n in MAT if n not in base_vm['materials']]); base_vm['materials'].update(MAT); base_vm['files']=a; json.dump(base_vm,open(O+'vm.json','w')); json.dump(FILES,open(O+'near.json','w'))

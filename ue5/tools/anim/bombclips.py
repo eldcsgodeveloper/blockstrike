@@ -35,13 +35,13 @@ def make(plant):
         if plant:
             c.pp[f,0]=b[:3]; c.pr[f,0]=q; c.pv[f,0]=1; c.sc=c.sc
             # left hand holds the tray by its edge, then rests on the blocks
-            u=np.clip((t-.8)/.3,0,1); u=u*u*(3-2*u); lw=at([-24,6,3])*(1-u)+at([-25.5,-3,9])*u; lf=d([.85,-.45,.15]); lb=d([-.35,.1,.95])*(1-u)+d([-.15,.15,1])*u
+            u=np.clip((t-.8)/.3,0,1); u=u*u*(3-2*u); lw=at([-23.5,11,3])*(1-u)+at([-22.5,13,11])*u; lf=d([.5,-.83,.1])*(1-u)+d([.28,-.93,-.12])*u; lb=d([-.45,-.1,.9])*(1-u)+d([-.25,-.1,1])*u
             if t>2.86: k=(t-2.86)/.34; lw=lw+np.array([-10*k,10*k,-26*k*k])
             arm_to(c.sc,c.pos[f],c.rot[f],REST,'L',lw,hand('L',lf,lb),pole=(-.5,.4,-1)); curl(c.rot[f],'L',.55*(1-u)+.22*u,thumb=.2)
             keys=[(-9.3,3.6),(-11.8,2.4),(-6.7,4.8),(-9.3,2.4),(-11.8,4.8),(-6.7,3.6)]; ts=[k*.42 for k in range(2,7)]
             j=min(range(len(ts)),key=lambda i:abs(ts[i]-t-.03)); nx=np.array(keys[j]); a=np.exp(-((t-ts[j])/.075)**2)
             grab=np.clip((t-.60)/.2,0,1); grab=grab*grab*(3-2*grab); ff=d([-.50,-.80,-.34]); fb=d([.18,-.45,.87]); H=hand('R',ff,fb)
-            hold=at([24,6,3]); Hh=hand('R',d([-.85,-.45,.15]),d([.35,.1,.95])); HH=slerp(Hh,H,grab); fg=(.55+.35*grab,.55*(1-grab)-.12*grab,.2+.6*grab)
+            hold=at([23.5,11,3]); Hh=hand('R',d([-.5,-.83,.1]),d([.45,-.1,.9])); HH=slerp(Hh,H,grab); fg=(.55+.35*grab,.55*(1-grab)-.12*grab,.2+.6*grab)
             press=at([nx[0],nx[1],13.4-1.9*a]); W0=press-ff/np.linalg.norm(ff)*17
             def place(W): arm_to(c.sc,c.pos[f],c.rot[f],REST,'R',W,HH,pole=(.6,.4,-1)); curl(c.rot[f],'R',*fg)
             place(W0); e=press-tip(c.sc,c.pos[f],c.rot[f],'RightHandIndex4'); W=hold*(1-grab)+(W0+e)*grab
@@ -51,13 +51,15 @@ def make(plant):
             c.rot[f]=np.where(np.array([BN[i].startswith('Right') for i in range(NB)])[:,None],G0.rot[0],c.rot[f]); c.pos[f]=np.where(np.array([BN[i].startswith('Right') for i in range(NB)])[:,None],G0.pos[0],c.pos[f]); place(W)
         else:
             c.pp[f,0]=b[:3]; c.pr[f,0]=q; c.pv[f,0]=1; wob=np.array([.35*np.sin(t*2.1)+.18*np.sin(t*5.3),.3*np.sin(t*1.7+1),.25*np.sin(t*2.6+2)])
-            lw=at([-25.5,-3,9])+wob*.3; arm_to(c.sc,c.pos[f],c.rot[f],REST,'L',lw,hand('L',d([.85,-.45,.15]),d([-.15,.15,1])),pole=(-.5,.4,-1)); curl(c.rot[f],'L',.24+.03*np.sin(t*2.2),thumb=.2)
+            lw=at([-22.5,13,11])+wob*.3; arm_to(c.sc,c.pos[f],c.rot[f],REST,'L',lw,hand('L',d([.28,-.93,-.12]),d([-.25,-.1,1])),pole=(-.5,.4,-1)); curl(c.rot[f],'L',.24+.03*np.sin(t*2.2),thumb=.2)
             # three wires, one after the other; between them he draws back and looks for the next
             wires=[(2.13,0),(4.88,0)]; s=max(np.exp(-((t-x)/.10)**2) for x,_ in wires); tgt=Keys([(0,10,4,24,0,0,0),(.9,8,-1,17,0,0,0),(1.3,7.2,-3.2,15.2,0,0,0),(1.75,6.6,-2.2,14.0,0,0,0),(2.35,6.6,-2.2,14.0,0,0,0),(2.85,7.5,.6,17.5,0,0,0),(3.3,4.6,1.6,14.2,0,0,0),(3.7,5.0,1.2,14.0,0,0,0),(4.05,5,3.6,16.5,0,0,0),(4.55,2.4,4.8,12.8,0,0,0),(5,2.4,4.8,12.8,0,0,0)])(t)[:3]
-            tipw=at(tgt)+wob*(1-.8*s)*.8; up=np.clip((t-.1)/.6,0,1); up=up*up*(3-2*up); tipw=tipw+np.array([14,14,-24])*(1-up); jaw=np.array([-.50+.05*np.sin(t*1.3),-.74,-.30]); jaw/=np.linalg.norm(jaw); bk=np.array([.50,-.05,.86]); bk-=jaw*(bk@jaw); bk/=np.linalg.norm(bk); F0=np.cross(bk,jaw); th=np.radians(32); F=F0*np.cos(th)+jaw*np.sin(th); C=tipw-jaw*4.2
-            op=(1-s)*(8+3*np.sin(t*2.7)); W=C-jaw*7.2-F*8.2+bk*3.1; arm_to(c.sc,c.pos[f],c.rot[f],REST,'R',W,hand('R',F,bk),pole=(.6,.4,-1)); curl(c.rot[f],'R',.78+.08*s,.66+.1*s,.75)
+            tipw=at(tgt)+wob*(1-.8*s)*.8; up=np.clip((t-.1)/.6,0,1); up=up*up*(3-2*up); tipw=tipw+np.array([14,14,-24])*(1-up); jaw=np.array([-.74+.04*np.sin(t*1.3),-.56,-.38]); jaw/=np.linalg.norm(jaw); bk=np.array([.12,.22,.97]); bk-=jaw*(bk@jaw); bk/=np.linalg.norm(bk); F0=np.cross(bk,jaw); th=np.radians(38); F=F0*np.cos(th)+jaw*np.sin(th); C=tipw-jaw*4.2
+            op=(1-s)*(8+3*np.sin(t*2.7)); W=C-jaw*11.4-F*8.0+bk*3.3; arm_to(c.sc,c.pos[f],c.rot[f],REST,'R',W,hand('R',F,bk),pole=(.6,.4,-1)); curl(c.rot[f],'R',.8+.08*s,.7+.1*s,.25+.25*s)
             X=np.cross(jaw,bk); q0=Ro.from_matrix(np.stack([X,jaw,bk],1)).as_quat()
             for k in(0,1): c.pp[f,1+k]=C; c.pr[f,1+k]=qm(q0,ax([0,0,1],(1 if k else -1)*op)); c.pv[f,1+k]=1
+    import arms
+    for s in('Left','Right'): c,a,_=arms.redo(c,s,18. if s=='Right' and not plant else 0.); print('plant' if plant else 'defuse',s,'lean',a.min().round(),a.max().round())
     return fair(c)
 def cutter():
     """two halves, 17 cm: y along the jaws, z up; the pivot at the origin"""

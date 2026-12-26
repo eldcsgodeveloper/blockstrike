@@ -26,12 +26,18 @@ public:
 	/** Call once the hosted map is up. */
 	void Announce();
 	void StopHosting();
+	/** Loads Epic's kit without signing in: the online test opens a match the way it goes when Epic is down. */
+	bool Ready() { return Start(); }
 
 	FString Code;
 	FString Status;
+	/** Epic wouldn't answer: the match is open under this PC's own address instead. */
+	bool bDirect = false;
 
 private:
-	void SignIn(TFunction<void(bool)> Then);
+	/** Tries a few times: Epic's servers have bad minutes. */
+	void SignIn(TFunction<void(bool)> Then, int32 Try = 1);
+	void SignInOnce(TFunction<void(bool)> Then);
 	void Login(TFunction<void(bool)> Then, bool bRetry);
 	void Find(const FString& Id, TFunction<void(bool, FString)> Then);
 	bool Start();
