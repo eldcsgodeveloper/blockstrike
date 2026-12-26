@@ -16,7 +16,7 @@ def small(name,len,cam,look,fov,lights,camTo=None,lookTo=None,**k):
 # 1 the pulse: the charge in the dark, seen only while its light is on
 shot('pulse',2.6,(.46,.17,.52),(0,.08,0),30,[lamp((-.8,.9,-.9),(0,.1,0),1.6,COLD,20,90)],camTo=(.34,.13,.42),bomb=p(0,0,0),bombYaw=25,beepEvery=.8,led=90,things=[floor],fstop=3.2)
 # 2 hands at work over it
-shot('hands',2.4,(.80,.36,.50),(.42,.20,-.02),36,[lamp((-.5,1.3,-.9),(.4,.2,0),9,AMB,20,70),lamp((1.6,.5,-.6),(.4,.3,0),2.5,COLD,20,60)],camTo=(.72,.30,.56),bomb=p(.45,0,0),bombYaw=80,beepEvery=.5,led=14,things=[floor],men=[man(0,0,(0,0,0),0,busyAt=-9,pitch=-30)],speed=(0,.7),fstop=2.4)
+shot('hands',2.4,(.80,.36,.50),(.42,.20,-.02),36,[lamp((-.5,1.3,-.9),(.4,.2,0),9,AMB,20,70),lamp((1.6,.5,-.6),(.4,.3,0),2.5,COLD,20,60)],camTo=(.72,.30,.56),bomb=p(.45,0,0),bombYaw=80,beepEvery=.5,led=14,things=[floor],men=[man(0,0,(0,0,0),0,busyAt=-9,pitch=-30,bare=1)],speed=(0,.7),fstop=2.4)
 # 3 a face, the light passing over it (written around the head: 1.6 up is the top of the neck)
 shot('eye',2.2,(.72,1.57,.42),(.09,1.555,.02),17,[lamp((-.5,2.0,-.8),(.08,1.55,0),14,AMB,14,60,to=(1.1,1.8,-.55)),lamp((.3,1.75,1.2),(.08,1.55,0),.5,COLD,30,60)],camTo=(.70,1.565,.46),men=[man(0,0,(0,0,0),0)],speed=(0,.35),fstop=2.8,head=1)
 shot('eye2',2.0,(.85,1.50,.22),(.08,1.545,0),17,[lamp((.52,1.12,.05),(.08,1.54,0),2.2,RED,6,6,keys=[0,1,.16,1,.22,0,.7,0,.76,1,.92,1,.98,0,1.4,0,1.46,1,1.62,1,1.68,0]),lamp((-.8,2.1,-.7),(.05,1.68,0),8,COLD,14,70)],camTo=(.70,1.66,.20),men=[man(1,2,(0,0,0),0)],fstop=2.8,head=1)
@@ -36,7 +36,7 @@ small('blade',1.8,(0,.02,.42),(0,0,0),30,[((-.35,.35,.15),(0,0,0),2.2,COLD,6,50)
 # 9 one man falls against the light
 shot('fall',2.6,(.5,.7,5.0),(.1,.95,0),34,[lamp((0,1.5,-9.5),(0,1.2,0),1000,AMB,200,150,reach=3200,air=1.3)],camTo=(.4,.6,4.7),men=[man(1,2,(0,0,0),0,dieAt=.25)],haze=.09,things=[floor],speed=(0,.7,.9,.35),fstop=2.8)
 # 10 one left, on his knee; the pulse gets quicker, then stops
-shot('last',3.0,(1.70,.62,1.25),(.36,.42,0),38,[lamp((-1.2,2.3,-1.3),(.2,.6,0),26,COLD,20,90,keys=[0,1,2.2,1,2.32,0]),lamp((2.5,.6,-1.2),(.4,.6,0),4,AMB,20,60,keys=[0,1,2.2,1,2.32,0])],camTo=(1.50,.55,1.08),bomb=p(.45,0,0),bombYaw=80,beepEvery=.22,beepOff=2.2,led=45,things=[floor],men=[man(1,2,(0,0,0),0,busyAt=-9,pitch=-30)],fstop=2.8)
+shot('last',3.0,(1.70,.62,1.25),(.36,.42,0),38,[lamp((-1.2,2.3,-1.3),(.2,.6,0),26,COLD,20,90,keys=[0,1,2.2,1,2.32,0]),lamp((2.5,.6,-1.2),(.4,.6,0),4,AMB,20,60,keys=[0,1,2.2,1,2.32,0])],camTo=(1.50,.55,1.08),bomb=p(.45,0,0),bombYaw=80,beepEvery=.22,beepOff=2.2,led=45,things=[floor],men=[man(1,2,(0,0,0),0,busyAt=-9,pitch=-30,bare=1)],fstop=2.8)
 import sys
 if len(sys.argv)>1:
     for d in S: d['skip']=0 if d['name'] in sys.argv[1:] else 1

@@ -138,6 +138,24 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 	X.Item = FMath::Min<int32>(M.Held, BSGuns::Num - 1);
 	X.Reload = M.bReload && G.Reload > 0.f ? FMath::Min(1.f, ReloadT / G.Reload) : -1.f;
 	An->Drive(As, X, Dt);
+	// with both hands at work the rifle lies beside him, as it does in the match; otherwise it would stick through the bomb
+	Laid = FMath::Clamp(Laid + (M.bBusy && BusyT > 0.22f ? Dt / 0.3f : -Dt / 0.22f), 0.f, 1.f);
+	if (Laid > 0.f)
+	{
+		static const FQuat In = FRotationMatrix::MakeFromXZ(FVector(0.008f, 0.565f, 0.825f), FVector(0.012f, 0.825f, -0.566f)).ToQuat();
+		const FVector Fw = GetActorForwardVector(), Rt = GetActorRightVector();
+		const FQuat Flat = FRotationMatrix::MakeFromXZ(Fw * 0.94f + Rt * 0.34f, Rt * 0.94f - Fw * 0.34f + FVector(0.f, 0.f, 0.12f)).ToQuat() * In.Inverse();
+		const FTransform Hand = Body->GetSocketTransform(TEXT("RightHand"));
+		const float K = Laid * Laid * (3.f - 2.f * Laid);
+		Gun->SetWorldLocationAndRotation(FMath::Lerp(Hand.GetLocation(), M.P + Rt * 44.f - Fw * 6.f + FVector(0.f, 0.f, 4.f), double(K)), FQuat::Slerp(Hand.GetRotation(), Flat, K));
+		bLaid = true;
+	}
+	else if (bLaid)
+	{
+		bLaid = false;
+		Gun->SetRelativeTransform(FTransform::Identity);
+	}
+	Gun->SetVisibility(!bBare);
 }
 
 // ---------------------------------------------------------------- the tape

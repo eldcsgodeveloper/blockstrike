@@ -174,6 +174,7 @@ void ABSPlayerController::TickReel(float Dt)
 				FActor_& A = Reel.Cast.AddDefaulted_GetRef();
 				A.Do = X->AsObject();
 				A.Man = GetWorld()->SpawnActor<ABSPuppet>();
+				A.Man->bBare = A.Do->HasField(TEXT("bare"));
 				A.M.Team = uint8(Num(*A.Do, TEXT("team"), 0)); A.M.Held = uint8(Num(*A.Do, TEXT("gun"), 0));
 				A.Last = Spot(*A.Do, TEXT("at"), FVector::ZeroVector);
 				A.Do->TryGetStringField(TEXT("skin"), A.M.Finish);

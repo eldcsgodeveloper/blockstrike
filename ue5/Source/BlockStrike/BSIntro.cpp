@@ -140,7 +140,8 @@ private:
 	bool bShort = false, bSound = false, bBad = false, bOver = false;
 };
 
-FString BSIntro::Today() { return FDateTime::Now().ToString(TEXT("%Y-%m-%d")); }
+// the last part is the film's number: a new film is shown in full even if the old one ran today
+FString BSIntro::Today() { return FDateTime::Now().ToString(TEXT("%Y-%m-%d")) + TEXT(" film 2"); }
 
 void BSIntro::Begin(ABSPlayerController* For)
 {

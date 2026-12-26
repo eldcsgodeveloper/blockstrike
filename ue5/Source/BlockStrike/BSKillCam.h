@@ -31,6 +31,8 @@ public:
 	ABSPuppet();
 	void Set(const FBSMan& M, const FVector& Velocity, float Dt, bool bEyes);
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
+	/** The opening: his rifle is somewhere out of the picture. */
+	bool bBare = false;
 
 private:
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
@@ -38,7 +40,8 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Gun;
 	UPROPERTY() TObjectPtr<UBSRig> Rig;
 	int32 Held = -1, Shots = -1;
-	bool bDown = false;
+	bool bDown = false, bLaid = false;
+	float Laid = 0.f;
 	float Eye = 172.f, ReloadT = 0.f, BusyT = 0.f, DownT = 0.f;
 };
 
