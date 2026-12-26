@@ -1,1 +1,1 @@
-Bug sweep: online drop-outs, wrong gun after a round, grenades through walls, bots stuck on each other.
+One click, one shot. New opening.

@@ -196,6 +196,7 @@ void ABSCharacter::Equip(int32 G)
 		LastSlot = Def().Slot;
 	}
 	Held = (uint8)G;
+	bTap = false;
 	ReloadLeft = 0.f;
 	WantReload = -1.f;
 	Shot = Smoke = 0.f;
@@ -814,13 +815,52 @@ void ABSCharacter::DryShot()
 	if (IsSeen() && !bDead && Def().Slot < 3) { Rig->Shoot(); }
 }
 
+/** Does the trigger ask for a shot now? */
+bool ABSCharacter::Pulls(float Now)
+{
+	if (!IsPlayerControlled())
+	{
+		return bFire;
+	}
+	if (bTap)
+	{
+		// a click counts even if the finger is off again, or came a moment too early
+		bTap = Now - PressAt < 0.13f;
+		if (bTap) { return true; }
+	}
+	if (!bFire || Def().bSemi)
+	{
+		return bFire && bTrigger;
+	}
+	// a click takes up to an eighth of a second: only a trigger held longer than that wants a second shot. The third is on the beat again.
+	return Burst != 1 || Now - PressAt >= 0.14f;
+}
+
+void ABSCharacter::WantFire(bool bOn)
+{
+	if (bOn && !bFire)
+	{
+		bTrigger = true;
+		bTap = Def().Slot < 3;
+		PressAt = GetWorld()->GetTimeSeconds();
+		Burst = 0;
+	}
+	bFire = bOn;
+	if (!bOn)
+	{
+		bTrigger = false;
+	}
+}
+
 void ABSCharacter::Fire()
 {
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FBSGun& G = Def();
 	--Mags[Held];
-	NextFire = FMath::Max(NextFire + G.Interval, Now + G.Interval * 0.5f);
-	bTrigger = false;
+	// the first shot of a press starts the beat; only while the trigger stays down may a late frame be made up for
+	NextFire = Burst == 0 ? Now + G.Interval : FMath::Max(NextFire + G.Interval, Now + G.Interval * 0.5f);
+	++Burst;
+	bTrigger = bTap = false;
 	float RP, RY;
 	Pattern(Shot, RP, RY);
 
@@ -1279,7 +1319,7 @@ void ABSCharacter::Tick(float Dt)
 		{
 			Swing(false);
 		}
-		else if (bFire && (!Def().bSemi || bTrigger || !IsPlayerControlled()) && ReloadLeft <= 0.f && Now >= NextFire)
+		else if (Pulls(Now) && ReloadLeft <= 0.f && Now >= NextFire)
 		{
 			if (Mags[Held] > 0)
 			{

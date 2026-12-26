@@ -67,22 +67,24 @@ def name_hit(m,at):
 if __name__=='__main__':
     J=json.load(open('edit.json')); cuts=J['cuts']; title=J['title']; end=J['end']; B=J['beat']
     m=Mix(end+2.6)
-    # the bed: a low note that leans, the pulse, the ticking
-    stop=J['quiet']; q=t(stop); m.add(pad([36.7,55.],stop)*np.minimum(1,q/.5)*(.55+.45*q/stop),0,.55,0,.25)
-    m.add(riser(stop-cuts['defuse']),cuts['defuse'],.50,0,.3); m.add(brass(36.7,1.6,.8),cuts['squad'],.42,0,.3); m.add(brass(38.9,1.4,1.),cuts['fall'],.40,0,.3); m.add(brass(36.7,1.3,.6),0,.22,0,.4)
-    n=int(stop/(B/2))
-    for i in range(n):
-        x=i*B/2
-        if x<cuts['squad']: 
-            if i%4==0: m.add(drum(.8),x,.35,0,.15)
-            continue
-        if x<cuts['defuse']: m.add(drum(.7),x,(.62 if i%2==0 else .26),0,.10); m.add(tick(6200),x+B/4,.18,.4*(-1)**i,.05); m.add(tick(4300),x,.14,-.3*(-1)**i,.05)
-        elif i%2==0: m.add(drum(.9),x,.34,0,.2)
+    # the bed: one low chord that leans in and turns when he falls; a heart under it instead of a beat
+    stop=J['quiet']; q=t(stop); f=cuts['fall']
+    A=pad([36.7,55.,87.3,110.],stop)*np.minimum(1,q/2.2)*np.clip((f+.4-q)/.8,0,1); Z=pad([34.6,51.9,82.4,103.8],stop)*np.clip((q-f+.4)/.8,0,1)
+    m.add((A+Z)*(.40+.60*q/stop),0,.85,0,.75)
+    air=bp(noise(stop),300,1500)*(.5+.5*np.sin(2*np.pi*q/3.7))*.05; m.add(air,0,.9,0,.6)
+    for i in range(int(stop/(2*B))):
+        x=i*2*B; g=.34+.34*x/stop
+        if x<cuts['last']: m.add(drum(1.25),x,g,0,.35); m.add(drum(1.)*.6,x+.21,g*.7,0,.3)
+    m.add(riser(stop-cuts['last']),cuts['last'],.42,0,.5); m.add(brass(36.7,2.6,.45),cuts['walk'],.34,0,.7); m.add(brass(34.6,3.0,.5),cuts['fall'],.42,0,.8); m.add(boom(3.),cuts['fall']+.2,.42,0,.6)
+    # each picture arrives on a breath of wind, not on a hit
     for k,x in cuts.items():
-        if k not in('plant',): m.add(drum(1.1),x,.72,0,.22); w=bp(noise(.32),500,3800)*np.sin(np.linspace(0,np.pi,int(.32*SR)))**2; m.add(w,x-.2,.28,0,.1)
+        if k in('pulse','fire','brass'): continue
+        w=bp(noise(1.),250,2600)*np.sin(np.linspace(0,np.pi,SR))**3; m.add(w,x-.55,.30,-.3 if k in('hands','eye') else .3,.5)
     for e in J['events']:
         k=e['kind']; g=e.get('gain',1.); p=e.get('pan',0.)
-        if k=='beep': m.add(beep(),e['at'],.20*g,p,.35)
+        if k=='beep': m.add(beep(),e['at'],.17*g,p,.75)
+        elif k=='breath':
+            z=t(1.5); m.add(bp(noise(1.5),500,2400)*(np.exp(-((z-.38)/.22)**2)+.7*np.exp(-((z-1.05)/.26)**2)),e['at'],.20*g,-.15,.25)
         elif k=='steps':
             for i in range(e['n']): m.add(load('foot_concrete_%d'%(i%5)),e['at']+i*e['every']+R.uniform(-.015,.015),.55*g,R.uniform(-.6,.6),.15)
         else: x=load(e['take']); m.add(x[:int(e.get('cut',9)*SR)],e['at'],.62*g,p,.22)

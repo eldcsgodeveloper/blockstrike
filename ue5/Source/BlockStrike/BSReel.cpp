@@ -9,7 +9,11 @@
 #include "BSWorld.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/RectLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
@@ -58,12 +62,25 @@ namespace
 		FVector Last = FVector::ZeroVector;
 		int32 Fired = 0;
 	};
+	/** A value that changes: [when, how much] pairs, straight lines between them. */
+	float Along(const TArray<double>& L, float T, float Else)
+	{
+		if (L.Num() < 2) { return Else; }
+		if (T <= L[0]) { return float(L[1]); }
+		for (int32 I = 0; I + 3 < L.Num(); I += 2) { if (T < L[I + 2]) { return float(FMath::Lerp(L[I + 1], L[I + 3], (T - L[I]) / FMath::Max(1e-4, L[I + 2] - L[I]))); } }
+		return float(L[L.Num() - 1]);
+	}
+	FRotator Turn3(const FJsonObject& O, const TCHAR* K) { const TArray<double> L = List(O, K); return L.Num() == 3 ? FRotator(L[0], L[1], L[2]) : FRotator::ZeroRotator; }
+	struct FThing { TWeakObjectPtr<AActor> A; TWeakObjectPtr<USceneComponent> C; TSharedPtr<FJsonObject> Do; float Full = 0.f; };
 	struct FReel
 	{
 		TArray<TSharedPtr<FJsonObject>> Shots;
 		TArray<FActor_> Cast;
 		TArray<TWeakObjectPtr<AActor>> Props;
 		TWeakObjectPtr<UPointLightComponent> Led;
+		TArray<FThing> Things, Lamps;
+		bool bDark = false;
+		FVector Off = FVector::ZeroVector;
 		TArray<uint8> Film;
 		TArray<double> Hits;
 		int32 K = -1, Frame = 0, Took = 0;
@@ -121,6 +138,7 @@ void ABSPlayerController::TickReel(float Dt)
 	{
 		for (FActor_& A : Reel.Cast) { if (A.Man.IsValid()) { A.Man->Destroy(); } }
 		for (TWeakObjectPtr<AActor>& P : Reel.Props) { if (P.IsValid()) { P->Destroy(); } }
+		for (TArray<FThing>* L : { &Reel.Things, &Reel.Lamps }) { for (FThing& X : *L) { if (X.A.IsValid()) { X.A->Destroy(); } } L->Reset(); }
 		Reel.Cast.Reset(); Reel.Props.Reset(); Reel.Led = nullptr;
 	};
 	const FJsonObject* S = Reel.Shots.IsValidIndex(Reel.K) ? Reel.Shots[Reel.K].Get() : nullptr;
@@ -159,6 +177,72 @@ void ABSPlayerController::TickReel(float Dt)
 				A.M.Team = uint8(Num(*A.Do, TEXT("team"), 0)); A.M.Held = uint8(Num(*A.Do, TEXT("gun"), 0));
 				A.Last = Spot(*A.Do, TEXT("at"), FVector::ZeroVector);
 				A.Do->TryGetStringField(TEXT("skin"), A.M.Finish);
+			}
+		}
+		if (S->HasField(TEXT("dark")) && !Reel.bDark && Gs->Built)
+		{
+			// an empty black studio: the map, its sky and its light are put away for the rest of the film
+			Reel.bDark = true;
+			TInlineComponentArray<USceneComponent*> All(Gs->Built);
+			for (USceneComponent* C : All) { if (!C->GetName().StartsWith(TEXT("Look"))) { C->SetVisibility(false, true); } }
+			for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+			{
+				TInlineComponentArray<ULightComponentBase*> Li(*It);
+				for (ULightComponentBase* C : Li) { if (!It->IsA<ABSFx>() && !It->IsA<ABSPuppet>()) { C->SetVisibility(false); } }
+			}
+		}
+		const TArray<TSharedPtr<FJsonValue>>* More = nullptr;
+		if (S->TryGetArrayField(TEXT("lights"), More))
+		{
+			for (const TSharedPtr<FJsonValue>& X : *More)
+			{
+				FThing& L = Reel.Lamps.AddDefaulted_GetRef();
+				L.Do = X->AsObject();
+				AActor* A = GetWorld()->SpawnActor<AActor>();
+				const bool bSpot = L.Do->HasField(TEXT("cone"));
+				ULocalLightComponent* C = bSpot ? static_cast<ULocalLightComponent*>(NewObject<USpotLightComponent>(A)) : static_cast<ULocalLightComponent*>(NewObject<URectLightComponent>(A));
+				A->SetRootComponent(C);
+				C->SetMobility(EComponentMobility::Movable);
+				if (USpotLightComponent* Sl = Cast<USpotLightComponent>(C)) { Sl->OuterConeAngle = float(Num(*L.Do, TEXT("cone"), 30)); Sl->InnerConeAngle = Sl->OuterConeAngle * 0.6f; Sl->SourceRadius = float(Num(*L.Do, TEXT("src"), 4)); }
+				if (URectLightComponent* Rl = Cast<URectLightComponent>(C)) { Rl->SourceWidth = float(Num(*L.Do, TEXT("w"), 60)); Rl->SourceHeight = float(Num(*L.Do, TEXT("h"), 60)); Rl->BarnDoorAngle = 88.f; }
+				C->IntensityUnits = ELightUnits::Candelas;
+				L.Full = float(Num(*L.Do, TEXT("cd"), 20));
+				const TArray<double> Co = List(*L.Do, TEXT("col"));
+				C->LightColor = (Co.Num() == 3 ? FLinearColor(Co[0], Co[1], Co[2]) : FLinearColor::White).ToFColor(true);
+				C->AttenuationRadius = float(Num(*L.Do, TEXT("reach"), 900));
+				C->VolumetricScatteringIntensity = float(Num(*L.Do, TEXT("air"), 1));
+				C->SetCastShadows(Num(*L.Do, TEXT("shadow"), 1) > 0);
+				C->RegisterComponent();
+				L.A = A; L.C = C;
+			}
+		}
+		if (S->HasField(TEXT("haze")))
+		{
+			AExponentialHeightFog* F = GetWorld()->SpawnActor<AExponentialHeightFog>();
+			UExponentialHeightFogComponent* C = F->GetComponent();
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetFogDensity(float(Num(*S, TEXT("haze"), 0.05))); C->SetFogHeightFalloff(0.02f); C->SetFogInscatteringColor(FLinearColor::Black);
+			C->SetVolumetricFog(true); C->SetVolumetricFogDistance(3500.f); C->SetVolumetricFogExtinctionScale(float(Num(*S, TEXT("hazeK"), 1))); C->SetVolumetricFogScatteringDistribution(0.35f);
+			Reel.Props.Add(F);
+		}
+		if (S->TryGetArrayField(TEXT("things"), More))
+		{
+			for (const TSharedPtr<FJsonValue>& X : *More)
+			{
+				FThing& L = Reel.Things.AddDefaulted_GetRef();
+				L.Do = X->AsObject();
+				FString N, Mat, Skin;
+				L.Do->TryGetStringField(TEXT("mesh"), N); L.Do->TryGetStringField(TEXT("mat"), Mat); L.Do->TryGetStringField(TEXT("skin"), Skin);
+				AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>();
+				A->SetMobility(EComponentMobility::Movable);
+				UStaticMeshComponent* C = A->GetStaticMeshComponent();
+				C->SetStaticMesh(N == TEXT("plane") ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")) : As->Mesh(N));
+				C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				if (!Mat.IsEmpty()) { if (UMaterialInterface* M = As->Material(Mat)) { for (int32 I = 0; I < C->GetNumMaterials(); ++I) { C->SetMaterial(I, M); } } }
+				if (!Skin.IsEmpty()) { As->Paint(C, Skin, N.RightChop(3)); }
+				A->SetActorScale3D(FVector(Num(*L.Do, TEXT("scale"), 1)));
+				L.A = A;
+				if (!C->GetStaticMesh()) { UE_LOG(LogTemp, Display, TEXT("Block Strike: reel has no mesh %s"), *N); }
 			}
 		}
 		if (S->HasField(TEXT("bomb")))
@@ -204,7 +288,7 @@ void ABSPlayerController::TickReel(float Dt)
 		A.M.bCrouch = T >= Num(D, TEXT("downAt"), 99) && T < Num(D, TEXT("upAt"), 99);
 		A.M.bReload = T >= Num(D, TEXT("reloadAt"), 99);
 		A.M.bBusy = T >= Num(D, TEXT("busyAt"), 99) && T < Num(D, TEXT("freeAt"), 99);
-		if (T >= DieAt && !A.M.bDead && Fx) { Fx->Blood(P + FVector(0.f, 0.f, 135.f), FVector(-1.f, 0.f, 0.1f), false); }
+		if (T >= DieAt && !A.M.bDead && Fx && !Reel.bDark) { Fx->Blood(P + FVector(0.f, 0.f, 135.f), FVector(-1.f, 0.f, 0.1f), false); }
 		A.M.bDead = T >= DieAt;
 		const TArray<double> Fire = List(D, TEXT("fire"));
 		int32 N = 0;
@@ -234,9 +318,48 @@ void ABSPlayerController::TickReel(float Dt)
 		const float Every = float(Num(*S, TEXT("beepEvery"), 0.45)), Q = FMath::Fmod(T + 90.f * Every, Every), Off = float(Num(*S, TEXT("beepOff"), 99));
 		Reel.Led->SetIntensity(T < Off && Q < FMath::Min(0.12f, Every * 0.5f) ? float(Num(*S, TEXT("led"), 90)) : 0.f);
 	}
+	if (Out <= 0.f || T < 0.f)
+	{
+		// a shot of a face is written around the first man's head, wherever his pose has put it
+		Reel.Off = FVector::ZeroVector;
+		if (S->HasField(TEXT("head")) && Reel.Cast.Num() && Reel.Cast[0].Man.IsValid())
+		{
+			if (const USkeletalMeshComponent* Sk = Reel.Cast[0].Man->FindComponentByClass<USkeletalMeshComponent>()) { Reel.Off = Sk->GetSocketLocation(TEXT("Head")) - (Spot(*Reel.Cast[0].Do, TEXT("at"), FVector::ZeroVector) + FVector(0.f, 0.f, 160.f)); }
+		}
+	}
+	for (FThing& L : Reel.Lamps)
+	{
+		ULocalLightComponent* C = Cast<ULocalLightComponent>(L.C.Get());
+		if (!C) { continue; }
+		const FVector P0 = Spot(*L.Do, TEXT("at"), FVector::ZeroVector), P1 = Spot(*L.Do, TEXT("to"), P0), A0 = Spot(*L.Do, TEXT("aim"), FVector::ZeroVector), A1 = Spot(*L.Do, TEXT("aimTo"), A0);
+		const float K = FMath::Clamp(Len > 0.f ? Out / Len : 0.f, 0.f, 1.f);
+		const FVector P = FMath::Lerp(P0, P1, K);
+		L.A->SetActorLocationAndRotation(P + Reel.Off, (FMath::Lerp(A0, A1, K) - P).Rotation());
+		float B = Along(List(*L.Do, TEXT("keys")), T, 1.f);
+		for (const double F : List(*L.Do, TEXT("flash"))) { B += T >= F ? FMath::Exp(-(T - F) * float(Num(*L.Do, TEXT("die"), 30))) : 0.f; }
+		C->SetIntensity(L.Full * FMath::Max(0.f, B));
+	}
+	for (FThing& X : Reel.Things)
+	{
+		if (!X.A.IsValid()) { continue; }
+		const FVector P0 = Spot(*X.Do, TEXT("at"), FVector::ZeroVector), P1 = Spot(*X.Do, TEXT("to"), P0), Sp3 = Spot(*X.Do, TEXT("v"), FVector::ZeroVector);
+		const float K = FMath::Clamp(Len > 0.f ? Out / Len : 0.f, 0.f, 1.f), G = float(Num(*X.Do, TEXT("g"), 0)) * 100.f;
+		const FRotator R0 = Turn3(*X.Do, TEXT("rot")), W = Turn3(*X.Do, TEXT("spin"));
+		FQuat Q3 = FRotator(W.Pitch * T, W.Yaw * T, W.Roll * T).Quaternion() * R0.Quaternion();
+		FVector Mid = FVector::ZeroVector;
+		if (const AStaticMeshActor* Sa = Cast<AStaticMeshActor>(X.A.Get()); Sa && X.Do->HasField(TEXT("mid")) && Sa->GetStaticMeshComponent()->GetStaticMesh())
+		{
+			// about its own middle; a weapon lies in the hand's space, so it is turned to point along x with its top up first
+			FString N;
+			X.Do->TryGetStringField(TEXT("mesh"), N);
+			if (N.StartsWith(TEXT("TP_"))) { Q3 = Q3 * FRotationMatrix::MakeFromXZ(FVector(0.008f, 0.565f, 0.825f), FVector(0.012f, 0.825f, -0.566f)).ToQuat().Inverse(); }
+			Mid = Q3.RotateVector(Sa->GetStaticMeshComponent()->GetStaticMesh()->GetBounds().Origin * Sa->GetActorScale3D());
+		}
+		X.A->SetActorLocationAndRotation(FMath::Lerp(P0, P1, K) + Sp3 * T - FVector(0.f, 0.f, 0.5f * G * T * T) - Mid, Q3);
+	}
 	// the camera: from one place to another, looking from one point to another, with a little life in the hand
 	const float Q = Len > 0.f ? FMath::Clamp(Out / Len, 0.f, 1.f) : 0.f, Ease = FMath::Lerp(Q, FMath::InterpEaseOut(0.f, 1.f, Q, 2.f), float(Num(*S, TEXT("ease"), 0)));
-	const FVector C0 = Spot(*S, TEXT("cam"), FVector::ZeroVector), C1 = Spot(*S, TEXT("camTo"), C0), L0 = Spot(*S, TEXT("look"), FVector::ZeroVector), L1 = Spot(*S, TEXT("lookTo"), L0);
+	const FVector C0 = Spot(*S, TEXT("cam"), FVector::ZeroVector) + Reel.Off, C1 = Spot(*S, TEXT("camTo"), C0 - Reel.Off) + Reel.Off, L0 = Spot(*S, TEXT("look"), FVector::ZeroVector) + Reel.Off, L1 = Spot(*S, TEXT("lookTo"), L0 - Reel.Off) + Reel.Off;
 	const float Sh = float(Num(*S, TEXT("shake"), 0.4)), W = Reel.K * 7.3f + Out;
 	const FVector Eye = FMath::Lerp(C0, C1, Ease) + FVector(FMath::PerlinNoise1D(W * 2.3f), FMath::PerlinNoise1D(W * 2.7f + 40.f), FMath::PerlinNoise1D(W * 3.1f + 80.f)) * 3.f * Sh, At = FMath::Lerp(L0, L1, Ease);
 	FRotator Look = (At - Eye).Rotation();
@@ -247,13 +370,20 @@ void ABSPlayerController::TickReel(float Dt)
 	Cam->SetFieldOfView(float(FMath::Lerp(Num(*S, TEXT("fov"), 50), Num(*S, TEXT("fovTo"), Num(*S, TEXT("fov"), 50)), double(Ease))));
 	FPostProcessSettings& Pp = Cam->PostProcessSettings;
 	Cam->PostProcessBlendWeight = 1.f;
-	const FVector F0 = Spot(*S, TEXT("focus"), L0), F1 = Spot(*S, TEXT("focusTo"), F0);
+	const FVector F0 = Spot(*S, TEXT("focus"), L0 - Reel.Off) + Reel.Off, F1 = Spot(*S, TEXT("focusTo"), F0 - Reel.Off) + Reel.Off;
 	Pp.bOverride_DepthOfFieldFocalDistance = Pp.bOverride_DepthOfFieldFstop = Pp.bOverride_DepthOfFieldSensorWidth = Pp.bOverride_MotionBlurAmount = Pp.bOverride_MotionBlurMax = Pp.bOverride_MotionBlurTargetFPS = Pp.bOverride_BloomIntensity = true;
 	Pp.DepthOfFieldFocalDistance = float(FVector::Dist(Eye, FMath::Lerp(F0, F1, Ease)));
 	Pp.DepthOfFieldFstop = float(Num(*S, TEXT("fstop"), 2.0));
 	Pp.DepthOfFieldSensorWidth = 36.f;
 	Pp.MotionBlurAmount = float(Num(*S, TEXT("blur"), 0.5)); Pp.MotionBlurMax = 6.f; Pp.MotionBlurTargetFPS = 0;
 	Pp.BloomIntensity = float(Num(*S, TEXT("bloom"), 0.7));
+	if (Reel.bDark)
+	{
+		// nothing adjusts itself: what is dark stays dark
+		Pp.bOverride_AutoExposureMinBrightness = Pp.bOverride_AutoExposureMaxBrightness = Pp.bOverride_AutoExposureBias = Pp.bOverride_LocalExposureShadowContrastScale = Pp.bOverride_LocalExposureHighlightContrastScale = Pp.bOverride_VignetteIntensity = Pp.bOverride_FilmGrainIntensity = true;
+		Pp.AutoExposureMinBrightness = Pp.AutoExposureMaxBrightness = float(Num(*S, TEXT("ev"), 0)); Pp.AutoExposureBias = 0.f;
+		Pp.LocalExposureShadowContrastScale = Pp.LocalExposureHighlightContrastScale = 1.f; Pp.VignetteIntensity = 0.f; Pp.FilmGrainIntensity = 0.f;
+	}
 	if (Reel.T >= 0.f)
 	{
 		++Reel.Frame;

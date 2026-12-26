@@ -1503,13 +1503,17 @@ static float Delay()
 	return 0.f;
 }
 
+/** The tour is measuring clicks. */
+static bool GTaps = false;
+
 /** A stop on the test tour can name a way to play: dunes:dm, dunes:hard, dunes:rank. */
 static FString TourStop(UBSAssets* As)
 {
 	FString M, How;
 	if (!As->MapId.Split(TEXT(":"), &M, &How)) { return TEXT("bsmap=") + As->MapId; }
 	As->MapId = M;
-	return TEXT("bsmap=") + M + (How == TEXT("dm") ? TEXT("?bsmode=dm") : How == TEXT("rank") ? TEXT("?bsrank=1050") : TEXT("?bslevel=2"));
+	GTaps = How == TEXT("tap");
+	return TEXT("bsmap=") + M + (GTaps ? TEXT("?bsmode=dm") : How == TEXT("dm") ? TEXT("?bsmode=dm") : How == TEXT("rank") ? TEXT("?bsrank=1050") : TEXT("?bslevel=2"));
 }
 
 void ABSPlayerController::BeginPlay()
@@ -2183,6 +2187,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			}
 			return;
 		}
+		if (GTaps) { TickTaps(); return; }
 		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : X && X->bFilm ? TickFilm(Dt) : X && X->bCards ? TickCards(Dt) : X && X->bSee ? TickSee(Dt) : X && X->bReel ? TickReel(Dt) : TickShots(Dt);
 		return;
 	}
@@ -2287,7 +2292,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 	{
 		Me->UnCrouch();
 	}
-	Me->WantFire(!bFrozen && !bBusy && IsInputKeyDown(EKeys::LeftMouseButton));
+	Me->WantFire(!bFrozen && !bBusy && (IsInputKeyDown(EKeys::LeftMouseButton) || WasInputKeyJustPressed(EKeys::LeftMouseButton))); // a click shorter than a frame is one too
 	if (WasInputKeyJustPressed(EKeys::R))
 	{
 		Me->StartReload();
@@ -3005,6 +3010,39 @@ struct FCase { const TCHAR* Name; int32 Item; float Way, Speed, Pitch; bool bCro
 	{
 		Snap(FString::Printf(TEXT("m_fall%d_%d"), F, ShotN));
 		++ShotN;
+	}
+}
+
+/** Clicks of different lengths with every gun, twelve of each: how many shots come out. */
+void ABSPlayerController::TickTaps()
+{
+	static const float Long[] = { 0.f, 0.03f, 0.06f, 0.08f, 0.1f, 0.12f, 0.2f, 0.5f, 1.f };
+	static const int32 Guns[] = { BSGuns::AK, BSGuns::M4, BSGuns::G3, BSGuns::G36, BSGuns::Deagle };
+	static int32 Row = 0, N = 0, Fired = 0, Shots0 = 0;
+	static float At = 0.f;
+	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!Me || Me->bDead || Now < 5.f) { return; }
+	const int32 Gun = Row / UE_ARRAY_COUNT(Long);
+	if (Gun >= UE_ARRAY_COUNT(Guns)) { GTaps = false; NextOnTour(); return; }
+	const float L = Long[Row % UE_ARRAY_COUNT(Long)];
+	Me->Mags[Guns[Gun]] = Me->Def().Mag;
+	if (Me->Held != Guns[Gun]) { Me->Equip(Guns[Gun]); At = Now + 1.2f; return; }
+	if (Now < At) { return; }
+	const float In = Now - At;
+	if (In <= 0.02f && !Me->ShotCountSet) { Shots0 = Me->ShotCount; Me->ShotCountSet = true; Me->WantFire(true); return; }
+	Me->WantFire(In < L);
+	if (In > L + 0.3f)
+	{
+		Fired += uint8(Me->ShotCount - Shots0);
+		Me->ShotCountSet = false;
+		At = Now + 0.02f + 0.013f * N;
+		if (++N >= 12)
+		{
+			UE_LOG(LogTemp, Display, TEXT("Block Strike: clicks %s %.0f ms: %.2f shots"), BSGuns::List[Guns[Gun]].Key, L * 1000.f, Fired / 12.f);
+			N = Fired = 0;
+			++Row;
+		}
 	}
 }
 

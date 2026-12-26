@@ -24,19 +24,21 @@ for c in J['shots']:
         if m.get('dieAt'):
             w=when(m['dieAt'])
             if w: E+= [dict(kind='x',take='far_awp_0',at=w-.02,gain=.7,pan=.5),dict(kind='x',take='body_hit_0',at=w,gain=1.),dict(kind='x',take='body_die_1',at=w+.05,gain=.5),dict(kind='x',take='body_drop_0',at=w+.52,gain=.8)]
-    if fl and n in('ak','awp'): c['flash']=fl
+    if fl: c['flash']=fl
     H=s.get('hits',[])
     for i in range(0,len(H),7):
         w=when(H[i])
         if w: E+=[dict(kind='x',take=f'imp_rock_{(i//7)%5}',at=w,gain=.9,pan=-.4),dict(kind='x',take=f'far_ak_{(i//7)%3}',at=w,gain=.55,pan=.4)]
-    if n=='squad': E.append(dict(kind='steps',at=at+.02,n=9,every=.082,gain=.8))
-    if n=='push': E.append(dict(kind='steps',at=at+.05,n=3,every=.27,gain=.6))
-    if n=='fall': E.append(dict(kind='steps',at=at+.0,n=2,every=.2,gain=.7))
-    if n in('plant','defuse'):
+    if n=='walk': E.append(dict(kind='steps',at=at+.15,n=5,every=.40,gain=.75))
+    if 'beepEvery' in s and n in('pulse','hands','last'):
         ev=s['beepEvery']; off=s.get('beepOff',99); i=0
-        while i*ev<off:
+        while i*ev<min(off,9):
             w=when(max(i*ev,.017))
-            if w is not None and w<at+c['len']-.05: E.append(dict(kind='beep',at=w,gain=1. if n=='plant' else .8+.03*i))
+            if w is not None: E.append(dict(kind='beep',at=w,gain=1. if n!='last' else .9+.05*i))
             i+=1
-    if n=='plant': E+=[dict(kind='x',take='hand_zoom_0',at=at+.05,gain=.8),dict(kind='steps',at=at+.46,n=3,every=.2,gain=.5)]
+    if n=='hands': E+=[dict(kind='x',take='hand_dry_0',at=at+.30,gain=.6),dict(kind='x',take='hand_dry_0',at=at+.95,gain=.45)]
+    if n=='eye': E.append(dict(kind='breath',at=at+.1,gain=1.))
+    if n=='steel': E+=[dict(kind='x',take='hand_zoom_0',at=at+.12,gain=.9)]
+    if n=='brass': E+=[dict(kind='x',take='imp_case_%d'%(i%3),at=at+.10+.17*i,gain=.55,pan=.4*(-1)**i) for i in range(4)]
+    if n=='last': E+=[dict(kind='x',take='hand_zoom_0',at=at+.2,gain=.5),dict(kind='x',take='blade_clink_0',at=at+(2.2*60-c['from'])/60-.03,gain=1.)]
 J['events']=E; json.dump(J,open('edit.json','w'),indent=1); print(len(E),[ (e['kind'],round(e['at'],2)) for e in E if e['kind']=='beep'])

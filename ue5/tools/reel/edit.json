@@ -2,407 +2,281 @@
  "beat": 0.375,
  "shots": [
   {
-   "shot": "plant",
-   "len": 1.125,
+   "shot": "pulse",
+   "len": 1.875,
+   "from": 0,
    "rate": 1.0,
-   "from": 6,
-   "fade": 8,
-   "punch": 0,
-   "dy": [
-    -6,
-    -40
-   ]
+   "mix": 0,
+   "fade": 26,
+   "down": 10
   },
   {
-   "shot": "squad",
+   "shot": "hands",
+   "len": 1.5,
+   "from": 8,
+   "rate": 1.0,
+   "mix": 0.55,
+   "down": -20
+  },
+  {
+   "shot": "walk",
+   "len": 1.875,
+   "from": 20,
+   "rate": 1.0,
+   "mix": 0.55,
+   "gamma": 1.3,
+   "down": -40
+  },
+  {
+   "shot": "eye",
+   "len": 1.875,
+   "from": 14,
+   "rate": 1.0,
+   "mix": 0.55,
+   "down": 62
+  },
+  {
+   "shot": "steel",
    "len": 0.75,
-   "rate": 1.0,
-   "from": 2,
-   "dy": [
-    78,
-    62
-   ]
+   "from": 18,
+   "rate": 1.6,
+   "mix": 0.22,
+   "down": 30
   },
   {
-   "shot": "ak",
-   "len": 0.5625,
+   "shot": "fire",
+   "len": 1.125,
+   "from": 4,
    "rate": 1.0,
-   "from": 2,
+   "mix": 0,
    "flash": [
-    3,
-    12,
-    23
-   ],
-   "dy": [
+    6,
+    18,
     30,
-    30
-   ]
-  },
-  {
-   "shot": "hits",
-   "len": 0.5625,
-   "rate": 1.0,
-   "from": 2,
-   "dy": [
-    10,
-    10
-   ]
-  },
-  {
-   "shot": "m4",
-   "len": 0.5625,
-   "rate": 1.0,
-   "from": 3,
-   "dy": [
-    48,
-    40
-   ]
-  },
-  {
-   "shot": "awp",
-   "len": 0.5625,
-   "rate": 1.0,
-   "from": 3,
-   "flash": [
-    6
+    63
    ],
-   "dy": [
-    74,
-    70
-   ]
+   "down": 0
+  },
+  {
+   "shot": "brass",
+   "len": 0.75,
+   "from": 72,
+   "rate": 1.0,
+   "mix": 0,
+   "down": 100
   },
   {
    "shot": "fall",
-   "len": 0.9375,
-   "rate": 1.2,
+   "len": 1.875,
    "from": 6,
-   "dy": [
-    66,
-    10
-   ]
-  },
-  {
-   "shot": "push",
-   "len": 0.75,
    "rate": 1.0,
-   "from": 8,
-   "dy": [
-    20,
-    20
-   ]
+   "mix": 0.55,
+   "gamma": 1.3,
+   "down": 84
   },
   {
-   "shot": "defuse",
+   "shot": "last",
    "len": 1.5,
-   "rate": 1.28,
-   "from": 0,
-   "zoom": 0.03,
-   "dy": [
-    -30,
-    -34
-   ]
+   "from": 46,
+   "rate": 1.0,
+   "mix": 0.55,
+   "down": -88
   }
  ],
  "cuts": {
-  "plant": 0,
-  "squad": 1.125,
-  "ak": 1.875,
-  "hits": 2.4375,
-  "m4": 3.0,
-  "awp": 3.5625,
-  "fall": 4.125,
-  "push": 5.0625,
-  "defuse": 5.8125
+  "pulse": 0,
+  "hands": 1.875,
+  "walk": 3.375,
+  "eye": 5.25,
+  "steel": 7.125,
+  "fire": 7.875,
+  "brass": 9.0,
+  "fall": 9.75,
+  "last": 11.625
  },
+ "quiet": 13.125,
+ "title": 13.675,
+ "end": 16.175,
+ "short": 0.0,
+ "shortLen": 1.6,
  "events": [
   {
    "kind": "beep",
-   "at": 0.4,
+   "at": 0.016666666666666666,
    "gain": 1.0
   },
   {
    "kind": "beep",
-   "at": 0.8833333333333333,
+   "at": 0.7833333333333333,
+   "gain": 1.0
+  },
+  {
+   "kind": "beep",
+   "at": 1.6,
+   "gain": 1.0
+  },
+  {
+   "kind": "beep",
+   "at": 2.4416666666666664,
+   "gain": 1.0
+  },
+  {
+   "kind": "beep",
+   "at": 3.158333333333333,
+   "gain": 1.0
+  },
+  {
+   "kind": "x",
+   "take": "hand_dry_0",
+   "at": 2.175,
+   "gain": 0.6
+  },
+  {
+   "kind": "x",
+   "take": "hand_dry_0",
+   "at": 2.825,
+   "gain": 0.45
+  },
+  {
+   "kind": "steps",
+   "at": 3.525,
+   "n": 5,
+   "every": 0.4,
+   "gain": 0.75
+  },
+  {
+   "kind": "breath",
+   "at": 5.35,
    "gain": 1.0
   },
   {
    "kind": "x",
    "take": "hand_zoom_0",
-   "at": 0.05,
-   "gain": 0.8
-  },
-  {
-   "kind": "steps",
-   "at": 0.46,
-   "n": 3,
-   "every": 0.2,
-   "gain": 0.5
-  },
-  {
-   "kind": "steps",
-   "at": 1.145,
-   "n": 9,
-   "every": 0.082,
-   "gain": 0.8
+   "at": 7.245,
+   "gain": 0.9
   },
   {
    "kind": "shot",
    "take": "near_ak_0",
-   "at": 1.925,
+   "at": 7.975,
    "gain": 0.75,
    "pan": -0.25
   },
   {
    "kind": "shot",
    "take": "near_ak_1",
-   "at": 2.075,
+   "at": 8.175,
    "gain": 0.75,
    "pan": -0.25
   },
   {
    "kind": "shot",
    "take": "near_ak_2",
-   "at": 2.2583333333333333,
+   "at": 8.375,
+   "gain": 0.75,
+   "pan": -0.25
+  },
+  {
+   "kind": "shot",
+   "take": "near_ak_0",
+   "at": 8.925,
    "gain": 0.75,
    "pan": -0.25
   },
   {
    "kind": "x",
-   "take": "imp_rock_0",
-   "at": 2.4375,
-   "gain": 0.9,
-   "pan": -0.4
-  },
-  {
-   "kind": "x",
-   "take": "far_ak_0",
-   "at": 2.4375,
+   "take": "imp_case_0",
+   "at": 9.1,
    "gain": 0.55,
    "pan": 0.4
   },
   {
    "kind": "x",
-   "take": "imp_rock_1",
-   "at": 2.5208333333333335,
-   "gain": 0.9,
+   "take": "imp_case_1",
+   "at": 9.27,
+   "gain": 0.55,
    "pan": -0.4
   },
   {
    "kind": "x",
-   "take": "far_ak_1",
-   "at": 2.5208333333333335,
+   "take": "imp_case_2",
+   "at": 9.44,
    "gain": 0.55,
    "pan": 0.4
   },
   {
    "kind": "x",
-   "take": "imp_rock_2",
-   "at": 2.654166666666667,
-   "gain": 0.9,
-   "pan": -0.4
-  },
-  {
-   "kind": "x",
-   "take": "far_ak_2",
-   "at": 2.654166666666667,
+   "take": "imp_case_0",
+   "at": 9.61,
    "gain": 0.55,
-   "pan": 0.4
-  },
-  {
-   "kind": "x",
-   "take": "imp_rock_3",
-   "at": 2.8708333333333336,
-   "gain": 0.9,
    "pan": -0.4
-  },
-  {
-   "kind": "x",
-   "take": "far_ak_0",
-   "at": 2.8708333333333336,
-   "gain": 0.55,
-   "pan": 0.4
-  },
-  {
-   "kind": "shot",
-   "take": "near_m4_0",
-   "at": 3.0166666666666666,
-   "gain": 0.7,
-   "pan": 0.25
-  },
-  {
-   "kind": "shot",
-   "take": "near_m4_1",
-   "at": 3.1333333333333333,
-   "gain": 0.7,
-   "pan": 0.25
-  },
-  {
-   "kind": "shot",
-   "take": "near_m4_2",
-   "at": 3.25,
-   "gain": 0.7,
-   "pan": 0.25
-  },
-  {
-   "kind": "shot",
-   "take": "near_m4_0",
-   "at": 3.4166666666666665,
-   "gain": 0.7,
-   "pan": 0.25
-  },
-  {
-   "kind": "shot",
-   "take": "near_awp_0",
-   "at": 3.6625,
-   "gain": 1.25,
-   "pan": 0
-  },
-  {
-   "kind": "x",
-   "take": "tail_alley_awp_0",
-   "at": 3.6625,
-   "gain": 0.8
-  },
-  {
-   "kind": "x",
-   "take": "hand_bolt_awp_0",
-   "at": 3.9125,
-   "gain": 0.5,
-   "cut": 0.35
   },
   {
    "kind": "x",
    "take": "far_awp_0",
-   "at": 4.160555555555556,
+   "at": 9.996666666666668,
    "gain": 0.7,
    "pan": 0.5
   },
   {
    "kind": "x",
    "take": "body_hit_0",
-   "at": 4.180555555555555,
+   "at": 10.016666666666667,
    "gain": 1.0
   },
   {
    "kind": "x",
    "take": "body_die_1",
-   "at": 4.230555555555555,
+   "at": 10.066666666666668,
    "gain": 0.5
   },
   {
    "kind": "x",
    "take": "body_drop_0",
-   "at": 4.700555555555555,
-   "gain": 0.8
-  },
-  {
-   "kind": "steps",
-   "at": 4.125,
-   "n": 2,
-   "every": 0.2,
-   "gain": 0.7
-  },
-  {
-   "kind": "shot",
-   "take": "near_m4_0",
-   "at": 5.145833333333333,
-   "gain": 0.7,
-   "pan": 0.25
-  },
-  {
-   "kind": "shot",
-   "take": "near_m4_1",
-   "at": 5.279166666666667,
-   "gain": 0.7,
-   "pan": 0.25
-  },
-  {
-   "kind": "shot",
-   "take": "near_m4_2",
-   "at": 5.4125,
-   "gain": 0.7,
-   "pan": 0.25
-  },
-  {
-   "kind": "shot",
-   "take": "near_m4_0",
-   "at": 5.579166666666667,
-   "gain": 0.7,
-   "pan": 0.25
-  },
-  {
-   "kind": "shot",
-   "take": "near_m4_1",
-   "at": 5.745833333333334,
-   "gain": 0.7,
-   "pan": 0.25
-  },
-  {
-   "kind": "steps",
-   "at": 5.1125,
-   "n": 3,
-   "every": 0.27,
-   "gain": 0.6
-  },
-  {
-   "kind": "beep",
-   "at": 5.825520833333333,
+   "at": 10.536666666666667,
    "gain": 0.8
   },
   {
    "kind": "beep",
-   "at": 5.9296875,
-   "gain": 0.8300000000000001
-  },
-  {
-   "kind": "beep",
-   "at": 6.059895833333333,
-   "gain": 0.8600000000000001
-  },
-  {
-   "kind": "beep",
-   "at": 6.177083333333333,
-   "gain": 0.89
-  },
-  {
-   "kind": "beep",
-   "at": 6.307291666666667,
-   "gain": 0.92
-  },
-  {
-   "kind": "beep",
-   "at": 6.424479166666667,
-   "gain": 0.9500000000000001
-  },
-  {
-   "kind": "beep",
-   "at": 6.5546875,
-   "gain": 0.98
-  },
-  {
-   "kind": "beep",
-   "at": 6.684895833333333,
-   "gain": 1.01
-  },
-  {
-   "kind": "beep",
-   "at": 6.802083333333333,
-   "gain": 1.04
-  },
-  {
-   "kind": "beep",
-   "at": 6.932291666666667,
-   "gain": 1.07
-  },
-  {
-   "kind": "beep",
-   "at": 7.0625,
+   "at": 11.725,
    "gain": 1.1
+  },
+  {
+   "kind": "beep",
+   "at": 11.941666666666666,
+   "gain": 1.15
+  },
+  {
+   "kind": "beep",
+   "at": 12.175,
+   "gain": 1.2000000000000002
+  },
+  {
+   "kind": "beep",
+   "at": 12.391666666666667,
+   "gain": 1.25
+  },
+  {
+   "kind": "beep",
+   "at": 12.608333333333333,
+   "gain": 1.3
+  },
+  {
+   "kind": "beep",
+   "at": 12.825,
+   "gain": 1.35
+  },
+  {
+   "kind": "x",
+   "take": "hand_zoom_0",
+   "at": 11.825,
+   "gain": 0.5
+  },
+  {
+   "kind": "x",
+   "take": "blade_clink_0",
+   "at": 13.028333333333334,
+   "gain": 1.0
   }
- ],
- "quiet": 7.3125,
- "title": 7.4625,
- "end": 9.9625,
- "short": 0.0,
- "shortLen": 1.6
+ ]
 }

@@ -38,7 +38,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
 	// the player controller and the bots drive the soldier through these
-	void WantFire(bool bOn) { bTrigger = bTrigger || (bOn && !bFire); bFire = bOn; if (!bOn) { bTrigger = false; } }
+	void WantFire(bool bOn);
 	void PressJump() { JumpAsked = 0.12f; }
 	void StartReload();
 	void Hurt(float Amount, ABSCharacter* From, bool bHead, int32 Gun = -1, uint8 Flags = 0);
@@ -149,6 +149,7 @@ public:
 	void SetTeam(uint8 T);
 	/** Counts his shots, for the kill cam. */
 	uint8 ShotCount = 0;
+	bool ShotCountSet = false;
 	/** Puts the owner's finish on what he holds. */
 	void Repaint();
 	FBSPath Trace(const FVector& O, const FVector& D, float Max, int32 GunIx, bool bFindMen) const;
@@ -157,6 +158,7 @@ public:
 	void DryShot();
 private:
 	void Fire();
+	bool Pulls(float Now);
 	void Nudge(const FBSGun& G);
 	void StartThrow(bool bSoft);
 	void LetGo();
@@ -180,6 +182,10 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> BodyGun;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Flash;
 
+	/** Since when the trigger is held, how many shots this press has fired, and whether a click still waits for its one. */
+	float PressAt = -9.f;
+	int32 Burst = 0;
+	bool bTap = false;
 	bool bFire = false, bTrigger = false, bResume = false, bSoftThrow = false, bWasSeen = false;
 	int32 LastSlot = 1, ScopeWas = 0, SwingN = 0;
 	float ServerSwing = 0.f, ThrowT = 0.f;

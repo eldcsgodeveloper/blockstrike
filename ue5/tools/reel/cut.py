@@ -26,16 +26,34 @@ def shot(n):
 def push(f,z,dx=0.,dy=0.):
     M=np.float32([[z,0,W/2*(1-z)+dx],[0,z,H/2*(1-z)+dy]]); return cv2.warpAffine(f,M,(W,H),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
 def writer(p): return subprocess.Popen(['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','bgr24','-s',f'{W}x{H}','-r',str(FPS),'-i','-','-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','libx264','-profile:v','high','-preset','slow','-crf','21','-maxrate','24M','-bufsize','30M','-g','30','-bf','2','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-color_range','tv','-movflags','+faststart',p],stdin=subprocess.PIPE)
+def fbm(seed):
+    q=np.random.RandomState(seed); a=np.zeros((H//2,W//2),'f4')
+    for o in range(5): h=2<<o; a+=cv2.resize(q.rand(h+3,int(h*1.78)+3).astype('f4'),(W//2,H//2),interpolation=cv2.INTER_CUBIC)*.42**o
+    a=cv2.resize(a,(W,H),interpolation=cv2.INTER_LINEAR); r=np.argsort(np.argsort(a[::8,::8].ravel()))/a[::8,::8].size; return np.interp(a,np.sort(a[::8,::8].ravel()),np.sort(r)).astype('f4')
+def ink(a,b,p,N,warm):
+    """b comes through a like ink through paper; the edge glows a little"""
+    w=1.1; m=np.clip((p*(1+w)-N)/w,0,1); m=m*m*(3-2*m); f=a.astype('f4')*(1-m)[...,None]+b.astype('f4')*m[...,None]
+    e=(4*m*(1-m))**2*np.sin(np.pi*p)*warm; return np.clip(f+e[...,None]*np.array([4,15,34],'f4'),0,255).astype('u1')
 def film():
+    from paint import paint
+    P=J['shots']; Z=[]
+    def pic(s,i):
+        F=s['F']; q=s['from']+i*s['rate']; f=F[int(np.clip(q,0,len(F)-1))]; c=f'/tmp/pt/{s["shot"]}_{int(np.clip(q,0,len(F)-1))}.jpg'; g=cv2.imread(c)
+        if g is None: g=paint(f,5,8.,2); cv2.imwrite(c,g,[1,97])
+        f=cv2.addWeighted(g,.88,f,.12,0)
+        if s.get('gamma'): f=cv2.LUT(f,(255*(np.arange(256)/255.)**s['gamma']).astype('u1'))
+        n=s['len']*FPS; return push(f,1.012+.030*(i/n),0,s.get('down',0))
     k=0
-    for s in J['shots']:
-        F=shot(s['shot']); n=int(round(s['len']*FPS)); a=s.get('from',0); sp=s.get('rate',1.)
-        for i in range(n):
-            q=a+i*sp; j=min(len(F)-1,int(q)); f=F[j]
-            z=1.012+s.get('zoom',.0)*(i/n)+.045*np.exp(-i/3.2)*s.get('punch',1.)
-            d=s.get('dy',(0,0)); e=i/n; e=e*e*(3-2*e); f=push(f,z,0,d[0]+(d[1]-d[0])*e); hit=max([np.exp(-(i-h)/1.6) for h in s.get('flash',[]) if i>=h]+[0.])*.55
-            if s.get('fade') and i<s['fade']: f=cv2.convertScaleAbs(f,alpha=(i/s['fade'])**1.3)
-            f=grade(f,k,hit); b=BAR; f[:b]=0; f[H-b:]=0; k+=1; yield f
+    for z,s in enumerate(P):
+        s.setdefault('F',shot(s['shot'])); n=int(round(s['len']*FPS)); nx=P[z+1] if z+1<len(P) else None; h=int(round(nx['mix']*FPS/2)) if nx else 0; h0=int(round(s['mix']*FPS/2))
+        if nx: nx['F']=shot(nx['shot']); N=fbm(z+5)
+        for i in range(h0,n+h):
+            f=pic(s,i)
+            if nx and h and i>=n-h: f=ink(f,pic(nx,i-n),(i-n+h+.5)/(2*h),N,1. if nx['shot'] in('walk','eye','fall') else .5)
+            if s.get('fade') and i<s['fade']: f=cv2.convertScaleAbs(f,alpha=(i/s['fade'])**1.6)
+            hit=max([np.exp(-(i-j)/2.2) for j in s.get('flash',[]) if i>=j]+[0.])*.35
+            f=grade(f,k,hit); f[:BAR]=0; f[H-BAR:]=0; k+=1; yield f
+        s['F']=None
     for i in range(int(round((J['title']-J['quiet'])*FPS))): yield np.zeros((H,W,3),'u1')
 def ends(first=0):
     n=int(round(((J['end']-J['title']) if not first else J['shortLen'])*FPS))
@@ -43,8 +61,8 @@ def ends(first=0):
         f=title.frame(min(149,i)); yield np.clip(f*255+(G[i%6 if i<120 else 0].astype('f4')[...,None]-128)*.11,0,255).astype('u1')
 if __name__=='__main__':
     if 'check' in sys.argv:
-        A=[f for f in film()]; print(len(A)); S=[cv2.resize(A[int(q)],(480,270),interpolation=cv2.INTER_AREA) for q in np.linspace(1,len(A)-2,32)]
-        cv2.imwrite('/tmp/s.jpg',np.vstack([np.hstack(S[r*4:r*4+4]) for r in range(8)]),[1,86]); sys.exit()
+        A=[cv2.resize(f,(480,270),interpolation=cv2.INTER_AREA) for f in film()]; print(len(A)); S=[A[int(q)] for q in np.linspace(1,len(A)-2,40)]
+        cv2.imwrite('/tmp/s.jpg',np.vstack([np.hstack(S[r*4:r*4+4]) for r in range(10)]),[1,86]); sys.exit()
     w=writer(OUT+'intro.mp4')
     for f in film(): w.stdin.write(f.tobytes())
     T=[t.tobytes() for t in ends()]

@@ -297,6 +297,7 @@ private:
 	int32 ShotN = 0, Frames = 0, Doing = -1;
 	bool bBoom = false;
 	void TickSoak(float Dt);
+	void TickTaps();
 	void TickProbe(float Dt);
 	void TickMotion(float Dt);
 	void TickFilm(float Dt);
