@@ -72,7 +72,7 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 	Eye = FMath::FInterpTo(Eye, M.bCrouch ? 118.f : 172.f, Dt, 12.f);
 	Camera->SetRelativeLocation(FVector(0.f, 0.f, Eye));
 	Camera->SetWorldRotation(M.Look);
-	Camera->SetFieldOfView(M.Scope == 1 ? 54.f : M.Scope == 2 ? 21.2f : 102.5f);
+	Camera->SetFieldOfView(M.Scope == 1 ? 54.f : M.Scope == 2 ? 21.2f : As->FovWide());
 	Rig->Show(bEyes && !M.Scope);
 	if (bEyes)
 	{

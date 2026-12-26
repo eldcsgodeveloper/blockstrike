@@ -1057,6 +1057,14 @@ void ABSWorld::DoorHit(const FVector& At, float Radius)
 	}
 }
 
+void ABSWorld::DoorShot(const FVector& At)
+{
+	for (int32 I = 0; I < Leaves.Num(); ++I)
+	{
+		if (!Leaves[I].bOpen && FVector::Dist2D(At, Map->Doors[I].At) < 105.f && ++Leaves[I].Hits >= 4) { DoorHit(At, 105.f); }
+	}
+}
+
 /** Shut doors stop looks and bullets, never feet: every machine opens them for whoever walks up. */
 void ABSWorld::TickDoors(float Dt)
 {
@@ -1224,6 +1232,18 @@ void ABSWorld::Tick(float Dt)
 				GEngine->ForceGarbageCollection(false); // while everybody stands still
 			}
 		}
+		if (Gs->Mode == EBSMode::Kill && Gs->Phase == EBSPhase::Freeze && WasPhase == uint8(EBSPhase::Done))
+		{
+			// lost on the first wave: the same house again, as good as new
+			Mend();
+			for (FLeaf& D : Leaves) { D.bOpen = false; D.Hits = 0; D.T = -1.f; }
+			TickDoors(0.f);
+		}
+		if (Gs->Mode != EBSMode::Bomb && uint8(Gs->Phase) != WasPhase && (Gs->Phase == EBSPhase::Over || Gs->Phase == EBSPhase::Done) && GEngine)
+		{
+			GEngine->ForceGarbageCollection(false); // no rounds here to clear up between: a wave or a match has just ended
+		}
+		WasPhase = uint8(Gs->Phase);
 		if (Map.IsValid() && Map->bScars) { TickScars(); }
 	}
 	if (UBSAssets* As = Air ? UBSAssets::Get(this) : nullptr)

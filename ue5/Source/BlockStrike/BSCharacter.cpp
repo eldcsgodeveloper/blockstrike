@@ -182,6 +182,15 @@ void ABSCharacter::Equip(int32 G)
 	{
 		return;
 	}
+	if (ThrowT > 0.f)
+	{
+		LetGo(); // he clicked before he switched
+	}
+	if (HasAuthority())
+	{
+		bReloading = false;
+		GetWorldTimerManager().ClearTimer(ReloadTimer);
+	}
 	if (Def().Slot != BSGuns::List[G].Slot && Def().Slot != 4)
 	{
 		LastSlot = Def().Slot;
@@ -213,6 +222,7 @@ void ABSCharacter::ServerEquip_Implementation(uint8 G)
 	{
 		Held = G;
 		bReloading = false;
+		GetWorldTimerManager().ClearTimer(ReloadTimer);
 		if (Def().Slot == 1)
 		{
 			Rifle = G;
@@ -316,6 +326,21 @@ void ABSCharacter::StartThrow(bool bSoft)
 	Rig->Play(bSoft ? TEXT("lob") : TEXT("throw"));
 }
 
+/** The grenade leaves the hand now. */
+void ABSCharacter::LetGo()
+{
+	ThrowT = 0.f;
+	if (!IsNade()) { return; }
+	const FVector Fw = LookRot().Vector();
+	const float Sp = bSoftThrow ? 800.f : Held == BSGuns::Smoke ? 2000.f : Held == BSGuns::HE ? 1850.f : 1700.f;
+	const int32 Kind = Held;
+	ServerThrow(uint8(Kind), EyePos() + Fw * 30.f, Fw * Sp + FVector(0.f, 0.f, 130.f) + GetVelocity() * 0.6f);
+	if (!HasAuthority())
+	{
+		--Nades[Kind - BSGuns::HE];
+	}
+}
+
 void ABSCharacter::ServerThrow_Implementation(uint8 Kind, FVector_NetQuantize10 At, FVector_NetQuantize10 V)
 {
 	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
@@ -382,9 +407,17 @@ void ABSCharacter::Take(ABSDrop* D)
 	}
 }
 
+FVector ABSCharacter::Before(float Far) const
+{
+	const FVector At = GetActorLocation(), Fw = GetActorForwardVector();
+	FHitResult H;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(BSBefore), false, this);
+	return At + Fw * (GetWorld()->LineTraceSingleByObjectType(H, At, At + Fw * (Far + 16.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) ? FMath::Max(0.f, float(H.Distance) - 16.f) : Far);
+}
+
 static void PutDown(ABSCharacter* By, uint8 Gun, uint8 Mag, uint8 Reserve)
 {
-	const FTransform Tm(FRotator(0.f, By->GetActorRotation().Yaw + 90.f, 0.f), By->GetActorLocation() + By->GetActorForwardVector() * 40.f);
+	const FTransform Tm(FRotator(0.f, By->GetActorRotation().Yaw + 90.f, 0.f), By->Before(40.f));
 	if (ABSDrop* D = By->GetWorld()->SpawnActorDeferred<ABSDrop>(ABSDrop::StaticClass(), Tm, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
 		D->Gun = Gun;
@@ -405,6 +438,12 @@ void ABSCharacter::ServerPick_Implementation(ABSDrop* What, uint8 OldGun, uint8 
 	FoundGun = What->Gun;
 	Found = What->Skin;
 	Repaint();
+	if (!IsLocallyControlled() && What->Gun < BSGuns::Num)
+	{
+		Rifle = What->Gun;
+		Mags[What->Gun] = What->Mag;
+		Reserves[What->Gun] = What->Reserve;
+	}
 	ClientGive(What->Gun, What->Mag, What->Reserve);
 	What->Destroy();
 }
@@ -562,8 +601,16 @@ void ABSCharacter::StartReload()
 void ABSCharacter::ServerReload_Implementation()
 {
 	bReloading = true;
-	FTimerHandle H;
-	GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this]() { bReloading = false; }), Def().Reload, false);
+	GetWorldTimerManager().SetTimer(ReloadTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		bReloading = false;
+		if (!IsLocallyControlled())
+		{
+			const int32 Take = FMath::Clamp(Def().Mag - Mags[Held], 0, FMath::Max(0, Reserves[Held]));
+			Mags[Held] += Take;
+			Reserves[Held] -= Take;
+		}
+	}), FMath::Max(0.05f, Def().Reload), false);
 }
 
 // ---------------------------------------------------------------- shooting
@@ -737,10 +784,7 @@ void ABSCharacter::Shoot(const FVector& O, const FBSPath& P)
 		if (Gs->Built && P.bSolid && !P.Victim)
 		{
 			Gs->Built->ShotAt(P.End, P.Normal);
-			if (FMath::FRand() < 0.25f)
-			{
-				Gs->Built->DoorHit(P.End, 105.f);
-			}
+			Gs->Built->DoorShot(P.End);
 		}
 	}
 	Fx->Tracer(Start, P.End, bSeen);
@@ -854,6 +898,10 @@ void ABSCharacter::ServerFire_Implementation(FVector_NetQuantize Start, FVector_
 	if (G.Slot == 4)
 	{
 		return;
+	}
+	if (!IsLocallyControlled())
+	{
+		Mags[Held] = FMath::Max(0, Mags[Held] - 1);
 	}
 	const FVector D = (FVector(End) - FVector(Start)).GetSafeNormal();
 	const float Far = FVector::Dist(Start, End);
@@ -1205,14 +1253,7 @@ void ABSCharacter::Tick(float Dt)
 			ThrowT -= Dt;
 			if (ThrowT <= 0.f)
 			{
-				const FVector Fw = LookRot().Vector();
-				const float Sp = bSoftThrow ? 800.f : Held == BSGuns::Smoke ? 2000.f : Held == BSGuns::HE ? 1850.f : 1700.f;
-				const int32 Kind = Held;
-				ServerThrow(uint8(Kind), EyePos() + Fw * 30.f, Fw * Sp + FVector(0.f, 0.f, 130.f) + GetVelocity() * 0.6f);
-				if (!HasAuthority())
-				{
-					--Nades[Kind - BSGuns::HE];
-				}
+				LetGo();
 			}
 		}
 		else if (IsNade() && Nades[Held - BSGuns::HE] <= 0 && Now >= NextFire - 0.2f)

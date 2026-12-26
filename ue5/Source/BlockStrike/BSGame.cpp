@@ -389,23 +389,27 @@ void ABSGameMode::GiveTeam(ABSPlayerState* S)
 	{
 		return;
 	}
-	// one bot of that side makes room
+	// one bot of that side makes room: a dead one if there is one, and not the man with the bomb if it can be helped
+	ABSBot* Out = nullptr;
+	int32 Best = -1;
 	for (TActorIterator<ABSBot> It(GetWorld()); It; ++It)
 	{
 		const ABSPlayerState* Bs = It->GetPlayerState<ABSPlayerState>();
-		if (Bs && Bs->Team == S->Team)
+		const ABSCharacter* Pw = Cast<ABSCharacter>(It->GetPawn());
+		const int32 W = !Bs || Bs->Team != S->Team ? -1 : !Pw || Pw->bDead ? 2 : Pw->bHasBomb ? 0 : 1;
+		if (W > Best) { Best = W; Out = *It; }
+	}
+	if (Out)
+	{
+		if (ABSCharacter* Pw = Cast<ABSCharacter>(Out->GetPawn()))
 		{
-			if (ABSCharacter* Pw = Cast<ABSCharacter>(It->GetPawn()))
+			if (Pw->bHasBomb)
 			{
-				if (Pw->bHasBomb)
-				{
-					DropBomb(Pw->GetActorLocation());
-				}
-				Pw->Destroy();
+				DropBomb(Pw->GetActorLocation());
 			}
-			It->Destroy();
-			break;
+			Pw->Destroy();
 		}
+		Out->Destroy();
 	}
 }
 
@@ -913,6 +917,7 @@ void ABSGameMode::Explode()
 		if (!E->bDead && D < 18.f)
 		{
 			E->DeathDir = (E->GetActorLocation() - C).GetSafeNormal();
+			E->DeathAt = E->GetActorLocation();
 			E->DeathForce = 200;
 			E->Hurt(500.f * FMath::Square(1.f - D / 18.f), nullptr, false, BSGuns::Bomb, 0);
 		}
@@ -955,7 +960,7 @@ void ABSGameMode::TickUse(float Dt)
 			{
 				C->bHasBomb = false;
 				C->UseSince = 0.f;
-				DropBomb(C->GetActorLocation() + C->GetActorForwardVector() * 45.f);
+				DropBomb(C->Before(45.f));
 				if (S->Bomb)
 				{
 					S->Phase = EBSPhase::Planted;
@@ -996,7 +1001,7 @@ void ABSGameMode::TickUse(float Dt)
 	{
 		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 		{
-			if (It->Team == 0 && !It->bDead && FVector::Dist(It->GetActorLocation() - FVector(0.f, 0.f, 80.f), S->Bomb->GetActorLocation()) < 110.f)
+			if (It->Team == 0 && !It->bDead && FVector::Dist2D(It->GetActorLocation(), S->Bomb->GetActorLocation()) < 105.f && FMath::Abs(It->GetActorLocation().Z - 80.f - S->Bomb->GetActorLocation().Z) < 175.f)
 			{
 				It->bHasBomb = true;
 				S->Bomb->Destroy();
@@ -1048,6 +1053,7 @@ void ABSGameMode::Tick(float Dt)
 	{
 		return;
 	}
+	if (Soak()) { Guard(Dt); }
 	const float Now = S->Clock();
 	for (APlayerState* P : S->PlayerArray)
 	{
@@ -1229,6 +1235,53 @@ void ABSGameMode::Tick(float Dt)
 			StartRound();
 		}
 		break;
+	}
+}
+
+/** Test runs only: writes down whatever should never happen. */
+void ABSGameMode::Guard(float Dt)
+{
+	struct FSeen { FVector At = FVector::ZeroVector; float Still = 0.f, Off = 0.f; };
+	static TMap<TWeakObjectPtr<ABSBot>, FSeen> Men;
+	static float Loose = 0.f, Count_ = 0.f;
+	const ABSGameState* S = Gs();
+	const bool bOn = S->Phase == EBSPhase::Live || S->Phase == EBSPhase::Planted;
+	for (TActorIterator<ABSBot> It(GetWorld()); It; ++It)
+	{
+		const ABSCharacter* C = Cast<ABSCharacter>(It->GetPawn());
+		FSeen& M = Men.FindOrAdd(*It);
+		if (!bOn || !C || C->bDead) { M = FSeen(); continue; }
+		const FVector At = C->GetActorLocation();
+		const int32 K = Map->Cell(At);
+		M.Off = Map->Open.IsValidIndex(K) && Map->Open[K] ? 0.f : M.Off + Dt;
+		if (FVector::Dist2D(At, M.At) > 120.f || !It->Wants()) { M.At = At; M.Still = 0.f; } else { M.Still += Dt; }
+		const TCHAR* What = M.Still > 9.f ? TEXT("stuck") : M.Off > 9.f ? TEXT("off the floor") : At.Z < -400.f || At.Z > 2500.f ? TEXT("out of the world") : nullptr;
+		if (What)
+		{
+			UE_LOG(LogTemp, Display, TEXT("Block Strike: ODD %s %s, team %d, %s, at %.0f %.0f %.0f, cell %d %d"), *MapId, What, C->Team, *It->Tell(), At.X, At.Y, At.Z, K % Map->W, K / Map->W);
+			M.Still = M.Off = -20.f;
+		}
+	}
+	if (Mode == EBSMode::Kill)
+	{
+		// one bot alone would never get past the first wave: he can't die, so the later houses are seen too
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (It->Team == 1 && !It->bDead) { It->Health = 1000.f; It->SafeUntil = GetWorld()->GetTimeSeconds() + 1.f; } }
+	}
+	const bool bLoose = S->Phase == EBSPhase::Live && S->Bomb && Alive(0);
+	Loose = bLoose ? Loose + Dt : 0.f;
+	if (Loose > 45.f) { Loose = -999.f; UE_LOG(LogTemp, Display, TEXT("Block Strike: ODD %s bomb left lying at %s, %d attackers alive"), *MapId, *S->Bomb->GetActorLocation().ToCompactString(), Alive(0)); }
+	if (Mode == EBSMode::Bomb && S->Phase == EBSPhase::Live)
+	{
+		int32 Bombs = S->Bomb ? 1 : 0;
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { Bombs += It->bHasBomb && !It->bDead ? 1 : 0; }
+		static float Wrong = 0.f;
+		Wrong = Map->Sites.Num() && Bombs != 1 ? Wrong + Dt : 0.f;
+		if (Wrong > 1.f) { Wrong = -999.f; UE_LOG(LogTemp, Display, TEXT("Block Strike: ODD %s has %d bombs"), *MapId, Bombs); }
+	}
+	if ((Count_ -= Dt) <= 0.f)
+	{
+		Count_ = 60.f;
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: guard %s %d, phase %d, round %d wave %d, %d actors, %d objects"), *MapId, int32(Mode), int32(S->Phase), S->Round, S->Wave, GetWorld()->GetActorCount(), GUObjectArray.GetObjectArrayNumMinusAvailable());
 	}
 }
 
@@ -1450,6 +1503,15 @@ static float Delay()
 	return 0.f;
 }
 
+/** A stop on the test tour can name a way to play: dunes:dm, dunes:hard, dunes:rank. */
+static FString TourStop(UBSAssets* As)
+{
+	FString M, How;
+	if (!As->MapId.Split(TEXT(":"), &M, &How)) { return TEXT("bsmap=") + As->MapId; }
+	As->MapId = M;
+	return TEXT("bsmap=") + M + (How == TEXT("dm") ? TEXT("?bsmode=dm") : How == TEXT("rank") ? TEXT("?bsrank=1050") : TEXT("?bslevel=2"));
+}
+
 void ABSPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
@@ -1519,7 +1581,7 @@ void ABSPlayerController::BeginPlay()
 					// always from the start: the level that is open now is only the menu's
 					{
 						As->MapId = One;
-						UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + One);
+						UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TourStop(As));
 						return;
 					}
 				}
@@ -2011,7 +2073,7 @@ void ABSPlayerController::Spectate(float Dt)
 	const APlayerState* Ps = Watched->GetPlayerState();
 	if (!bMenu && WasInputKeyJustPressed(EKeys::E) && Ps && Ps->IsABot() && (Gs->Mode == EBSMode::Bomb || Gs->Mode == EBSMode::Kill))
 	{
-		bUsing = true;
+		Wanted = Watched;
 		ServerTakeBot(Watched.Get());
 	}
 }
@@ -2064,7 +2126,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 		}
 	}
 	KillT = FMath::Max(0.f, KillT - Dt);
-	if (bShots && FPlatformTime::Seconds() - GStartTime > 1200.0)
+	if (bShots && FPlatformTime::Seconds() - GStartTime > 2700.0)
 	{
 		// a test that got stuck ends by itself
 		UE_LOG(LogTemp, Error, TEXT("Block Strike: test took too long"));
@@ -2168,7 +2230,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 	{
 		Known = Me;
 		DeadFor = 0.f;
-		if (bUsing)
+		if (Wanted.Get() == Me)
 		{
 			// a bot's body: keep what it was holding
 			Me->Rifle = Me->Def().Slot == 1 ? int32(Me->Held) : Rifle;
@@ -2181,6 +2243,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			Me->Knife = Knife;
 			Me->Equip(Rifle);
 		}
+		Wanted.Reset();
 		bUsing = false;
 	}
 	if (bMenu || !Gs)
@@ -2474,7 +2537,7 @@ void ABSPlayerController::NextOnTour()
 		As->bCaseFilm = As->MapId.RemoveFromEnd(TEXT("-case"));
 		As->bPages = As->MapId.RemoveFromEnd(TEXT("!")) || As->bCaseFilm;
 		As->bInMatch = !As->MapId.RemoveFromEnd(TEXT("#")) && !As->bPages && !As->bOpening;
-		UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + As->MapId);
+		UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TourStop(As));
 	}
 	else
 	{

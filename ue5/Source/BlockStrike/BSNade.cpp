@@ -55,8 +55,16 @@ void ABSNade::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeP
 	DOREPLIFETIME_CONDITION(ABSNade, Speed, COND_InitialOnly);
 }
 
-void ABSNade::Throw(ABSCharacter* By, int32 InKind, const FVector& At, const FVector& InV)
+void ABSNade::Throw(ABSCharacter* By, int32 InKind, const FVector& From, const FVector& InV)
 {
+	// with his nose to a wall the hand would be inside it, and what starts inside a wall comes out on the far side
+	FVector At = From;
+	const FVector Neck = By->GetActorLocation() + FVector(0.f, 0.f, From.Z - By->GetActorLocation().Z), Out = From - Neck;
+	FHitResult Near;
+	if (By->GetWorld()->LineTraceSingleByObjectType(Near, Neck, From + Out.GetSafeNormal() * 9.f, FCollisionObjectQueryParams(ECC_WorldStatic)))
+	{
+		At = Neck + Out.GetSafeNormal() * FMath::Max(0.f, float(Near.Distance) - 9.f);
+	}
 	const FTransform Tm(At);
 	if (ABSNade* N = By->GetWorld()->SpawnActorDeferred<ABSNade>(ABSNade::StaticClass(), Tm, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
@@ -158,6 +166,8 @@ void ABSNade::Go()
 	else if (Kind == BSGuns::HE)
 	{
 		const FVector C = P + FVector(0.f, 0.f, 12.f);
+		const ABSGameState* State = GetWorld()->GetGameState<ABSGameState>();
+		const EBSMode Mode_ = State ? State->Mode : EBSMode::Bomb;
 		TArray<ABSCharacter*> All;
 		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 		{
@@ -165,7 +175,7 @@ void ABSNade::Go()
 		}
 		for (ABSCharacter* E : All)
 		{
-			if (E->bDead || (By && E != By && !By->IsEnemy(E)))
+			if (E->bDead || (By ? E != By && !By->IsEnemy(E) : Mode_ != EBSMode::Free && E->Team == OwnerTeam))
 			{
 				continue;
 			}
@@ -185,6 +195,7 @@ void ABSNade::Go()
 			if (Open)
 			{
 				E->DeathDir = (O - C).GetSafeNormal();
+				E->DeathAt = O;
 				E->DeathForce = 200;
 				E->Hurt(FMath::Min(50.f, FMath::RoundToFloat(50.f * FMath::Pow(1.f - D / 7.f, 0.8f) * (0.35f + 0.13f * Open))), By, false, BSGuns::HE, 0);
 			}

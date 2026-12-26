@@ -69,6 +69,8 @@ public:
 	/** A door flies open: somebody ran into it, or a blast or bullets did. Side is the way it swings. */
 	void OpenDoor(int32 I, float Side, bool bHard);
 	void DoorHit(const FVector& At, float Radius);
+	/** The fourth bullet opens it, on every machine the same. */
+	void DoorShot(const FVector& At);
 	TSharedPtr<FBSMap> Map;
 	/** A bullet ended here: glass, pots, boxes and lamps give way. Looks and light only, worked out on every machine. */
 	void ShotAt(const FVector& At, const FVector& Normal);
@@ -109,7 +111,8 @@ private:
 	void Light();
 	void Weather(const FString& Kind);
 	void TickDoors(float Dt);
-	struct FLeaf { UStaticMeshComponent* L = nullptr; UStaticMeshComponent* R = nullptr; float T = 0.f, Side = 1.f; bool bOpen = false; };
+	struct FLeaf { UStaticMeshComponent* L = nullptr; UStaticMeshComponent* R = nullptr; float T = 0.f, Side = 1.f; bool bOpen = false; int32 Hits = 0; };
+	uint8 WasPhase = 0;
 	TArray<FLeaf> Leaves;
 	template <class T> T* Add(const TCHAR* Name);
 

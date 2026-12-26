@@ -173,6 +173,7 @@ private:
 	void StartWave();
 	void SwapSides();
 	void ResetScores();
+	void Guard(float Dt);
 	void RespawnAll(bool bOnlyMissing = false);
 	ABSGameState* Gs() const;
 	class ABSBot* SpawnBot(uint8 Team, int32 N);
@@ -204,6 +205,9 @@ public:
 	void Brief(int32 Number);
 	/** Which of the named three this is, or -1. */
 	int32 Rival = -1;
+	/** For tests: on his way somewhere, with nobody in sight; and what he is about. */
+	bool Wants() const { return !Goal.IsZero() && WaitT <= 0.f && NadeKind < 0 && !Foe.IsValid() && GetPawn() && FVector::Dist2D(Goal, GetPawn()->GetActorLocation()) > 200.f; }
+	FString Tell() const { return FString::Printf(TEXT("job %d site %d path %d goal %.0f %.0f %.0f"), Job, MySite, Path.Num(), Goal.X, Goal.Y, Goal.Z); }
 
 private:
 	ABSCharacter* Look() const;
@@ -312,7 +316,7 @@ private:
 	UPROPERTY() TObjectPtr<class ACameraActor> Lens;
 	float LensT = 0.f;
 	TSharedPtr<SBSMenu> Menu;
-	TWeakObjectPtr<ABSCharacter> Known, Watched;
+	TWeakObjectPtr<ABSCharacter> Known, Watched, Wanted;
 	float DeadFor = 0.f;
 	bool bUsing = false;
 };

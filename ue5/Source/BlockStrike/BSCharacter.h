@@ -143,6 +143,8 @@ public:
 	/** The rifle on the ground that E would pick up. */
 	ABSDrop* DropNear() const;
 	void Take(ABSDrop* D);
+	/** A spot this far in front of him, or as far as the wall lets it be. */
+	FVector Before(float Far) const;
 
 	void SetTeam(uint8 T);
 	/** Counts his shots, for the kill cam. */
@@ -157,6 +159,8 @@ private:
 	void Fire();
 	void Nudge(const FBSGun& G);
 	void StartThrow(bool bSoft);
+	void LetGo();
+	FTimerHandle ReloadTimer;
 	void Shoot(const FVector& O, const FBSPath& P);
 	void TickView(float Dt);
 	void TickBody(float Dt);

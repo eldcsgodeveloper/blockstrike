@@ -368,10 +368,10 @@ void ABSHUD::Body(const ABSPlayerController* Pc, const ABSGameState* Gs, const A
 	// everything carried, with the key that brings it out
 	struct FHave { FString Pic; const TCHAR* Key; bool bOn; };
 	TArray<FHave, TInlineAllocator<8>> L;
-	const int32 Rifle = Pc->Rifle, Knife = Pc->Knife;
+	const int32 Rifle = FMath::Clamp(Me->Rifle, 0, int32(BSGuns::Num) - 1), Knife = FMath::Clamp(Me->Knife, 0, int32(BSGuns::Num) - 1); // what this man has, which may be somebody else's
 	for (int32 I = 2; I >= 0; --I)
 	{
-		if (Gs->Mode == EBSMode::Bomb && Me->Nades[I] > 0) { L.Add({ BSGuns::List[BSGuns::HE + I].Key, TEXT("4"), Me->Held == BSGuns::HE + I }); }
+		if (Me->Nades[I] > 0) { L.Add({ BSGuns::List[BSGuns::HE + I].Key, TEXT("4"), Me->Held == BSGuns::HE + I }); }
 	}
 	L.Add({ BSGuns::List[Knife].Key, TEXT("3"), D.Slot == 3 });
 	L.Add({ BSGuns::List[BSGuns::Deagle].Key, TEXT("2"), D.Slot == 2 });

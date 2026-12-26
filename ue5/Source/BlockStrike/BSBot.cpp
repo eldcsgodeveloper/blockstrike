@@ -285,16 +285,16 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 			}
 			if (bNoise)
 			{
-				Goal = Heard;
+				Goal = Gm->NearestOpen(Heard);
 				return;
 			}
 		}
 		else if (bNoise && FMath::FRand() < 0.5f)
 		{
-			Goal = Heard;
+			Goal = Gm->NearestOpen(Heard); // a sound can come from the top of a crate
 			return;
 		}
-		if (Goal.IsZero() || FVector::Dist2D(Goal, At) < 150.f)
+		if (Goal.IsZero() || !Path.Num() || FVector::Dist2D(Goal, At) < 150.f)
 		{
 			Goal = Gm->RandomSpot();
 		}
@@ -393,7 +393,7 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 	{
 		const FVector B = Gs->Bomb->GetActorLocation();
 		ABSCharacter* D = Gm->Defuser.Get();
-		if (!D || D->bDead || (D != Me && !D->IsPlayerControlled() && FVector::Dist(D->GetActorLocation(), B) > FVector::Dist(At, B) + 800.f && D->UseSince <= 0.f))
+		if (!D || D->bDead || (D->IsPlayerControlled() && D->UseSince <= 0.f) || (D != Me && !D->IsPlayerControlled() && FVector::Dist(D->GetActorLocation(), B) > FVector::Dist(At, B) + 800.f && D->UseSince <= 0.f))
 		{
 			Gm->Defuser = Me;
 			D = Me;
@@ -630,6 +630,16 @@ void ABSBot::Tick(float Dt)
 				Go = FVector::Dist2D(Aim, Me->GetActorLocation()) < 210.f ? -Go : FVector::ZeroVector;
 				bShoot = Off < 7.f;
 				StuckT = 0.f;
+			}
+			// somebody coming the other way: each keeps to his right, so they pass
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It && !Go.IsNearlyZero(); ++It)
+			{
+				const FVector Gap = (It->GetActorLocation() - Me->GetActorLocation()) * FVector(1.f, 1.f, 0.f);
+				if (*It != Me && !It->bDead && Gap.Size() < 105.f && (Gap.GetSafeNormal() | Go) > 0.35f)
+				{
+					Go = (Go * 0.45f + FVector(-Go.Y, Go.X, 0.f)).GetSafeNormal();
+					break;
+				}
 			}
 			StuckT = Me->GetVelocity().Size2D() < 60.f ? StuckT + Dt : 0.f;
 			if (StuckT > 0.8f)
