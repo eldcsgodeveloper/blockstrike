@@ -68,6 +68,10 @@ public:
 	/** Set once a match has been chosen, so the menu doesn't open again after the level loads. */
 	bool bInMatch = false;
 	bool bHosting = false;
+	/** Playing with friends: the menu is the lobby until everybody is ready, and again after each match. */
+	bool bLobby = false;
+	/** What the menu chose, as the game mode reads it. */
+	FString Options(int32 Mmr) const;
 	/** The map chosen in the menu, and how far a test tour has got. */
 	FString MapId;
 	int32 Tour = -1;

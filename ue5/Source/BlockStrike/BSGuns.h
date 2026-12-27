@@ -17,8 +17,8 @@ struct FBSGun
 namespace BSGuns
 {
 	enum { AK, G3, M4, G36, AWP, R700, Deagle, Karambit, M9, Butterfly, Flip, Stiletto, Bowie, HE, Flash, Smoke, Num };
-#define BS_AK 1, 30, 90, 0.1f, 36.f, 2.45f, 600.f, 0.12f, 4.6f, 7.f, 1.f, 3.2f, 0.045f, 0.05f, 0.98f, 1.f, 45.f, false, false, false
-#define BS_M4 1, 25, 75, 0.09f, 33.f, 3.f, 625.f, 0.09f, 3.9f, 7.f, 0.74f, 2.2f, 0.045f, 0.05f, 0.98f, 0.92f, 16.f, false, false, true
+#define BS_AK 1, 30, 90, 0.1f, 36.f, 2.45f, 600.f, 0.12f, 4.6f, 7.f, 0.8f, 2.1f, 0.045f, 0.05f, 0.98f, 1.f, 45.f, false, false, false
+#define BS_M4 1, 25, 75, 0.09f, 33.f, 3.f, 625.f, 0.09f, 3.9f, 7.f, 0.6f, 1.5f, 0.045f, 0.05f, 0.98f, 0.92f, 16.f, false, false, true
 #define BS_AWP 1, 5, 30, 1.45f, 115.f, 3.6f, 520.f, 0.03f, 9.f, 14.f, 0.2f, 0.f, 0.09f, 0.14f, 0.98f, 1.5f, 70.f, true, false, false
 #define BS_KNIFE 3, 0, 0, 0.45f, 40.f, 0.f, 700.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, false, false, true
 #define BS_NADE 4, 0, 0, 0.7f, 0.f, 0.f, 650.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, false, false, true

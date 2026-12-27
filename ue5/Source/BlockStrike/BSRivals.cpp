@@ -10,8 +10,8 @@
 
 const TCHAR* FBSRivals::Name(int32 I)
 {
-	static const TCHAR* N[] = { TEXT("Vex"), TEXT("Marrow"), TEXT("Tallow") };
-	return N[FMath::Clamp(I, 0, 2)];
+	static const TCHAR* N[] = { TEXT("Vex"), TEXT("Marrow"), TEXT("Tallow"), TEXT("Sable") };
+	return N[FMath::Clamp(I, 0, Num - 1)];
 }
 
 TArray<FString> FBSRivals::Kit(int32 I)
@@ -19,8 +19,9 @@ TArray<FString> FBSRivals::Kit(int32 I)
 	static const TArray<FString> K[] = {
 		{ TEXT("ak=mw_ak_turned"), TEXT("m4=mw_m4_carbon"), TEXT("deagle=mw_dg_rose"), TEXT("karambit=mw_kar_damascus"), TEXT("glove=gl_hazard") },
 		{ TEXT("awp=mw_awp_opal"), TEXT("deagle=mw_dg_titan"), TEXT("stiletto=mw_st_opal"), TEXT("glove=gl_web") },
-		{ TEXT("ak=mw_ak_deep"), TEXT("m4=mw_m4_wave"), TEXT("m9=mw_m9_damascus"), TEXT("glove=gl_viper") } };
-	return K[FMath::Clamp(I, 0, 2)];
+		{ TEXT("ak=mw_ak_deep"), TEXT("m4=mw_m4_wave"), TEXT("m9=mw_m9_damascus"), TEXT("glove=gl_viper") },
+		{ TEXT("ak=ak_synth"), TEXT("m4=m4_vapor"), TEXT("deagle=de_blaze"), TEXT("butterfly=bf_slaughter"), TEXT("glove=gl_kintsugi") } };
+	return K[FMath::Clamp(I, 0, Num - 1)];
 }
 
 int32 FBSRivals::Gun(int32 I, uint8 Team)
@@ -30,7 +31,7 @@ int32 FBSRivals::Gun(int32 I, uint8 Team)
 
 int32 FBSRivals::Knife(int32 I)
 {
-	return I == Vex ? int32(BSGuns::Karambit) : I == Marrow ? int32(BSGuns::Stiletto) : int32(BSGuns::M9);
+	return I == Vex ? int32(BSGuns::Karambit) : I == Marrow ? int32(BSGuns::Stiletto) : I == Sable ? int32(BSGuns::Butterfly) : int32(BSGuns::M9);
 }
 
 FString FBSRivals::Key(const FBSMap& M)
@@ -40,13 +41,12 @@ FString FBSRivals::Key(const FBSMap& M)
 	return Id;
 }
 
-static FString RivalsFile() { return BSSave::Folder() / TEXT("Rivals.json"); }
 
 void FBSRivals::Load()
 {
 	FString Text;
 	TSharedPtr<FJsonObject> J;
-	if (!FFileHelper::LoadFileToString(Text, *RivalsFile()) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
+	if (!FFileHelper::LoadFileToString(Text, *(BSSave::Folder() / File)) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid())
 	{
 		return;
 	}
@@ -110,7 +110,8 @@ void FBSRivals::Save() const
 	FString Text;
 	FJsonSerializer::Serialize(J, TJsonWriterFactory<>::Create(&Text));
 	// beside it first, so a power cut never leaves half a file
-	const FString F = RivalsFile(), New = F + TEXT(".new");
+	if (BSSave::IsTest()) { return; }
+	const FString F = BSSave::Folder() / File, New = F + TEXT(".new");
 	if (FFileHelper::SaveStringToFile(Text, *New)) { IFileManager::Get().Move(*F, *New, true, true); }
 }
 

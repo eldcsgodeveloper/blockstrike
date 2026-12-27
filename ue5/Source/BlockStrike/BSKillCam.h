@@ -17,6 +17,7 @@ struct FBSMan
 	FVector P = FVector::ZeroVector;
 	FRotator Look = FRotator::ZeroRotator;
 	uint8 Held = 0, Team = 0, Shots = 0, Scope = 0;
+	float Glare = 0.f, Daze = 0.f;
 	bool bCrouch = false, bDead = false, bGround = true, bReload = false, bBusy = false;
 	FString Finish;
 };
@@ -42,6 +43,7 @@ private:
 	int32 Held = -1, Shots = -1;
 	bool bDown = false, bLaid = false;
 	float Laid = 0.f;
+	float StepT = 0.f;
 	float Eye = 172.f, ReloadT = 0.f, BusyT = 0.f, DownT = 0.f;
 };
 
@@ -59,6 +61,13 @@ public:
 	void Play();
 	void Kill(ABSCharacter* By, ABSCharacter* Victim);
 	bool IsOn() const { return bOn; }
+	/** Things that happen once: a hit, a grenade going off. They come back in the replay at their moment. */
+	enum ENote : uint8 { Hit, Pop, He, Smoke };
+	void Note(ENote What, const FVector& At, ABSCharacter* By = nullptr, bool bHead = false);
+	/** What the killer sees at this moment of the tape. */
+	uint8 Scope = 0;
+	float Glare = 0.f, Mark = 0.f;
+	bool bMarkHead = false;
 	FString Killer;
 	uint8 KillerTeam = 0;
 
@@ -66,6 +75,8 @@ private:
 	void Stop();
 	struct FSnap { float T; TArray<FBSMan> Men; };
 	TArray<FSnap> Tape;
+	struct FEvent { float T; ENote What; FVector At; TWeakObjectPtr<ABSCharacter> By; bool bHead; };
+	TArray<FEvent> Events;
 	TMap<TWeakObjectPtr<ABSCharacter>, TWeakObjectPtr<ABSPuppet>> Men;
 	TWeakObjectPtr<ABSCharacter> Star;
 	TWeakObjectPtr<AActor> Before;

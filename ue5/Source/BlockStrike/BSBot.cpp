@@ -23,8 +23,9 @@ namespace
 		float Whiff;   // how often a surprise throws the first shots wide
 		float Trade;   // how often he answers for a man next to him
 		float Nerve;   // how well he keeps his place when he hears something
+		float Peek;    // how often he works a corner: a shoulder out, back, and again
 	};
-	const FLevel Levels[3] = { { 0.7f, 5.f, 8.f, 1.3f, 0.12f, 1.5f, 0.2f, 0.f, 0, 0.4f, 0.3f, 0.35f }, { 0.38f, 9.f, 5.f, 2.4f, 0.32f, 0.95f, 0.6f, 0.2f, 1, 0.2f, 0.7f, 0.7f }, { 0.2f, 15.f, 2.8f, 4.4f, 0.55f, 0.6f, 1.f, 0.5f, 2, 0.08f, 0.95f, 0.92f } };
+	const FLevel Levels[3] = { { 0.7f, 5.f, 8.f, 1.3f, 0.12f, 1.5f, 0.2f, 0.f, 0, 0.4f, 0.3f, 0.35f, 0.15f }, { 0.38f, 9.f, 5.f, 2.4f, 0.32f, 0.95f, 0.6f, 0.2f, 1, 0.2f, 0.7f, 0.7f, 0.6f }, { 0.2f, 15.f, 2.8f, 4.4f, 0.55f, 0.6f, 1.f, 0.5f, 2, 0.08f, 0.95f, 0.92f, 0.92f } };
 	/** Between two of them, or a little past the last. */
 	FLevel Blend(float Skill)
 	{
@@ -33,7 +34,7 @@ namespace
 		const FLevel& B = Levels[I + 1];
 		const float K = Skill - I;
 		auto M = [K](float P, float Q) { return P + (Q - P) * K; };
-		return { FMath::Max(0.12f, M(A.React, B.React)), M(A.Turn, B.Turn), FMath::Max(1.6f, M(A.Err, B.Err)), M(A.Settle, B.Settle), FMath::Min(0.8f, M(A.Head, B.Head)), FMath::Max(0.4f, M(A.Spread, B.Spread)), FMath::Min(1.f, M(A.Still, B.Still)), FMath::Min(0.7f, M(A.Crouch, B.Crouch)), FMath::RoundToInt32(M(float(A.Nades), float(B.Nades))), FMath::Max(0.04f, M(A.Whiff, B.Whiff)), FMath::Min(1.f, M(A.Trade, B.Trade)), FMath::Min(1.f, M(A.Nerve, B.Nerve)) };
+		return { FMath::Max(0.12f, M(A.React, B.React)), M(A.Turn, B.Turn), FMath::Max(1.6f, M(A.Err, B.Err)), M(A.Settle, B.Settle), FMath::Min(0.8f, M(A.Head, B.Head)), FMath::Max(0.4f, M(A.Spread, B.Spread)), FMath::Min(1.f, M(A.Still, B.Still)), FMath::Min(0.7f, M(A.Crouch, B.Crouch)), FMath::RoundToInt32(M(float(A.Nades), float(B.Nades))), FMath::Max(0.04f, M(A.Whiff, B.Whiff)), FMath::Min(1.f, M(A.Trade, B.Trade)), FMath::Min(1.f, M(A.Nerve, B.Nerve)), FMath::Min(1.f, M(A.Peek, B.Peek)) };
 	}
 	enum EJob { Roam, Attack, Hold, Lurk };
 }
@@ -69,6 +70,9 @@ void ABSBot::Brief(int32 Number)
 	AlarmT = 0.f;
 	bThrown = bHolding = bCrouchy = false;
 	bHeadShot = Gm && FMath::FRand() < Blend(Gm->Skill).Head;
+	bKeen = Gm && (Rival >= 0 || FMath::FRand() < Gm->Wits());
+	JigT = -1.f;
+	NextJig = 0.f;
 	Job = Roam;
 	if (!Gm || !S || !Gm->Map.IsValid() || Gm->Mode != EBSMode::Bomb || !Gm->Map->Sites.Num())
 	{
@@ -97,9 +101,9 @@ void ABSBot::Brief(int32 Number)
 	else
 	{
 		Job = Hold;
-		static const int32 Posts[6][3] = { { 0, 1, 2 }, { 1, 0, 2 }, { 0, 1, 0 }, { 0, 1, 1 }, { 2, 0, 1 }, { 1, 0, 2 } };
-		MySite = Posts[(Gm->Way * 7 + Gm->Site) % 6][Number % 3];
-		const int32 Known = Rival >= 0 ? const_cast<ABSGameMode*>(Gm)->PostOf(Rival == FBSRivals::Tallow ? 0 : Rival == FBSRivals::Marrow ? 1 : 2) : -1;
+		static const int32 Posts[6][4] = { { 0, 1, 2, 0 }, { 1, 0, 2, 1 }, { 0, 1, 0, 1 }, { 0, 1, 1, 0 }, { 2, 0, 1, 0 }, { 1, 0, 2, 1 } };
+		MySite = Posts[(Gm->Way * 7 + Gm->Site) % 6][Number % 4];
+		const int32 Known = Rival >= 0 ? const_cast<ABSGameMode*>(Gm)->PostOf(Rival == FBSRivals::Tallow ? 0 : Rival == FBSRivals::Marrow ? 1 : Rival == FBSRivals::Vex ? 2 : 3) : bKeen && Gm->bLearn ? const_cast<ABSGameMode*>(Gm)->PostOf(Number) : -1;
 		MySite = Known >= 0 ? Known : MySite;
 		if (!Gm->Map->CTHold[MySite].Num())
 		{
@@ -210,6 +214,29 @@ bool ABSBot::TryNade(ABSCharacter* Me, const FVector& To, int32 Kind)
 	return true;
 }
 
+/** From behind this corner: a place a step or two away from which that spot can be seen, and this one from which it can't. */
+bool ABSBot::Corner(const ABSCharacter* Me, const ABSGameMode* Gm, const FVector& At, FVector& Out) const
+{
+	const FVector P = Me->GetActorLocation(), To = (At - P).GetSafeNormal2D(), Rt(-To.Y, To.X, 0.f), Look = At + FVector(0.f, 0.f, 45.f), Up(0.f, 0.f, 62.f);
+	FHitResult H;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(BSCorner), false, Me);
+	if (!GetWorld()->LineTraceSingleByChannel(H, P + Up, Look, ECC_Visibility, Q)) { return false; } // he stands in the open already
+	for (const float D : { 60.f, 95.f, 130.f })
+	{
+		for (const float Sd : { 1.f, -1.f })
+		{
+			for (const float Fw : { 0.f, 50.f })
+			{
+				const FVector X = P + Rt * (D * Sd) + To * Fw;
+				const int32 C = Gm->Map->Cell(X);
+				if (!Gm->Map->Open.IsValidIndex(C) || !Gm->Map->Open[C] || GetWorld()->LineTraceSingleByObjectType(H, P, X + (X - P).GetSafeNormal() * 36.f, FCollisionObjectQueryParams(ECC_WorldStatic), Q)) { continue; }
+				if (!GetWorld()->LineTraceSingleByChannel(H, X + Up, Look, ECC_Visibility, Q)) { Out = X; return true; }
+			}
+		}
+	}
+	return false;
+}
+
 /** Decides where to be and where to look while nobody is in sight. */
 void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 {
@@ -231,10 +258,10 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 		Watch = Gm->CallAt[Me->Team]; // a team mate has just called him out
 	}
 	bWary = false;
-	if (Rival >= 0 && Watch.IsZero())
+	if (bKeen && Watch.IsZero())
 	{
 		// a corner that has cost them before: eyes on it as soon as it comes into view
-		for (const FVector& P : Gm->Hot)
+		for (const FVector& P : Gm->Fear(Me->Team, bKeen))
 		{
 			const float D = FVector::Dist2D(P, At);
 			FHitResult Ht;
@@ -365,7 +392,7 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 			if (!bThrown && Route.Num() <= 1 && L.Nades > 0 && Num != 1 && M->CTHold[MySite].Num())
 			{
 				// the rivals throw at the corner they were shot from last time
-				const FVector* Spot = Rival >= 0 ? Gm->Hot.FindByPredicate([&](const FVector& P) { return Gs->SiteAt(P, 1900.f) == MySite; }) : nullptr;
+				const FVector* Spot = bKeen ? Gm->Fear(Me->Team, true).FindByPredicate([&](const FVector& P) { return Gs->SiteAt(P, 1900.f) == MySite; }) : nullptr;
 				bThrown = Spot && TryNade(Me, *Spot, Rival == FBSRivals::Vex ? int32(BSGuns::Flash) : int32(BSGuns::HE));
 				bThrown = bThrown || TryNade(Me, M->CTHold[MySite][Num % M->CTHold[MySite].Num()].At, Num == 0 ? int32(BSGuns::Smoke) : int32(BSGuns::Flash));
 			}
@@ -455,6 +482,26 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 	}
 }
 
+/** Starts to work a corner, if there is one and he is good enough to think of it. */
+void ABSBot::Work(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	if (JigT > 0.f || Now < NextJig || Me->UseSince > 0.f || Me->Def().Slot > 2 || (Gs->Phase == EBSPhase::Planted && (Me->Team == 1 ? Gs->EndsAt - Gs->Clock() < 16.f : false))) { return; }
+	NextJig = Now + FMath::FRandRange(3.f, 6.f);
+	const float D = FVector::Dist2D(At, Me->GetActorLocation());
+	FVector Out;
+	if (D < 350.f || D > 4200.f || FMath::FRand() > Blend(Gm->Skill).Peek || !Corner(Me, Gm, At, Out)) { return; }
+	JigIn = Me->GetActorLocation();
+	JigOut = Out;
+	JigLook = At + FVector(0.f, 0.f, 55.f);
+	JigN = FMath::RandRange(2, 4);
+	JigT = 5.f;
+	JigK = FMath::FRandRange(0.05f, 0.3f);
+	bJigOut = false;
+	++Gm->Jiggles;
+}
+
 void ABSBot::Tick(float Dt)
 {
 	Super::Tick(Dt);
@@ -486,12 +533,12 @@ void ABSBot::Tick(float Dt)
 			// a man already standing still with his sights on the way in is quicker than the one who walks into them
 			const FVector Dir = (See->GetActorLocation() - Me->GetActorLocation()).GetSafeNormal();
 			const bool bReady = Me->GetVelocity().Size2D() < 60.f && (GetControlRotation().Vector() | Dir) > 0.8f;
-			SeenT = bReady ? L.React * 0.34f : 0.f;
+			SeenT = bReady ? L.React * (Me->Team == 1 ? 0.6f : 0.34f) : 0.f;
 			// caught off guard, now and then: late, and the first shots go wide
 			const bool bWhiff = !bReady && FMath::FRand() < L.Whiff;
 			Slow = bWhiff ? FMath::FRandRange(1.3f, 1.8f) : FMath::FRandRange(0.85f, 1.2f);
 			const float A = FMath::FRand() * 2.f * PI;
-			Err = FVector2D(FMath::Cos(A), FMath::Sin(A) * 0.6f) * L.Err * FMath::FRandRange(0.6f, 1.2f) * (bReady ? 0.45f : bWhiff ? 1.7f : 1.f);
+			Err = FVector2D(FMath::Cos(A), FMath::Sin(A) * 0.6f) * L.Err * FMath::FRandRange(0.6f, 1.2f) * (bReady ? (Me->Team == 1 ? 0.32f : 0.45f) : bWhiff ? 1.7f : 1.f);
 			bHeadShot = FMath::FRand() < L.Head;
 			bCrouchy = FMath::FRand() < L.Crouch;
 			BurstT = RestT = 0.f;
@@ -512,11 +559,15 @@ void ABSBot::Tick(float Dt)
 				{
 					Hear(LastSeen);
 				}
+				const bool bAlive = !Foe->bDead;
 				Foe.Reset();
+				if (bAlive) { Work(Me, Gm, LastSeen); }
 			}
 		}
 	}
 
+	if (!Foe.IsValid() && NadeKind < 0 && Now - HeardT < 1.2f && JigT <= 0.f && FVector::Dist2D(Heard, Me->GetActorLocation()) < 2600.f) { Work(Me, Gm, Heard); }
+	JigT -= Dt;
 	FRotator Want = GetControlRotation();
 	FVector Go = FVector::ZeroVector;
 	float Turn = 6.f, Pace = 1.f;
@@ -585,12 +636,37 @@ void ABSBot::Tick(float Dt)
 		}
 		const bool bStop = Me->Def().bSniper || (Dist > 8.f && L.Still >= FMath::Frac(Num * 0.37f + 0.3f) && SeenT > L.React * 0.6f && BurstT > 0.f);
 		Go = bStop ? FVector::ZeroVector : Me->GetActorRightVector() * Strafe;
+		if (JigT > 0.f)
+		{
+			// he shoots from the edge and goes back behind it between bursts, or when he has been hit
+			JigT = FMath::Max(JigT, 1.f);
+			const FVector Back = (JigIn - Me->GetActorLocation()) * FVector(1.f, 1.f, 0.f);
+			Go = RestT > 0.f || Me->Tag > 0.55f ? (Back.Size() > 14.f ? Back.GetSafeNormal() : FVector::ZeroVector) : Go * 0.4f;
+			JigLook = Foe->EyePos();
+		}
 		bDuck = bCrouchy && bShoot && Dist > 12.f;
 		Me->bWantUse = Me->UseSince > 0.f && Gs->Phase == EBSPhase::Planted && Gs->EndsAt - Gs->Clock() < 6.f; // too late to stop now
 		if (Me->GetMag() == 0 && Me->Def().Slot == 1 && Dist < 18.f)
 		{
 			Me->EquipSlot(2);
 		}
+	}
+	else if (JigT > 0.f && Me->UseSince <= 0.f)
+	{
+		// a shoulder out and back, two or three times, the sights on where he must be; then he makes up his mind
+		JigK -= Dt;
+		const FVector To = ((bJigOut ? JigOut : JigIn) - Me->GetActorLocation()) * FVector(1.f, 1.f, 0.f);
+		if (JigK <= 0.f || (To.Size() < 16.f && JigK < 0.16f))
+		{
+			bJigOut = !bJigOut;
+			JigK = bJigOut ? FMath::FRandRange(0.26f, 0.42f) : FMath::FRandRange(0.3f, 0.75f);
+			if (!bJigOut && --JigN <= 0) { JigT = -1.f; ++Gm->Clears; NextPlan = 0.f; }
+		}
+		Go = To.Size() > 10.f ? To.GetSafeNormal() : FVector::ZeroVector;
+		Want = (JigLook - Me->EyePos()).Rotation();
+		Turn = FMath::Max(L.Turn, 9.f);
+		StuckT = 0.f;
+		if (Me->GetMag() < Me->Def().Mag * 0.35f && !bJigOut) { Me->StartReload(); JigT = -1.f; }
 	}
 	else
 	{
@@ -682,6 +758,7 @@ void ABSBot::Tick(float Dt)
 	}
 	bDuck ? Me->Crouch() : Me->UnCrouch();
 	Me->WantFire(bShoot && Me->UseSince <= 0.f);
+	if (Me->Def().bSniper) { Me->Scope = Foe.IsValid() && !Foe->bDead && Me->ReloadLeft <= 0.f && FVector::Dist(Foe->GetActorLocation(), Me->GetActorLocation()) > 700.f ? 1 : 0; }
 	if (Me->Def().Slot < 3)
 	{
 		Me->Reserves[Me->Held] = 90;

@@ -261,6 +261,8 @@ void UBSAnim::Drive(UBSAssets* As, const FBSMotion& M, float Dt)
 	const bool bGun = BSGuns::List[M.Item].Slot < 3 && !M.bBusy;
 	HandK = FMath::Clamp(HandK + (bGun && RaiseT > 0.3f ? Dt : -Dt) * 7.f, 0.f, 1.f);
 	Reload = M.Reload;
+	Wall = FMath::FInterpTo(Wall, M.Wall, Dt, 12.f);
+	Daze = M.Daze;
 	Jolt = FMath::Max(0.f, Jolt - Dt / 0.34f);
 	Recoil = FMath::Max(0.f, Recoil - Dt * 9.f);
 	SwingT += Dt;
@@ -378,7 +380,7 @@ void FBSAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 	Layers = I->Layers; Over = I->Over; Kneel = I->Kneel; Hurt = I->Hurt;
 	ToWorld = I->GetSkelMeshComponent()->GetComponentTransform();
 	Dt = FMath::Min(0.1f, Dt + DeltaSeconds);
-	Speed = I->Speed; bRun = I->bFast; Item = FMath::Max(0, I->Item); Reload = I->Reload; HandK = I->HandK * (1.f - I->Over.W); bLimp = I->bLimp;
+	Speed = I->Speed; bRun = I->bFast; Item = FMath::Max(0, I->Item); Reload = I->Reload; HandK = I->HandK * (1.f - I->Over.W) * (1.f - I->Daze); Daze = I->bLimp ? 0.f : I->Daze; bLimp = I->bLimp;
 	bFeet = I->bGround && !I->bLimp;
 	Floor[0] = I->Floor[0]; Floor[1] = I->Floor[1];
 	Hips = I->Hips; Tilt = I->Tilt;
@@ -389,6 +391,9 @@ void FBSAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 	// a cut with the knife: the arm comes across and back
 	const float S = I->SwingT / 0.42f;
 	Arm = S < 1.f ? FRotator(FMath::Sin(S * PI) * 26.f, S < 0.25f ? 34.f * (S / 0.25f) : FMath::Lerp(34.f, -62.f, FMath::Min(1.f, (S - 0.25f) / 0.3f)) * (S > 0.6f ? (1.f - S) / 0.4f : 1.f), 0.f) : FRotator::ZeroRotator;
+	Arm.Pitch += 58.f * I->Wall * (1.f - Daze) + 30.f * Daze;
+	Nod.Pitch -= 20.f * Daze;
+	Nod.Yaw += 14.f * Daze;
 }
 
 namespace
@@ -654,6 +659,26 @@ bool FBSAnimProxy::Evaluate(FPoseContext& Output)
 					Output.Pose[X].SetRotation(FQuat::Slerp(Output.Pose[X].GetRotation(), FQuat(V[0], V[1], V[2], V[3]), K).GetNormalized());
 				}
 			}
+		}
+	}
+	if (Daze > 0.01f)
+	{
+		// blinded: the free arm goes up across the eyes, palm to the face
+		static const FName N[] = { TEXT("Head"), TEXT("LeftArm"), TEXT("LeftForeArm"), TEXT("LeftHand"), TEXT("LeftHandMiddle1"), TEXT("LeftHandIndex1"), TEXT("LeftHandPinky1") };
+		FCompactPoseBoneIndex X[] = { B.Get(N[0]), B.Get(N[1]), B.Get(N[2]), B.Get(N[3]), B.Get(N[4]), B.Get(N[5]), B.Get(N[6]) };
+		bool bAll = true;
+		for (const FCompactPoseBoneIndex& Q : X) { bAll &= Q.IsValid(); }
+		if (bAll)
+		{
+			const FQuat Out = ToBody.Inverse();
+			const FVector Fw = Out.RotateVector(FVector::ForwardVector), Rt = Out.RotateVector(FVector::RightVector), Up = FVector::UpVector;
+			const float K = Daze * Daze * (3.f - 2.f * Daze);
+			const FVector Eyes = B.At(X[0]).GetLocation() + Up * 9.0 + Fw * 10.0;
+			const FTransform Is = B.At(X[3]);
+			const FVector F0 = (B.At(X[4]).GetLocation() - Is.GetLocation()).GetSafeNormal(), T0 = (B.At(X[5]).GetLocation() - B.At(X[6]).GetLocation()).GetSafeNormal();
+			const FQuat From = FRotationMatrix::MakeFromXZ(F0, T0).ToQuat(), To = FRotationMatrix::MakeFromXZ(Rt * 0.92 + Up * 0.34 - Fw * 0.12, Up).ToQuat();
+			B.Reach(X[1], X[2], X[3], FMath::Lerp(Is.GetLocation(), Eyes - Rt * 9.0 + Fw * 5.0 - Up * 2.0, double(K)), (-Rt * 30.0 + Fw * 25.0 - Up * 6.0) * K);
+			B.Set(X[3], FQuat::Slerp(Is.GetRotation(), (To * From.Inverse() * Is.GetRotation()).GetNormalized(), K));
 		}
 	}
 	return true;

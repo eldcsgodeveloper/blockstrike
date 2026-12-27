@@ -8,6 +8,7 @@
 #include "BSNade.h"
 #include "BSProfile.h"
 #include "BSRig.h"
+#include "BSKillCam.h"
 #include "BSWorld.h"
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
@@ -49,7 +50,7 @@ ABSCharacter::ABSCharacter(const FObjectInitializer& Init)
 	Camera->bEnableFirstPersonFieldOfView = true;
 	Camera->FirstPersonFieldOfView = 91.5f;
 	Camera->bEnableFirstPersonScale = true;
-	Camera->FirstPersonScale = 0.4f;
+	Camera->FirstPersonScale = 0.28f; // small and close to the eye, so the longest barrel ends inside the soldier and not in the wall
 
 	View = CreateDefaultSubobject<USceneComponent>(TEXT("View"));
 	View->SetupAttachment(Camera);
@@ -100,12 +101,19 @@ void ABSCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ABSCharacter, Found);
 	DOREPLIFETIME(ABSCharacter, UseSince);
 	DOREPLIFETIME_CONDITION(ABSCharacter, Held, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(ABSCharacter, Zoomed, COND_SkipOwner);
 }
 
 void ABSCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	Born = GetWorld()->GetTimeSeconds();
 	Dress();
+}
+
+void ABSCharacter::ServerZoom_Implementation(uint8 Z)
+{
+	Zoomed = Z;
 }
 
 void ABSCharacter::SetTeam(uint8 T)
@@ -212,7 +220,7 @@ void ABSCharacter::Equip(int32 G)
 	UBSAssets* As = UBSAssets::Get(this);
 	if (As && IsMine())
 	{
-		As->Play(this, IsKnife() ? TEXT("blade_draw") : TEXT("ui_switch"), FVector::ZeroVector, 0.4f, true);
+		As->Play(this, !IsKnife() ? TEXT("ui_switch") : Held == BSGuns::Butterfly || Held == BSGuns::Flip || Held == BSGuns::Stiletto ? TEXT("foot_gear") : TEXT("blade_draw"), FVector::ZeroVector, 0.4f, true); // a folder has no sheath to scrape
 		As->Play(this, TEXT("foot_gear"), FVector::ZeroVector, 0.3f, true);
 	}
 }
@@ -301,8 +309,21 @@ void ABSCharacter::Aim()
 	{
 		StartThrow(true);
 	}
-	else if (Def().bSniper && ReloadLeft <= 0.f && !bDead && !Rig->Busy())
+	else if (Def().bSniper && !bDead)
 	{
+		if (bResume)
+		{
+			// the bolt is still being worked: this click only says that he doesn't want the scope back
+			bResume = false;
+			return;
+		}
+		if (ReloadLeft > 0.f || GetWorld()->GetTimeSeconds() < NextFire - (Rig->Clip() == TEXT("draw") ? 0.35f : 0.12f))
+		{
+			AimAt = GetWorld()->GetTimeSeconds(); // a click too early counts as soon as the gun is up
+			return;
+		}
+		AimAt = -9.f;
+		Rig->Stop();
 		Scope = (Scope + 1) % 3;
 		bResume = false;
 		if (UBSAssets* As = UBSAssets::Get(this))
@@ -354,17 +375,18 @@ void ABSCharacter::ServerThrow_Implementation(uint8 Kind, FVector_NetQuantize10 
 	ABSNade::Throw(this, Kind, At, FVector(V).GetClampedToMaxSize(2900.f));
 }
 
-void ABSCharacter::Blind(float S)
+void ABSCharacter::Blind(float S, float Peak)
 {
-	if (S > BlindLeft && S > 0.05f && !bDead)
+	if (S > 0.05f && !bDead && (S * Peak > BlindLeft * BlindPeak || BlindLeft <= 0.f))
 	{
-		BlindLeft = S;
-		BlindFull = S;
+		BlindLeft = BlindFull = S;
+		BlindPeak = Peak;
 	}
 }
 
-float ABSCharacter::FlashAmount(const FVector& At) const
+float ABSCharacter::FlashAmount(const FVector& At, float& Peak) const
 {
+	Peak = 0.f;
 	if (bDead)
 	{
 		return 0.f;
@@ -372,13 +394,20 @@ float ABSCharacter::FlashAmount(const FVector& At) const
 	const FVector E = EyePos(), To = At + FVector(0.f, 0.f, 10.f) - E;
 	const float D = To.Size() / 100.f;
 	FHitResult H;
-	if (D > 32.f || GetWorld()->LineTraceSingleByChannel(H, E, At + FVector(0.f, 0.f, 10.f), ECC_Visibility) || ABSSmoke::Hides(GetWorld(), E, At))
+	if (D > 32.f || ABSSmoke::Hides(GetWorld(), E, At))
 	{
 		return 0.f;
 	}
+	const float Near = FMath::Clamp(1.15f - D / 32.f, 0.1f, 1.f);
+	if (GetWorld()->LineTraceSingleByChannel(H, E, At + FVector(0.f, 0.f, 10.f), ECC_Visibility))
+	{
+		// round the corner: the walls light up for a moment
+		Peak = D < 14.f ? 0.22f * (1.f - D / 14.f) : 0.f;
+		return Peak > 0.02f ? 0.5f : 0.f;
+	}
 	const float Dot = To.GetSafeNormal() | LookRot().Vector();
-	const float Face = Dot > 0.55f ? 1.f : Dot > 0.f ? 0.55f : 0.2f; // looking away saves most of it
-	return 4.6f * Face * FMath::Clamp(1.15f - D / 32.f, 0.1f, 1.f);
+	Peak = Dot > 0.f ? 1.f : FMath::Lerp(0.34f, 0.6f, Near); // with his back to it: a white wash that goes quickly, never blind
+	return Dot > 0.55f ? 4.6f * Near : Dot > 0.f ? 2.6f * Near : 0.7f + 0.7f * Near;
 }
 
 // ---------------------------------------------------------------- rifles on the ground
@@ -498,7 +527,7 @@ void ABSCharacter::Swing(bool bHard)
 	UBSAssets* As = UBSAssets::Get(this);
 	if (As)
 	{
-		As->Play(this, TEXT("blade_swish"), GetActorLocation(), 0.4f, IsMine(), 1200.f);
+		As->Play(this, bHard ? TEXT("blade_heavy") : TEXT("blade_swish"), GetActorLocation(), bHard ? 0.55f : 0.4f, IsMine(), 1200.f);
 	}
 	const FVector O = EyePos(), D = LookRot().Vector();
 	const float Reach = bHard ? 160.f : 190.f;
@@ -566,7 +595,9 @@ FVector ABSCharacter::EyePos() const
 void ABSCharacter::Pattern(float S, float& Pitch, float& Yaw) const
 {
 	Pitch = 9.5f * (1.f - FMath::Exp(-S / 4.2f)) * Def().PScale;
-	Yaw = S < 7.f ? 0.25f * FMath::Sin(S * 1.7f) * FMath::Min(1.f, Def().PScale) : Def().YawAmp * FMath::Sin((S - 7.f) * 0.42f);
+	// straight up at first, then off to the right and it stays there: the answer is always down, then down and to the left
+	const float Off = FMath::SmoothStep(5.f, 16.f, S);
+	Yaw = Def().YawAmp * Off * (1.f + 0.12f * FMath::Sin((S - 16.f) * 0.8f)) + 0.12f * FMath::Sin(S * 1.7f) * (1.f - Off) * FMath::Min(1.f, Def().PScale);
 }
 
 int32 ABSCharacter::RayHit(const FVector& O, const FVector& D, float Max, float& T) const
@@ -869,7 +900,7 @@ void ABSCharacter::Fire()
 	const bool bGround = GetCharacterMovement()->IsMovingOnGround();
 	const float LandF = bGround ? G.Air * 0.5f * FMath::Clamp(1.f - (Now - LandT) / 0.3f, 0.f, 1.f) : G.Air;
 	const bool bBot = !IsPlayerControlled(), bNoScope = G.bSniper && !Scope && !bBot;
-	const float Inacc = ((bNoScope ? 7.f : G.Base) + MoveF * G.Move + LandF + (G.bSemi ? Shot * 1.5f : G.bSniper ? 0.f : FMath::Min(Shot, 12.f) * 0.035f)) * (IsCrouched() ? 0.7f : 1.f) + BotSpread;
+	const float Inacc = ((bNoScope ? 7.f : G.Base) + MoveF * G.Move + LandF + (G.bSemi ? Shot * 1.5f : G.bSniper ? 0.f : FMath::Min(Shot, 12.f) * 0.02f)) * (IsCrouched() ? 0.7f : 1.f) + BotSpread;
 	const float R = Inacc * FMath::Sqrt(FMath::FRand()), Th = FMath::FRand() * 2.f * PI;
 	const FRotator Aim = LookRot() + FRotator((bBot ? RP * 0.25f : RP) + FMath::Sin(Th) * R, (bBot ? RY * 0.25f : RY) + FMath::Cos(Th) * R, 0.f);
 	Shot += 1.f;
@@ -930,7 +961,7 @@ void ABSCharacter::ServerFire_Implementation(FVector_NetQuantize Start, FVector_
 			const bool bBack = (Victim->GetActorForwardVector() | To) < -0.3f;
 			Victim->DeathDir = -To;
 			Victim->DeathAt = Victim->GetActorLocation() + FVector(0.f, 0.f, 40.f);
-			Victim->MultiHit(Victim->GetActorLocation() + FVector(0.f, 0.f, 30.f), -To, false);
+			Victim->MultiHit(Victim->GetActorLocation() + FVector(0.f, 0.f, 30.f), -To, false, this);
 			Victim->Hurt(Part == 5 ? (bBack ? 180.f : 65.f) : (bBack ? 90.f : 40.f), this, false, Held, 0);
 		}
 		return;
@@ -966,7 +997,7 @@ void ABSCharacter::ServerFire_Implementation(FVector_NetQuantize Start, FVector_
 			Victim->DeathDir = D;
 			Victim->DeathAt = End;
 			Victim->DeathForce = uint8(FMath::Clamp(G.Damage * 0.9f, 40.f, 110.f));
-			Victim->MultiHit(End, D, Part == 2);
+			Victim->MultiHit(End, D, Part == 2, this);
 			Victim->Hurt(FMath::RoundToFloat(G.Damage * Fall * (Part == 2 ? 4.f : Part == 3 ? 0.75f : 1.f)), this, Part == 2, Held, Flags);
 		}
 	}
@@ -1004,8 +1035,9 @@ void ABSCharacter::Nudge(const FBSGun& G)
 	Zip = FMath::Min(Zip + K, 1.2f);
 }
 
-void ABSCharacter::MultiHit_Implementation(FVector_NetQuantize At, FVector_NetQuantizeNormal Dir, bool bHead)
+void ABSCharacter::MultiHit_Implementation(FVector_NetQuantize At, FVector_NetQuantizeNormal Dir, bool bHead, ABSCharacter* By)
 {
+	if (ABSKillCam* Cam = ABSKillCam::Get(this)) { Cam->Note(ABSKillCam::Hit, At, By, bHead); }
 	if (ABSFx* Fx = ABSFx::Get(this))
 	{
 		if (!IsSeen())
@@ -1254,6 +1286,23 @@ void ABSCharacter::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	const float Now = GetWorld()->GetTimeSeconds();
+	if (!IsLocallyControlled()) { Scope = Zoomed; }
+	else if (Zoomed != uint8(Scope)) { Zoomed = uint8(Scope); if (!HasAuthority()) { ServerZoom(Zoomed); } }
+	FogT -= Dt;
+	if (FogT <= 0.f)
+	{
+		// cards of smoke can't promise that nothing shows through; this can
+		FogT = 0.06f;
+		const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+		const bool bFog = !bDead && !IsSeen() && Pc && Pc->PlayerCameraManager && ABSSmoke::Veils(GetWorld(), Pc->PlayerCameraManager->GetCameraLocation(), GetActorLocation(), IsCrouched() ? 55.f : 85.f);
+		if (bFog != bFogged)
+		{
+			bFogged = bFog;
+			GetMesh()->SetHiddenInGame(bFog);
+			BodyGun->SetHiddenInGame(bFog);
+			Charge->SetHiddenInGame(bFog);
+		}
+	}
 
 	if (IsLocallyControlled() && !bDead)
 	{
@@ -1282,11 +1331,13 @@ void ABSCharacter::Tick(float Dt)
 		{
 			NextFire = Now;
 		}
-		if (bResume && Now >= NextFire - 0.12f)
+		if (bResume && Now >= NextFire - 0.3f)
 		{
 			bResume = false;
 			Scope = Def().bSniper && Mags[Held] > 0 ? ScopeWas : 0;
 		}
+		if (AimAt > 0.f && Now - AimAt < 0.8f && Def().bSniper) { const float Asked = AimAt; Aim(); if (AimAt > 0.f) { AimAt = Asked; } }
+		else { AimAt = -9.f; }
 		const bool bBusy = UseSince > 0.f;
 		if (ThrowT > 0.f)
 		{
@@ -1352,7 +1403,7 @@ void ABSCharacter::Tick(float Dt)
 		Tag = FMath::Max(0.f, Tag - Dt / 0.45f);
 		GetCharacterMovement()->MaxWalkSpeed = Def().Speed * (1.f - 0.45f * Tag);
 	}
-	Spread = (Def().Base + Mv * Def().Move + (GetCharacterMovement()->IsFalling() ? Def().Air : 0.f) + FMath::Min(Shot, 12.f) * 0.07f) * (IsCrouched() ? 0.7f : 1.f);
+	Spread = (Def().Base + Mv * Def().Move + (GetCharacterMovement()->IsFalling() ? Def().Air : 0.f) + FMath::Min(Shot, 12.f) * 0.04f) * (IsCrouched() ? 0.7f : 1.f);
 	TickView(Dt);
 	TickBody(Dt);
 }
@@ -1399,6 +1450,11 @@ void ABSCharacter::TickView(float Dt)
 		static const FCue Cues[] = {
 			{ BSGuns::Karambit, TEXT("draw"), 0.14f, TEXT("blade_swish"), 0.12f }, { BSGuns::Karambit, TEXT("draw"), 0.36f, TEXT("blade_swish"), 0.12f }, { BSGuns::Karambit, TEXT("draw"), 0.56f, TEXT("foot_gear"), 0.45f },
 			{ BSGuns::Karambit, TEXT("inspect"), 0.4f, TEXT("blade_swish"), 0.09f }, { BSGuns::Karambit, TEXT("inspect"), 0.7f, TEXT("blade_swish"), 0.1f }, { BSGuns::Karambit, TEXT("inspect"), 1.0f, TEXT("blade_swish"), 0.1f }, { BSGuns::Karambit, TEXT("inspect"), 1.38f, TEXT("foot_gear"), 0.45f }, { BSGuns::Karambit, TEXT("inspect"), 2.95f, TEXT("foot_gear"), 0.2f }, { BSGuns::Karambit, TEXT("inspect"), 4.25f, TEXT("blade_swish"), 0.1f }, { BSGuns::Karambit, TEXT("inspect"), 4.58f, TEXT("foot_gear"), 0.45f },
+			{ BSGuns::M9, TEXT("draw"), 0.36f, TEXT("foot_gear"), 0.40f }, { BSGuns::M9, TEXT("inspect"), 0.30f, TEXT("foot_gear"), 0.30f }, { BSGuns::M9, TEXT("inspect"), 1.75f, TEXT("blade_swish"), 0.07f }, { BSGuns::M9, TEXT("inspect"), 1.95f, TEXT("foot_gear"), 0.35f }, { BSGuns::M9, TEXT("inspect"), 3.30f, TEXT("blade_swish"), 0.08f }, { BSGuns::M9, TEXT("inspect"), 4.05f, TEXT("foot_gear"), 0.35f },
+			{ BSGuns::Bowie, TEXT("draw"), 0.34f, TEXT("foot_gear"), 0.45f }, { BSGuns::Bowie, TEXT("inspect"), 0.30f, TEXT("foot_gear"), 0.30f }, { BSGuns::Bowie, TEXT("inspect"), 1.50f, TEXT("blade_swish"), 0.07f }, { BSGuns::Bowie, TEXT("inspect"), 1.70f, TEXT("foot_gear"), 0.35f }, { BSGuns::Bowie, TEXT("inspect"), 3.28f, TEXT("blade_swish"), 0.14f }, { BSGuns::Bowie, TEXT("inspect"), 3.48f, TEXT("blade_swish"), 0.10f }, { BSGuns::Bowie, TEXT("inspect"), 3.74f, TEXT("foot_gear"), 0.80f }, { BSGuns::Bowie, TEXT("inspect"), 3.76f, TEXT("blade_tick"), 0.12f },
+			{ BSGuns::Butterfly, TEXT("draw"), 0.20f, TEXT("blade_tick"), 0.35f }, { BSGuns::Butterfly, TEXT("draw"), 0.30f, TEXT("blade_swish"), 0.10f }, { BSGuns::Butterfly, TEXT("draw"), 0.38f, TEXT("blade_tick"), 0.40f }, { BSGuns::Butterfly, TEXT("draw"), 0.49f, TEXT("blade_tick"), 0.45f }, { BSGuns::Butterfly, TEXT("draw"), 0.60f, TEXT("blade_swish"), 0.10f }, { BSGuns::Butterfly, TEXT("draw"), 0.73f, TEXT("blade_lock"), 0.45f }, { BSGuns::Butterfly, TEXT("inspect"), 0.25f, TEXT("foot_gear"), 0.30f }, { BSGuns::Butterfly, TEXT("inspect"), 1.42f, TEXT("blade_swish"), 0.08f }, { BSGuns::Butterfly, TEXT("inspect"), 1.55f, TEXT("blade_tick"), 0.35f }, { BSGuns::Butterfly, TEXT("inspect"), 1.79f, TEXT("blade_lock"), 0.35f }, { BSGuns::Butterfly, TEXT("inspect"), 1.98f, TEXT("blade_tick"), 0.28f }, { BSGuns::Butterfly, TEXT("inspect"), 2.19f, TEXT("blade_tick"), 0.38f }, { BSGuns::Butterfly, TEXT("inspect"), 2.26f, TEXT("blade_swish"), 0.10f }, { BSGuns::Butterfly, TEXT("inspect"), 2.44f, TEXT("blade_lock"), 0.42f }, { BSGuns::Butterfly, TEXT("inspect"), 2.74f, TEXT("blade_tick"), 0.25f }, { BSGuns::Butterfly, TEXT("inspect"), 2.90f, TEXT("blade_swish"), 0.10f }, { BSGuns::Butterfly, TEXT("inspect"), 3.00f, TEXT("blade_tick"), 0.35f }, { BSGuns::Butterfly, TEXT("inspect"), 3.16f, TEXT("blade_lock"), 0.48f }, { BSGuns::Butterfly, TEXT("inspect"), 3.50f, TEXT("foot_gear"), 0.35f },
+			{ BSGuns::Flip, TEXT("draw"), 0.36f, TEXT("blade_swish"), 0.08f }, { BSGuns::Flip, TEXT("draw"), 0.46f, TEXT("blade_lock"), 0.55f }, { BSGuns::Flip, TEXT("inspect"), 0.25f, TEXT("foot_gear"), 0.30f }, { BSGuns::Flip, TEXT("inspect"), 1.60f, TEXT("foot_gear"), 0.35f }, { BSGuns::Flip, TEXT("inspect"), 3.00f, TEXT("blade_tick"), 0.20f }, { BSGuns::Flip, TEXT("inspect"), 3.21f, TEXT("blade_lock"), 0.35f }, { BSGuns::Flip, TEXT("inspect"), 3.64f, TEXT("blade_swish"), 0.08f }, { BSGuns::Flip, TEXT("inspect"), 3.74f, TEXT("blade_lock"), 0.55f }, { BSGuns::Flip, TEXT("inspect"), 4.00f, TEXT("foot_gear"), 0.30f },
+			{ BSGuns::Stiletto, TEXT("draw"), 0.32f, TEXT("blade_tick"), 0.30f }, { BSGuns::Stiletto, TEXT("draw"), 0.38f, TEXT("blade_lock"), 0.60f }, { BSGuns::Stiletto, TEXT("inspect"), 0.25f, TEXT("foot_gear"), 0.30f }, { BSGuns::Stiletto, TEXT("inspect"), 1.60f, TEXT("foot_gear"), 0.35f }, { BSGuns::Stiletto, TEXT("inspect"), 3.00f, TEXT("blade_tick"), 0.20f }, { BSGuns::Stiletto, TEXT("inspect"), 3.21f, TEXT("blade_lock"), 0.35f }, { BSGuns::Stiletto, TEXT("inspect"), 3.61f, TEXT("blade_tick"), 0.30f }, { BSGuns::Stiletto, TEXT("inspect"), 3.68f, TEXT("blade_lock"), 0.60f }, { BSGuns::Stiletto, TEXT("inspect"), 4.00f, TEXT("foot_gear"), 0.30f },
 			{ BSGuns::Deagle, TEXT("inspect"), 1.74f, TEXT("blade_swish"), 0.08f }, { BSGuns::Deagle, TEXT("inspect"), 2.05f, TEXT("blade_swish"), 0.09f }, { BSGuns::Deagle, TEXT("inspect"), 2.58f, TEXT("foot_gear"), 0.5f },
 			{ -1, TEXT("inspect"), 0.2f, TEXT("foot_gear"), 0.3f }, { -1, TEXT("inspect"), 1.95f, TEXT("foot_gear"), 0.35f }, { -1, TEXT("inspect"), 3.75f, TEXT("foot_gear"), 0.3f } };
 		const float To = Rig->At(), From = To < CueT || Rig->Clip() != CueOf ? -1.f : CueT;
@@ -1527,9 +1583,9 @@ void ABSCharacter::TickView(float Dt)
 	Pattern(Shot, RP, RY);
 	Camera->SetWorldRotation(FRotator(FMath::Clamp(float(FRotator::NormalizeAxis(Look.Pitch)) + RP * 0.5f + Punch.Pitch, -89.f, 89.f), Look.Yaw + RY * 0.5f + Punch.Yaw, Jolt.X * 0.2f + Roll));
 
-	// the scope closes in over a few frames
+	// the scope is there at once: a lens that takes its time feels like a late mouse
 	const float Lens = Scope == 1 ? 54.f : Scope == 2 ? 21.2f : UBSAssets::Get(this) ? UBSAssets::Get(this)->FovWide() : 102.5f;
-	LensNow = LensNow <= 0.f || FMath::Abs(LensNow - Lens) < 0.2f ? Lens : FMath::Lerp(LensNow, Lens, 1.f - FMath::Exp(-Dt * 38.f));
+	LensNow = LensNow <= 0.f || FMath::Abs(LensNow - Lens) < 0.2f || Scope ? Lens : FMath::Lerp(LensNow, Lens, 1.f - FMath::Exp(-Dt * 38.f));
 	Camera->SetFieldOfView(LensNow - Zip * 0.9f);
 	Rig->Hold(bHands ? UBSRig::Work : int32(Held), IsCT());
 	Rig->Show(Scope == 0);
@@ -1628,6 +1684,15 @@ void ABSCharacter::TickBody(float Dt)
 		const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
 		M.Busy = Gs ? FMath::Max(0.f, Gs->Clock() - UseSince) : 0.f;
 		M.bPlant = Team == 0;
+	}
+	M.Daze = Dazed();
+	if (!bMine && Def().Slot == 1 && !M.bBusy)
+	{
+		// the barrel doesn't go through a wall he stands against
+		FHitResult Wl;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(BSBarrel), false, this);
+		const FVector O = GetActorLocation() + FVector(0.f, 0.f, IsCrouched() ? 15.f : 48.f), D = LookRot().Vector();
+		M.Wall = GetWorld()->LineTraceSingleByObjectType(Wl, O, O + D * 100.f, FCollisionObjectQueryParams(ECC_WorldStatic), Q) ? FMath::Clamp((98.f - float(Wl.Distance)) / 40.f, 0.f, 1.f) : 0.f;
 	}
 	M.Reload = bReloading && Def().Reload > 0.f ? FMath::Min(1.f, ReloadT / Def().Reload) : -1.f;
 	An->Drive(As, M, Dt);

@@ -50,9 +50,11 @@ public:
 
 private:
 	struct FClip { int32 Frames = 0; TArray<FVector3f> Scale; TArray<FVector3f> Pos; TArray<FQuat4f> Rot; TArray<FVector3f> PPos; TArray<FQuat4f> PRot; TArray<uint8> PVis; };
-	struct FSet { TArray<FString> Parts; TMap<FName, FClip> Clips; };
+	struct FSet { TArray<FString> Parts; TMap<FName, FClip> Clips; float Size = 1.f; };
 	static TSharedPtr<FSet> Load(int32 Item);
 	static TArray<FName> Bones;
+	static TSet<FString>& Seen();
+	void Dress();
 	void Pose(const FClip& C, float Frame, float Mix);
 
 	UPROPERTY() TObjectPtr<UPoseableMeshComponent> Arms;

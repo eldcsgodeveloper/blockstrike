@@ -4,17 +4,19 @@
 
 struct FBSMap;
 
-/** Three bots with names who remember how the people here play: where they wait, where they go, where they kill from. Kept in BSSave::Folder()/Rivals.json on the host's PC. */
+/** Four bots with names who remember how the people here play: where they wait, where they go, where they kill from. Kept in BSSave::Folder()/Rivals.json on the host's PC. */
 class FBSRivals
 {
 public:
-	enum { Vex, Marrow, Tallow, Num };
+	enum { Vex, Marrow, Tallow, Sable, Num };
 	static const TCHAR* Name(int32 I);
 	/** What he carries: weapon=finish. */
 	static TArray<FString> Kit(int32 I);
 	static int32 Gun(int32 I, uint8 Team);
 	static int32 Knife(int32 I);
 
+	/** The file: the four have their own memory, every other bot shares one. */
+	FString File = TEXT("Rivals.json");
 	void Load();
 	void Save() const;
 	/** People against them, matches. */

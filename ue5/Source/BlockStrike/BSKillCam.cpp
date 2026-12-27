@@ -1,4 +1,6 @@
 #include "BSKillCam.h"
+#include "BSWorld.h"
+#include "BSNade.h"
 #include "BSAnim.h"
 #include "BSAssets.h"
 #include "BSCharacter.h"
@@ -37,7 +39,7 @@ ABSPuppet::ABSPuppet()
 	Camera->bEnableFirstPersonFieldOfView = true;
 	Camera->FirstPersonFieldOfView = 91.5f;
 	Camera->bEnableFirstPersonScale = true;
-	Camera->FirstPersonScale = 0.4f;
+	Camera->FirstPersonScale = 0.28f; // small and close to the eye, so the longest barrel ends inside the soldier and not in the wall
 	Rig = CreateDefaultSubobject<UBSRig>(TEXT("Rig"));
 	Rig->SetupAttachment(Camera);
 	Rig->SetRelativeRotation(FRotator(0.f, 90.f, 0.f));
@@ -128,6 +130,17 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 		if (T0 < 0.34f && DownT >= 0.34f) { An->Fall(As->Clip(M.Team == 1, TEXT("dieF")), 0.42f); }
 		return;
 	}
+	if (M.bGround && V.Size2D() > 380.f && (StepT -= Dt) <= 0.f)
+	{
+		StepT = 0.36f;
+		const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+		const TSharedPtr<FBSMap> Mp = Gs ? Gs->Map() : nullptr;
+		As->Play(this, TEXT("foot_") + (Mp.IsValid() ? Mp->Ground(M.P) : FString(TEXT("stone"))), M.P, bEyes ? 0.24f : 0.75f, bEyes, 2600.f);
+	}
+	const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+	const bool bFog = !bEyes && Pc && Pc->PlayerCameraManager && ABSSmoke::Veils(GetWorld(), Pc->PlayerCameraManager->GetCameraLocation(), M.P + FVector(0.f, 0.f, 90.f), 85.f);
+	Body->SetHiddenInGame(bFog);
+	Gun->SetHiddenInGame(bFog);
 	ReloadT = M.bReload ? ReloadT + Dt : 0.f;
 	FBSMotion X;
 	X.bCT = M.Team == 1; X.bGround = M.bGround; X.bCrouch = M.bCrouch; X.bBusy = M.bBusy;
@@ -135,6 +148,7 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 	X.Busy = BusyT; X.bPlant = M.Team == 0;
 	X.Pitch = float(FRotator::NormalizeAxis(M.Look.Pitch)); X.Yaw = float(M.Look.Yaw);
 	X.Vel = V;
+	X.Daze = M.Daze;
 	X.Item = FMath::Min<int32>(M.Held, BSGuns::Num - 1);
 	X.Reload = M.bReload && G.Reload > 0.f ? FMath::Min(1.f, ReloadT / G.Reload) : -1.f;
 	An->Drive(As, X, Dt);
@@ -178,6 +192,11 @@ ABSKillCam* ABSKillCam::Get(const UObject* Context)
 		return *It;
 	}
 	return W->SpawnActor<ABSKillCam>();
+}
+
+void ABSKillCam::Note(ENote What, const FVector& P, ABSCharacter* By, bool bHead)
+{
+	if (!bOn) { Events.Add({ float(GetWorld()->GetTimeSeconds()), What, P, By, bHead }); }
 }
 
 void ABSKillCam::Kill(ABSCharacter* By, ABSCharacter* Victim)
@@ -229,6 +248,9 @@ void ABSKillCam::Stop()
 		}
 	}
 	Tape.Reset();
+	Events.Reset();
+	Scope = 0;
+	Glare = Mark = 0.f;
 }
 
 void ABSKillCam::Tick(float Dt)
@@ -258,6 +280,7 @@ void ABSKillCam::Tick(float Dt)
 				M.Team = It->Team;
 				M.Shots = It->ShotCount;
 				M.Scope = uint8(It->Scope);
+				M.Glare = It->Glare(); M.Daze = It->Dazed();
 				M.bCrouch = It->IsCrouched(); M.bBusy = It->UseSince > 0.f;
 				M.bDead = It->bDead;
 				M.bGround = It->GetCharacterMovement()->IsMovingOnGround();
@@ -267,6 +290,10 @@ void ABSKillCam::Tick(float Dt)
 			while (Tape.Num() && Now - Tape[0].T > 7.f)
 			{
 				Tape.RemoveAt(0);
+			}
+			while (Events.Num() && Now - Events[0].T > 7.f)
+			{
+				Events.RemoveAt(0);
 			}
 		}
 		if (bWait)
@@ -283,7 +310,24 @@ void ABSKillCam::Tick(float Dt)
 		}
 		return;
 	}
+	const float From = At;
 	At += Dt;
+	Mark = FMath::Max(0.f, Mark - Dt);
+	for (const FEvent& E : Events)
+	{
+		if (E.T <= From || E.T > At) { continue; }
+		UBSAssets* As = UBSAssets::Get(this);
+		ABSFx* Fx = ABSFx::Get(this);
+		if (!As || !Fx) { break; }
+		if (E.What == Hit)
+		{
+			Fx->Blood(E.At, E.By.IsValid() ? (E.At - E.By->GetActorLocation()).GetSafeNormal() : FVector::ForwardVector, E.bHead);
+			if (E.By == Star) { Mark = 0.2f; bMarkHead = E.bHead; As->Play(this, E.bHead ? TEXT("body_head") : TEXT("body_hit"), FVector::ZeroVector, E.bHead ? 0.8f : 0.4f, true); }
+		}
+		else if (E.What == Pop) { Fx->FlashPop(E.At); As->Play(this, TEXT("big_flash"), E.At, 0.9f, false, 8000.f); }
+		else if (E.What == He) { Fx->HeBlast(E.At); As->Play(this, TEXT("big_he"), E.At, 0.9f, false, 9000.f); }
+		else { As->Play(this, TEXT("nade_smoke"), E.At, 0.8f, false, 3000.f); }
+	}
 	if (At >= Until || !Star.IsValid() || Gs->Phase == EBSPhase::Freeze || Tape.Num() < 2)
 	{
 		Stop();
@@ -320,6 +364,7 @@ void ABSKillCam::Tick(float Dt)
 			Now_.Shots = K > 0.5f ? N->Shots : M.Shots;
 		}
 		const bool bEyes = M.Who == Star;
+		if (bEyes) { Scope = M.Scope; Glare = N ? FMath::Lerp(M.Glare, N->Glare, K) : M.Glare; }
 		P->Set(Now_, V, Dt, bEyes);
 		if (bEyes && Pc->GetViewTarget() != P.Get())
 		{

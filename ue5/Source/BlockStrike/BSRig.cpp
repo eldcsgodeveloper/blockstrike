@@ -56,6 +56,8 @@ TSharedPtr<UBSRig::FSet> UBSRig::Load(int32 Item)
 	{
 		S->Parts.Add(V->AsString());
 	}
+	double Size = 1.;
+	S->Size = (*J)->TryGetNumberField(TEXT("scale"), Size) ? float(Size) : 1.f;
 	const int32 Nb = Bones.Num(), Np = S->Parts.Num();
 	for (const auto& P : (*J)->GetObjectField(TEXT("clips"))->Values)
 	{
@@ -252,6 +254,7 @@ void UBSRig::Hold(int32 InItem, bool bCT)
 	for (int32 I = 0; I < Parts.Num(); ++I)
 	{
 		Parts[I]->SetStaticMesh(Set->Parts.IsValidIndex(I) ? As->Mesh(Set->Parts[I]) : nullptr);
+		Parts[I]->SetRelativeScale3D(FVector(Set->Size));
 	}
 	for (UStaticMeshComponent* C : Parts) { if (C && Item == Work) { C->EmptyOverrideMaterials(); } }
 	Paint(Worn);
@@ -355,7 +358,24 @@ void UBSRig::Glove(const FString& Finish)
 		}
 		Fitting->SetMaterial(I, D);
 	}
-	if (Fitting) { Fitting->PrecachePSOs(); }
+	if (Fitting)
+	{
+		// worn before in this session: on at once, without a moment of plain gloves at every new round
+		if (Seen().Contains(Key)) { Dress(); } else { Fitting->PrecachePSOs(); }
+	}
+}
+
+TSet<FString>& UBSRig::Seen()
+{
+	static TSet<FString> S;
+	return S;
+}
+
+void UBSRig::Dress()
+{
+	for (int32 I = 0; I < Fitting->GetNumMaterials(); ++I) { Arms->SetMaterial(I, Fitting->GetMaterial(I)); }
+	Fitting = nullptr;
+	Seen().Add(Gloves);
 }
 
 void UBSRig::Play(FName Clip, float Rate)
@@ -394,11 +414,7 @@ void UBSRig::Step(float Dt)
 	{
 		return;
 	}
-	if (Fitting && !Fitting->IsPSOPrecaching())
-	{
-		for (int32 I = 0; I < Fitting->GetNumMaterials(); ++I) { Arms->SetMaterial(I, Fitting->GetMaterial(I)); }
-		Fitting = nullptr;
-	}
+	if (Fitting && !Fitting->IsPSOPrecaching()) { Dress(); }
 	const FClip* C = Now.IsNone() ? nullptr : Set->Clips.Find(Now);
 	if (C)
 	{

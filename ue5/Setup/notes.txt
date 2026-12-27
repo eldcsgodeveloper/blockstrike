@@ -1,1 +1,1 @@
-Skins show again: in the loadout, from cases and in your hands.
+Joining by code works. A lobby first, 4v4, smarter bots, smoke that hides, new sprays, buying only at the start of a round.

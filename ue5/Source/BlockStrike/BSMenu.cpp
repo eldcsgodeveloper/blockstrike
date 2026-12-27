@@ -474,24 +474,25 @@ void SBSMenu::Construct(const FArguments& Args)
 
 	TArray<SBSTabs::FTab> Pages;
 	auto Page_ = [&Pages](const TCHAR* Text, int32 Id) { SBSTabs::FTab T; T.Text = Text; T.Id = Id; Pages.Add(T); };
-	if (bIn) { Page_(TEXT("RESUME"), -2); } else { Page_(TEXT("PLAY"), Play); }
+	const bool bLob = As && As->bLobby && !bIn;
+	if (bIn) { Page_(TEXT("RESUME"), -2); } else { Page_(bLob ? TEXT("LOBBY") : TEXT("PLAY"), Play); }
 	Page_(TEXT("LOADOUT"), Loadout);
-	if (bIn) { Page_(TEXT("MARKET"), Market); } else { Page_(TEXT("STORE"), Store); Page_(TEXT("CHALLENGES"), Challenges); Page_(TEXT("ONLINE"), Online); }
+	if (bIn) { Page_(TEXT("MARKET"), Market); } else { Page_(TEXT("STORE"), Store); Page_(TEXT("CHALLENGES"), Challenges); if (!bLob) { Page_(TEXT("ONLINE"), Online); } }
 	Page_(TEXT("SETTINGS"), Settings);
-	Page_(bIn ? TEXT("LEAVE MATCH") : TEXT("QUIT"), -3);
-	TSharedRef<SWidget> Nav = SNew(SBSTabs).Tabs(Pages).On([this]() { return Tab; }).Do([this, bIn](int32 T)
+	Page_(bIn ? TEXT("LEAVE MATCH") : bLob ? TEXT("LEAVE LOBBY") : TEXT("QUIT"), -3);
+	TSharedRef<SWidget> Nav = SNew(SBSTabs).Tabs(Pages).On([this]() { return Tab; }).Do([this, bIn, bLob](int32 T)
 	{
 		if (T == -2) { Click(); if (Owner.IsValid()) { Owner->ToggleMenu(false); } return; }
 		if (T >= 0) { if (Tab != T || !Case.IsEmpty()) { Click(TEXT("ui_switch")); Case.Empty(); Go(T); } return; }
 		Click();
 		UBSAssets* X = UBSAssets::Get(Owner.Get());
-		if (!bIn || !X)
+		if ((!bIn && !bLob) || !X)
 		{
 			UKismetSystemLibrary::QuitGame(Owner.Get(), Owner.Get(), EQuitPreference::Quit, false);
 			return;
 		}
-		X->bInMatch = false;
-		X->bHosting = false;
+		X->bInMatch = X->bHosting = X->bLobby = false;
+		X->LastProblem.Empty();
 		if (UBSOnline* On = UBSOnline::Get(Owner.Get()))
 		{
 			On->StopHosting();
@@ -499,7 +500,7 @@ void SBSMenu::Construct(const FArguments& Args)
 		UGameplayStatics::OpenLevel(Owner.Get(), TEXT("/Game/BS/Maps/Arena"));
 	});
 	TSharedRef<SVerticalBox> News = SNew(SVerticalBox).Visibility_Lambda([this]() { return Tab == Play ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; });
-	if (!bIn)
+	if (!bIn && !bLob)
 	{
 		// a newer version: one press fetches it, and the bar fills as it goes
 		auto Up = [this]() { return UBSUpdate::Get(Owner.Get()); };
@@ -533,7 +534,7 @@ void SBSMenu::Construct(const FArguments& Args)
 		];
 	}
 	const UBSOnline* Epic = UBSOnline::Get(Owner.Get());
-	if (bIn && As->bHosting && (!Epic || Epic->bDirect || !const_cast<UBSOnline*>(Epic)->HasKeys()))
+	if ((bIn || bLob) && As->bHosting && (!Epic || Epic->bDirect || !const_cast<UBSOnline*>(Epic)->HasKeys()))
 	{
 		FindMyAddress();
 	}
@@ -561,7 +562,7 @@ void SBSMenu::Construct(const FArguments& Args)
 				})
 			]
 			+ SOverlay::Slot()[SNew(SBSDraw).Do([this](FBSPen& P) { P.Ramp(0.f, 98.f, P.S.X, 1.f, BSHex(0xe3dfd3, 0.16f), BSHex(0xe3dfd3, 0.02f), true); })]
-			+ SOverlay::Slot().VAlign(VAlign_Top).Padding(320.f, 22.f, 56.f, 0.f)[SAssignNew(Bar_, SBox)[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Nav] + SHorizontalBox::Slot().FillWidth(1.f)[SNew(SSpacer)] + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[bIn && As->bHosting ? Code() : Top()]]]
+			+ SOverlay::Slot().VAlign(VAlign_Top).Padding(320.f, 22.f, 56.f, 0.f)[SAssignNew(Bar_, SBox)[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Nav] + SHorizontalBox::Slot().FillWidth(1.f)[SNew(SSpacer)] + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[(bIn || bLob) && As->bHosting ? Code() : Top()]]]
 			+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f, 124.f, 56.f, 0.f)[News]
 			+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill).Padding(TAttribute<FMargin>::CreateLambda([this]() { return Tab == Play ? FMargin(56.f, 112.f, 56.f, 48.f) : FMargin(168.f, 128.f, 152.f, 28.f); }))
 			[
@@ -745,6 +746,39 @@ void SBSMenu::Shut()
 
 // ---------------------------------------------------------------- play
 
+/** In somebody else's lobby: he chooses. */
+bool SBSMenu::Guest() const
+{
+	const UBSAssets* X = UBSAssets::Get(Owner.Get());
+	return X && X->bLobby && !X->bHosting;
+}
+
+/** Who is in the lobby, and who is ready. */
+SBSMenu::W SBSMenu::People()
+{
+	return SNew(SBox).HeightOverride(8.f * 32.f)
+	[
+		SNew(SBSDraw).Do([this](FBSPen& P)
+		{
+			const ABSGameState* Gs = Owner.IsValid() ? Owner->GetWorld()->GetGameState<ABSGameState>() : nullptr;
+			P.Box(0.f, 0.f, P.S.X, P.S.Y, Glass);
+			P.Next();
+			TArray<const ABSPlayerState*> L;
+			if (Gs) { for (const APlayerState* Q : Gs->PlayerArray) { const ABSPlayerState* S = Cast<ABSPlayerState>(Q); if (S && !S->IsABot()) { L.Add(S); } } }
+			L.StableSort([](const ABSPlayerState& A, const ABSPlayerState& B) { return A.bHost && !B.bHost; });
+			for (int32 I = 0; I < 8; ++I)
+			{
+				const float Y = I * 32.f;
+				if (I) { P.Box(16.f, Y, P.S.X - 32.f, 1.f, BSHex(0xffffff, 0.07f)); }
+				if (!L.IsValidIndex(I)) { P.Say(TEXT("Open"), 18.f, Y + 5.f, Get(16.f, B4), BSHex(0x6d6b62)); continue; }
+				P.Say(L[I]->GetPlayerName(), 18.f, Y + 4.f, Get(18.f, C6, 30), Bright);
+				if (L[I]->bHost) { P.Say(TEXT("HOST"), 236.f, Y + 8.f, Get(13.f, C5, 100), Soft); }
+				P.Say(L[I]->bReady ? TEXT("READY") : TEXT("NOT READY"), P.S.X - 112.f, Y + 6.f, Get(16.f, C6, 60), L[I]->bReady ? SandHot : BSHex(0x8d8a7e));
+			}
+		})
+	];
+}
+
 SBSMenu::W SBSMenu::PagePlay()
 {
 	UBSAssets* As = UBSAssets::Get(Owner.Get());
@@ -754,8 +788,8 @@ SBSMenu::W SBSMenu::PagePlay()
 	const FString Told = Rv.Won + Rv.Lost ? FString::Printf(TEXT("You %d, them %d"), Rv.Won, Rv.Lost) : FString(TEXT("They remember how you play"));
 	TArray<SBSModes::FMode> Modes;
 	auto Mode = [&Modes](const TCHAR* Name, const FString& What, int32 Id) { SBSModes::FMode M; M.Name = Name; M.What = What; M.Id = Id; Modes.Add(M); };
-	Mode(TEXT("RANKED"), TEXT("3v3, first to 8"), UBSAssets::Ranked);
-	Mode(TEXT("CASUAL"), TEXT("3v3, not rated"), UBSAssets::Casual);
+	Mode(TEXT("RANKED"), TEXT("4v4, first to 8"), UBSAssets::Ranked);
+	Mode(TEXT("CASUAL"), TEXT("4v4, not rated"), UBSAssets::Casual);
 	Mode(TEXT("RIVALS"), Told, UBSAssets::Rivals);
 	Mode(TEXT("KILL HOUSE"), TEXT("Co-op waves"), UBSAssets::House);
 	Mode(TEXT("DEATHMATCH"), TEXT("5 minutes"), UBSAssets::Deathmatch);
@@ -768,7 +802,7 @@ SBSMenu::W SBSMenu::PagePlay()
 	[
 		SNew(SBox).WidthOverride(Wide).HeightOverride(248.f).Clipping(EWidgetClipping::ClipToBounds)
 		[
-			SNew(SBSPress).Hot(FLinearColor::Transparent).Do([this, bHouse]() { if (!bHouse) { Click(); bMaps = !bMaps; } })
+			SNew(SBSPress).Hot(FLinearColor::Transparent).Do([this, bHouse]() { if (!bHouse && !Guest()) { Click(); bMaps = !bMaps; } })
 			.Back([Pic, bHouse](FBSPen& P, float Heat) { const float K = 1.f + (bHouse ? 0.f : 0.05f * Heat); P.Pic(Pic, P.S.X * (1.f - K) * 0.5f, P.S.Y * (1.f - K) * 0.5f, P.S.X * K, P.S.Y * K); P.Next(); P.Ramp(0.f, P.S.Y * 0.45f, P.S.X, P.S.Y * 0.55f, BSHex(0x050607, 0.f), BSHex(0x050607, 0.86f), false); })
 			.Front([bHouse, Place](FBSPen& P, float Heat)
 			{
@@ -796,7 +830,7 @@ SBSMenu::W SBSMenu::PagePlay()
 				SNew(SBox).HeightOverride(48.f)
 				[
 					SNew(SBSPress).HAlign(HAlign_Center).VAlign(VAlign_Center).Lit(BSHex(0xffffff, 0.08f)).On_Lambda([this, I]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->Level == I; })
-					.Do([this, I]() { Click(); if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Level = I; } })
+					.Do([this, I]() { if (Guest()) { return; } Click(); if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Level = I; Owner->ShowMap(); } })
 					.Front([this, I](FBSPen& P, float) { const UBSAssets* X = UBSAssets::Get(Owner.Get()); if (X && X->Level == I) { P.Slash(26.f, P.S.Y - 3.f, P.S.X - 26.f, P.S.Y - 8.f, 2.4f, SandHot); } })
 					[Say(Names[I], Get(18.f, C6, 60), Ink)]
 				]
@@ -804,12 +838,15 @@ SBSMenu::W SBSMenu::PagePlay()
 		}
 		Right->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[SNew(SBox).WidthOverride(Wide)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Glass).Padding(0.f)[Bots]]];
 	}
+	const bool bLob = As && As->bLobby;
+	auto Set = [this]() { const ABSPlayerState* S = Owner.IsValid() ? Owner->GetPlayerState<ABSPlayerState>() : nullptr; return S && S->bReady; };
+	if (bLob) { Right->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[SNew(SBox).WidthOverride(Wide)[People()]]; }
 	Right->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 	[
 		SNew(SBox).WidthOverride(Wide).HeightOverride(104.f).Clipping(EWidgetClipping::ClipToBounds)
 		[
 			SNew(SBSPress).Base(Sand).Hot(SandHot).HAlign(HAlign_Center).VAlign(VAlign_Center)
-			.Do([this]() { if (CutT < 0.f) { Click(TEXT("ui_cut")); CutT = 0.f; } })
+			.Do([this, bLob, Set]() { if (bLob) { Click(TEXT("ui_switch")); if (Owner.IsValid()) { Owner->ServerReady(!Set()); } } else if (CutT < 0.f) { Click(TEXT("ui_cut")); CutT = 0.f; } })
 			.Front([this](FBSPen& P, float Heat)
 			{
 				// light runs over it now and then, always along the same slope
@@ -817,7 +854,13 @@ SBSMenu::W SBSMenu::PagePlay()
 				if (T < 1.f) { const float X = FMath::Lerp(-120.f, P.S.X + 120.f, T); for (int32 I = 0; I < 5; ++I) { P.Slash(X - 26.f + I * 9.f, P.S.Y + 20.f, X + 26.f + I * 9.f, -20.f, 10.f, BSHex(0xffffff, 0.055f)); } }
 				P.Frame(0.f, 0.f, P.S.X, P.S.Y, 2.f, BSHex(0xfff0cf, 0.25f + 0.55f * Heat));
 			})
-			[Say(TEXT("PLAY"), Get(52.f, C7, 160), Night)]
+			[
+				bLob ? StaticCastSharedRef<SWidget>(SNew(STextBlock).Font(Get(44.f, C7, 120)).ColorAndOpacity(Night).Text_Lambda([this, Set]()
+				{
+					const ABSGameState* Gs = Owner.IsValid() ? Owner->GetWorld()->GetGameState<ABSGameState>() : nullptr;
+					return FText::FromString(Gs && Gs->EndsAt > 0.f ? FString::Printf(TEXT("STARTING %d"), FMath::Max(1, FMath::CeilToInt32(Gs->EndsAt - Gs->Clock()))) : FString(Set() ? TEXT("WAITING") : TEXT("READY")));
+				})) : Say(TEXT("PLAY"), Get(52.f, C7, 160), Night)
+			]
 		]
 	];
 	TSharedRef<SHorizontalBox> Foot = SNew(SHorizontalBox)
@@ -827,11 +870,12 @@ SBSMenu::W SBSMenu::PagePlay()
 			.Do([this](int32 Id)
 			{
 				UBSAssets* X = UBSAssets::Get(Owner.Get());
-				if (!X || X->PlayMode == Id) { return; }
+				if (!X || X->PlayMode == Id || Guest()) { return; }
 				Click(TEXT("ui_switch"));
 				X->PlayMode = Id;
 				if (Id == UBSAssets::Ranked && !FBSMap::IsRanked(X->MapId)) { X->MapId = TEXT("dunes"); Owner->ShowMap(); }
 				if (Id == UBSAssets::Rivals && X->MapId == TEXT("duel")) { X->MapId = TEXT("dunes"); Owner->ShowMap(); }
+				if (X->bLobby) { Owner->ShowMap(); }
 				Go(Play);
 			})
 		]
@@ -884,16 +928,13 @@ SBSMenu::W SBSMenu::PageOnline()
 {
 	FString Last;
 	GConfig->GetString(TEXT("BlockStrike"), TEXT("LastAddress"), Last, BSSave::Ini());
-	const UBSAssets* As = UBSAssets::Get(Owner.Get());
-	const FBSMap::FEntry* M = As ? FBSMap::Find(As->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : As->MapId) : nullptr;
-	static const TCHAR* Modes[] = { TEXT("Ranked"), TEXT("Casual"), TEXT("Deathmatch"), TEXT("Kill House"), TEXT("Rivals") };
 	auto Plate_ = [](W In) { return SNew(SBox).HeightOverride(270.f)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x111315, 0.92f)).Padding(FMargin(30.f, 26.f))[In]]; };
 	TArray<W> Two;
 	Two.Add(Plate_(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Host"), Get(32.f, C6, 10), Ink)]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Say(TEXT("Friends join with a six-letter code."), Get(16.f, B4), Soft)]
-		+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Center)[Say(FString::Printf(TEXT("%s,  %s"), As ? Modes[FMath::Clamp(As->PlayMode, 0, 4)] : TEXT(""), M ? M->Name : TEXT("")), Get(22.f, C6, 20), Sand)]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Host a match"), [this]() { Start(true); }, true, 230.f, 52.f)]));
+		+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Center)[Say(TEXT("Choose map and mode in the lobby."), Get(16.f, B4), Soft)]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Open a lobby"), [this]() { Start(true); }, true, 230.f, 52.f)]));
 	Two.Add(Plate_(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Join"), Get(32.f, C6, 10), Ink)]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Say(TEXT("Type the code your friend sent you."), Get(16.f, B4), Soft)]
@@ -933,7 +974,13 @@ SBSMenu::W SBSMenu::PageLoadout()
 	auto Pick = [this](int32 I)
 	{
 		Slot = UBSProfile::WeaponKey(I);
-		if (Owner.IsValid() && BSGuns::List[I].Slot != 2)
+		if (Owner.IsValid() && BSGuns::List[I].Slot == 3)
+		{
+			Owner->Knives[KnifeSide] = I;
+			Owner->SaveMouse();
+			Owner->SendWorn();
+		}
+		else if (Owner.IsValid() && BSGuns::List[I].Slot != 2)
 		{
 			Owner->Choose(I);
 			Owner->SendWorn();
@@ -950,19 +997,28 @@ SBSMenu::W SBSMenu::PageLoadout()
 		{
 			continue;
 		}
-		const bool bAlt = I == BSGuns::G3 || I == BSGuns::G36 || I == BSGuns::R700, bCarry = BSGuns::List[I].Slot == 2 || Pc->Rifle == I || Pc->Knife == I;
+		const bool bAlt = I == BSGuns::G3 || I == BSGuns::G36 || I == BSGuns::R700, bCarry = BSGuns::List[I].Slot == 2 || Pc->Rifle == I || (bKnife && Pc->Knives[KnifeSide] == I);
 		FItem T;
 		T.Pic = I == BSGuns::G3 ? TEXT("ak_g3") : I == BSGuns::G36 ? TEXT("m4_36") : I == BSGuns::R700 ? TEXT("awp_r7") : Worn.IsEmpty() ? TEXT("def_") + Key : Plain(Worn);
 		T.Kicker = bKnife ? TEXT("Knife") : BSGuns::List[I].Slot == 2 ? TEXT("Pistol") : Key == TEXT("awp") ? TEXT("Sniper rifle") : TEXT("Rifle");
 		T.Name = BSGuns::List[I].Name;
 		T.bOn = bCarry;
-		T.Badge = bCarry ? (bKnife || bGun ? TEXT("Carried") : TEXT("")) : TEXT("");
+		T.Badge = bKnife ? (Pc->Knives[0] == I ? (Pc->Knives[1] == I ? TEXT("CT + T") : TEXT("T")) : Pc->Knives[1] == I ? TEXT("CT") : TEXT("")) : bCarry && bGun ? TEXT("Carried") : TEXT("");
 		T.Tint = Tint(Worn);
 		T.High = 78.f;
 		if (bAlt && Worn.IsEmpty()) { T.Tint = None; }
 		(bKnife ? Knives : Guns).Add(Item(T, [Pick, I]() { Pick(I); }));
 	}
 
+	auto Side_ = [this](int32 I) -> TSharedRef<SWidget>
+	{
+		return SNew(SBox).HeightOverride(30.f).WidthOverride(54.f)
+		[
+			SNew(SBSPress).Base(BSHex(0x0a0b0c, 0.6f)).HAlign(HAlign_Center).VAlign(VAlign_Center).Lit(BSFade(Sand, 0.2f)).On_Lambda([this, I]() { return KnifeSide == I; }).Do([this, I]() { Click(); KnifeSide = I; if (Owner.IsValid() && Slot != TEXT("ak")) { Slot = UBSProfile::WeaponKey(Owner->Knives[I]); } Go(Loadout); })
+			.Front([this, I](FBSPen& Q, float) { if (KnifeSide == I) { Q.Frame(0.f, 0.f, Q.S.X, Q.S.Y, 1.f, BSFade(Sand, 0.7f)); } })
+			[Say(I ? TEXT("CT") : TEXT("T"), Get(16.f, C6, 40), KnifeSide == I ? Bright : Soft)]
+		];
+	};
 	TSharedRef<SHorizontalBox> Chips = SNew(SHorizontalBox);
 	for (const FSlotRow& R : Slots)
 	{
@@ -970,7 +1026,7 @@ SBSMenu::W SBSMenu::PageLoadout()
 		if (Key == TEXT("m9") || Key == TEXT("butterfly") || Key == TEXT("flip") || Key == TEXT("stiletto") || Key == TEXT("bowie") || Key == TEXT("karambit"))
 		{
 			// one chip for the knife in hand
-			if (UBSProfile::WeaponKey(Pc->Knife) != Key) { continue; }
+			if (UBSProfile::WeaponKey(Pc->Knives[KnifeSide]) != Key) { continue; }
 		}
 		Chips->AddSlot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
 		[
@@ -1026,7 +1082,7 @@ SBSMenu::W SBSMenu::PageLoadout()
 	int32 Shown = -1;
 	for (int32 I = 0; I < BSGuns::HE; ++I)
 	{
-		if (UBSProfile::WeaponKey(I) == Slot && (Shown < 0 || Pc->Rifle == I || Pc->Knife == I))
+		if (UBSProfile::WeaponKey(I) == Slot && (Shown < 0 || Pc->Rifle == I))
 		{
 			Shown = I;
 		}
@@ -1063,7 +1119,7 @@ SBSMenu::W SBSMenu::PageLoadout()
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()[Small(TEXT("Guns"))]
 					+ SVerticalBox::Slot().AutoHeight()[Grid(Guns, 7, 8.f)]
-					+ SVerticalBox::Slot().AutoHeight()[Small(TEXT("Knife"))]
+					+ SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Small(TEXT("Knife for"))] + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.f, 8.f, 6.f, 0.f)[Side_(1)] + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 8.f, 0.f, 0.f)[Side_(0)]]
 					+ SVerticalBox::Slot().AutoHeight()[Grid(Knives, 7, 8.f)]
 					+ SVerticalBox::Slot().AutoHeight()[Small(TEXT("Finishes"))]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 12.f)[Chips]
@@ -1898,14 +1954,16 @@ void SBSMenu::Start(bool bHost)
 	{
 		if (UBSAssets* X = UBSAssets::Get(Who.Get()))
 		{
-			X->bInMatch = true;
-			X->bHosting = bHost;
+			X->bInMatch = !bHost; // a host waits in the lobby first
+			X->bHosting = X->bLobby = bHost;
+			X->MenuTab = Play;
 			X->LastProblem.Empty();
 			GConfig->SetString(TEXT("BlockStrike"), TEXT("Map"), *X->MapId, BSSave::Ini());
 			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Mode"), X->PlayMode, BSSave::Ini());
 			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Level"), X->Level, BSSave::Ini());
 			GConfig->Flush(false, BSSave::Ini());
-			UGameplayStatics::OpenLevel(Who.Get(), TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + (X->PlayMode == UBSAssets::House ? FString(TEXT("killhouse")) : X->MapId) + (X->PlayMode == UBSAssets::Deathmatch ? FString(TEXT("?bsmode=dm")) : X->PlayMode == UBSAssets::Rivals ? FString(TEXT("?bsmode=rivals")) : X->PlayMode == UBSAssets::Ranked ? FString::Printf(TEXT("?bsrank=%d"), UBSProfile::Get(Who.Get()) ? UBSProfile::Get(Who.Get())->Mmr : 1000) : FString()) + FString::Printf(TEXT("?bslevel=%d"), X->Level) + (!bHost ? TEXT("") : bEpic ? TEXT("?listen") : TEXT("?listen?bUseIPSockets")));
+const UBSProfile* P = UBSProfile::Get(Who.Get());
+			UGameplayStatics::OpenLevel(Who.Get(), TEXT("/Game/BS/Maps/Arena"), true, X->Options(P ? P->Mmr : 1000) + (!bHost ? TEXT("") : bEpic ? TEXT("?bslobby=1?listen") : TEXT("?bslobby=1?listen?bUseIPSockets")));
 		}
 	};
 	UBSOnline* On = UBSOnline::Get(Owner.Get());
@@ -1936,8 +1994,9 @@ void SBSMenu::Join()
 		UBSAssets* Y = UBSAssets::Get(Who.Get());
 		if (Y)
 		{
-			Y->bInMatch = true;
-			Y->bHosting = false;
+			Y->bInMatch = Y->bHosting = false;
+			Y->bLobby = true;
+			Y->MenuTab = Play;
 			Y->LastProblem = TEXT("Connecting...");
 			Who->ClientTravel(To, TRAVEL_Absolute);
 		}

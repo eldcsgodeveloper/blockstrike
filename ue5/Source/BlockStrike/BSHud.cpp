@@ -132,6 +132,61 @@ void ABSHUD::Man(float X, float Y, float H, const FLinearColor& C)
 	Tri(Tl, Ri, L);
 }
 
+void ABSHUD::Marker(float Left, bool bHead)
+{
+	// it jumps out and settles, so that two quick hits read as two
+	const float Cx = Canvas->ClipX * 0.5f, Cy = Canvas->ClipY * 0.5f, K = FMath::Clamp(Left / 0.22f, 0.f, 1.f), Out = 3.5f * K * U, Al = FMath::Clamp(K * 2.2f, 0.f, 1.f);
+	const FLinearColor Hc = A_(bHead ? Hx(0xf0452f) : FLinearColor(1.f, 1.f, 1.f, 0.95f), Al);
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const float Sx = I & 1 ? 1.f : -1.f, Sy = I & 2 ? 1.f : -1.f, A = 6.f * U + Out, B = 13.f * U + Out;
+		DrawLine(Cx + Sx * A, Cy + Sy * A, Cx + Sx * B, Cy + Sy * B, FLinearColor(0.f, 0.f, 0.f, 0.6f * Al), 3.4f * U);
+		DrawLine(Cx + Sx * A, Cy + Sy * A, Cx + Sx * B, Cy + Sy * B, Hc, 1.8f * U);
+	}
+}
+
+void ABSHUD::Veil(float Glare)
+{
+	const APlayerController* Pc = GetOwningPlayerController();
+	const float In = Pc && Pc->PlayerCameraManager ? ABSSmoke::Fog(GetWorld(), Pc->PlayerCameraManager->GetCameraLocation()) : 0.f;
+	Fog = FMath::FInterpTo(Fog, In, FMath::Min(0.05f, float(FApp::GetDeltaTime())), 14.f);
+	if (Fog > 0.01f) { DrawRect(FLinearColor(0.40f, 0.40f, 0.39f, 0.93f * FMath::Clamp(Fog * 1.35f, 0.f, 1.f)), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY); }
+	if (Glare > 0.f) { DrawRect(FLinearColor(1.f, 1.f, 1.f, Glare), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY); }
+}
+
+/** Stars go round over the head of a man who is blind, as long as you can see him. */
+void ABSHUD::Stars(const ABSCharacter* Me)
+{
+	const APlayerController* Pc = GetOwningPlayerController();
+	if (!Pc || !Pc->PlayerCameraManager) { return; }
+	const FVector Eye = Pc->PlayerCameraManager->GetCameraLocation(), Fw = Pc->PlayerCameraManager->GetCameraRotation().Vector();
+	const float T = GetWorld()->GetTimeSeconds();
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+	{
+		const float D = It->Dazed();
+		if ((*It == Me && Pc->GetViewTarget() == Me) || D <= 0.02f || It->bFogged) { continue; }
+		const FVector Top = It->GetActorLocation() + FVector(0.f, 0.f, It->IsCrouched() ? 78.f : 108.f);
+		FHitResult H;
+		if (((Top - Eye) | Fw) < 30.f || GetWorld()->LineTraceSingleByChannel(H, Eye, Top, ECC_Visibility)) { continue; }
+		for (int32 I = 0; I < 5; ++I)
+		{
+			const float A = T * 4.2f + I * 2.f * PI / 5.f;
+			const FVector P = Project(Top + FVector(FMath::Cos(A) * 19.f, FMath::Sin(A) * 19.f, FMath::Sin(A * 2.f + T * 3.f) * 2.5f));
+			const float Far = float(FVector::Dist(Eye, Top)), R = FMath::Clamp(5200.f / Far, 3.2f, 20.f) * U * (FVector::DotProduct(FVector(FMath::Cos(A), FMath::Sin(A), 0.f), Fw) > 0.f ? 0.78f : 1.f) * (0.85f + 0.15f * FMath::Sin(T * 9.f + I * 2.f));
+			const float Tw = T * 2.f + I;
+			FVector2D Q[10];
+			for (int32 J = 0; J < 10; ++J) { const float B = Tw + J * PI / 5.f, L = J % 2 ? R * 0.42f : R; Q[J] = FVector2D(P.X + FMath::Cos(B) * L, P.Y + FMath::Sin(B) * L); }
+			for (int32 J = 0; J < 10; ++J)
+			{
+				FCanvasTriangleItem Tr(FVector2D(P.X, P.Y), Q[J], Q[(J + 1) % 10], GWhiteTexture);
+				Tr.SetColor(FLinearColor(1.f, 0.80f, 0.30f, D));
+				Tr.BlendMode = SE_BLEND_Translucent;
+				Canvas->DrawItem(Tr);
+			}
+		}
+	}
+}
+
 void ABSHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -169,7 +224,7 @@ void ABSHUD::DrawHUD()
 		}
 		if (Me->Scope)
 		{
-			Glass(Me);
+			Glass(Me->Spread);
 		}
 		else if (!Me->Def().bSniper && !Pc->bScores)
 		{
@@ -178,24 +233,9 @@ void ABSHUD::DrawHUD()
 			const float Open = FMath::Tan(FMath::DegreesToRadians(Me->Spread)) / 1.246f * 540.f;
 			(As ? As->Cross : Plain).Draw(U, Open, [&](float X, float Y, float W, float H, const FLinearColor& C) { DrawRect(C, FMath::RoundToFloat(Cx + X), FMath::RoundToFloat(Cy + Y), FMath::Max(1.f, FMath::RoundToFloat(W)), FMath::Max(1.f, FMath::RoundToFloat(H))); });
 		}
-		if (Me->HitMark > 0.f)
-		{
-			// it jumps out and settles, so that two quick hits read as two
-			const float K = FMath::Clamp(Me->HitMark / 0.22f, 0.f, 1.f), Out = 3.5f * K * U, Al = FMath::Clamp(K * 2.2f, 0.f, 1.f);
-			const FLinearColor Hc = A_(Me->bHitHead ? Hx(0xf0452f) : FLinearColor(1.f, 1.f, 1.f, 0.95f), Al);
-			for (int32 I = 0; I < 4; ++I)
-			{
-				const float Sx = I & 1 ? 1.f : -1.f, Sy = I & 2 ? 1.f : -1.f, A = 6.f * U + Out, B = 13.f * U + Out;
-				DrawLine(Cx + Sx * A, Cy + Sy * A, Cx + Sx * B, Cy + Sy * B, FLinearColor(0.f, 0.f, 0.f, 0.6f * Al), 3.4f * U);
-				DrawLine(Cx + Sx * A, Cy + Sy * A, Cx + Sx * B, Cy + Sy * B, Hc, 1.8f * U);
-			}
-		}
-		if (Me->BlindLeft > 0.f)
-		{
-			// white until the last part, which clears slowly
-			const float K = Me->BlindLeft / FMath::Max(0.1f, FMath::Min(Me->BlindFull, 1.6f));
-			DrawRect(FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(K * 1.15f, 0.f, 1.f)), 0.f, 0.f, Wd, Ht);
-		}
+		if (Me->HitMark > 0.f) { Marker(Me->HitMark, Me->bHitHead); }
+		Stars(Me);
+		Veil(GetOwningPlayerController()->GetViewTarget() == Me ? Me->Glare() : 0.f);
 		Body(Pc, Gs, Me, Other != nullptr);
 		// what E would do
 		FString Hint;
@@ -243,6 +283,9 @@ void ABSHUD::DrawHUD()
 	const ABSKillCam* Cam = ABSKillCam::Get(this);
 	if (Cam && Cam->IsOn())
 	{
+		if (Cam->Scope) { Glass(0.f); }
+		if (Cam->Mark > 0.f) { Marker(Cam->Mark, Cam->bMarkHead); }
+		Veil(Cam->Glare);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), 0.f, 0.f, Wd, 104.f * U);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), 0.f, Ht - 104.f * U, Wd, 104.f * U);
 		Text(TEXT("FINAL KILL"), Cx, 32.f * U, Ink, Get(34.f * U, C6, 340), 1);
@@ -274,6 +317,7 @@ void ABSHUD::DrawHUD()
 		Ramp(Cx, Y + 50.f * U, W * 0.5f, 2.f * U, A_(C, A), A_(C, 0.f), true);
 		Text(Gs->MsgSmall, Cx, Y + 60.f * U, A_(Hx(0xd3cfc3), A), Get(20.f * U, C5, 70), 1);
 	}
+	if (Pc->LateT > 0.f && Mine && !Mine->bDead) { Text(TEXT("Buy time is over"), Cx, Cy + 170.f * U, A_(Pale, FMath::Min(1.f, Pc->LateT * 2.f)), Get(21.f * U, C5, 60), 1); }
 	if ((Pc->bPick || Pc->Pretend == 2) && Mine && !Mine->bDead)
 	{
 		Pick(Pc);
@@ -394,7 +438,7 @@ void ABSHUD::Body(const ABSPlayerController* Pc, const ABSGameState* Gs, const A
 }
 
 /** The view through a scope: a dark tube with a soft edge, drawn once and kept. */
-void ABSHUD::Glass(const ABSCharacter* Me)
+void ABSHUD::Glass(float Wide_)
 {
 	const float Wd = Canvas->ClipX, Ht = Canvas->ClipY, Cx = Wd * 0.5f, Cy = Ht * 0.5f, Rad = Ht * 0.46f;
 	if (!Tube)
@@ -426,7 +470,7 @@ void ABSHUD::Glass(const ABSCharacter* Me)
 	DrawRect(FLinearColor::Black, Cx + Rad - 1.f, 0.f, Wd - Cx - Rad + 1.f, Ht);
 	DrawRect(FLinearColor::Black, Cx - Rad, 0.f, Rad * 2.f, Cy - Rad + 1.f);
 	DrawRect(FLinearColor::Black, Cx - Rad, Cy + Rad - 1.f, Rad * 2.f, Ht - Cy - Rad + 1.f);
-	const float Fine = FMath::Max(1.f, 1.5f * U), Blur = FMath::Clamp(Me->Spread, 0.f, 8.f) * 2.f * U;
+	const float Fine = FMath::Max(1.f, 1.5f * U), Blur = FMath::Clamp(Wide_, 0.f, 8.f) * 2.f * U;
 	const FLinearColor K(0.f, 0.f, 0.f, 0.92f / (1.f + Blur * 0.12f));
 	DrawRect(K, Cx - Rad, Cy - (Fine + Blur) * 0.5f, Rad * 2.f, Fine + Blur);
 	DrawRect(K, Cx - (Fine + Blur) * 0.5f, Cy - Rad, Fine + Blur, Rad * 2.f);
@@ -659,21 +703,20 @@ void ABSHUD::Feed(ABSGameState* Gs)
 
 void ABSHUD::Pick(const ABSPlayerController* Pc)
 {
-	static const int32 L[] = { BSGuns::AK, BSGuns::G3, BSGuns::M4, BSGuns::G36, BSGuns::AWP, BSGuns::R700, BSGuns::Karambit, BSGuns::M9, BSGuns::Butterfly, BSGuns::Flip, BSGuns::Stiletto, BSGuns::Bowie };
-	static const TCHAR* K[] = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5"), TEXT("6"), TEXT("7"), TEXT("8"), TEXT("9"), TEXT("0"), TEXT("-"), TEXT("=") };
-	const float X = 26.f * U, W = 420.f * U, Rh = 45.f * U, H = 52.f * U + Rh * 12.f, Y = FMath::Max(300.f * U, (Canvas->ClipY - H) * 0.5f + 40.f * U);
+	static const int32 L[] = { BSGuns::AK, BSGuns::G3, BSGuns::M4, BSGuns::G36, BSGuns::AWP, BSGuns::R700 };
+	const float X = 26.f * U, W = 420.f * U, Rh = 45.f * U, H = 52.f * U + Rh * 6.f, Y = FMath::Max(300.f * U, (Canvas->ClipY - H) * 0.5f + 40.f * U);
 	Ramp(X, Y, W, H, Hx(0x0b0c0a, 0.93f), Hx(0x0b0c0a, 0.78f), true);
 	DrawRect(Gold, X, Y, W, 2.f * U);
-	Text(TEXT("EQUIPMENT"), X + 20.f * U, Y + 13.f * U, Ink, Get(20.f * U, C6, 200));
-	Text(TEXT("B to close"), X + W - 20.f * U, Y + 16.f * U, Dim, Get(15.f * U, C5, 60), 2);
-	for (int32 I = 0; I < 12; ++I)
+	Text(TEXT("BUY"), X + 20.f * U, Y + 13.f * U, Ink, Get(20.f * U, C6, 200));
+	Text(FString::Printf(TEXT("%d s"), FMath::Max(0, FMath::CeilToInt32(Pc->BuyLeft()))), X + W - 20.f * U, Y + 16.f * U, Dim, Get(15.f * U, C5, 60), 2);
+	for (int32 I = 0; I < 6; ++I)
 	{
-		const bool bOn = L[I] == Pc->Rifle || L[I] == Pc->Knife;
+		const bool bOn = L[I] == Pc->Rifle;
 		const float Ly = Y + 52.f * U + I * Rh;
 		DrawRect(Hx(0xe3dfd3, 0.08f), X, Ly, W, 1.f);
 		if (bOn) { DrawRect(A_(Gold, 0.14f), X, Ly, W, Rh); DrawRect(Gold, X, Ly, 2.5f * U, Rh); }
 		DrawRect(bOn ? Gold : Hx(0xe3dfd3, 0.16f), X + 20.f * U, Ly + 11.f * U, 23.f * U, 23.f * U);
-		Text(K[I], X + 31.5f * U, Ly + 11.f * U, bOn ? Hx(0x14150f) : Ink, Get(17.f * U, C6), 1);
+		Text(FString::FromInt(I + 1), X + 31.5f * U, Ly + 11.f * U, bOn ? Hx(0x14150f) : Ink, Get(17.f * U, C6), 1);
 		Icon(BSGuns::List[L[I]].Key, X + 122.f * U, Ly + 9.f * U, 28.f * U, bOn ? Ink : Pale, 1);
 		Text(BSGuns::List[L[I]].Name, X + 200.f * U, Ly + 8.f * U, bOn ? Hx(0xffffff) : Ink, Get(22.f * U, C6, 50));
 	}

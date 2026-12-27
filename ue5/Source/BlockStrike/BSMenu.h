@@ -27,6 +27,8 @@ public:
 	virtual void Tick(const FGeometry& G, const double Now, const float Dt) override;
 	/** Escape: closes whatever is open on top. False when there was nothing. */
 	bool Back();
+	/** The page again, because what it shows has changed. */
+	void Redo() { Go(Tab); }
 
 private:
 	enum ETab { Play, Loadout, Store, Challenges, Profile, Settings, Market, Online };
@@ -46,6 +48,8 @@ private:
 	W Code();
 	FString Word() const;
 	W PagePlay();
+	W People();
+	bool Guest() const;
 	W PageOnline();
 	W PageLoadout();
 	W PageStore();
@@ -93,6 +97,8 @@ private:
 	int32 Sub = 0;
 	FString Slot = TEXT("ak"), Case, CaseWas;
 	bool bMaps = false, bOver = false;
+	/** The side whose knife is being chosen: 0 T, 1 CT. */
+	int32 KnifeSide = 1;
 	/** Since the page and the overlay came up; how far the map has stepped back; the coins as they are being counted. */
 	TSharedPtr<SBox> Bar_;
 	/** Into a match: since the press on PLAY, or -1. How much of the menu has come up after the opening. */

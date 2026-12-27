@@ -50,6 +50,10 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 	/** Is there about a metre of thick smoke between two points? */
 	static bool Hides(const UWorld* W, const FVector& A, const FVector& B);
+	/** Nothing of a man standing at P, half his height H, can be seen from A. */
+	static bool Veils(const UWorld* W, const FVector& A, const FVector& P, float H);
+	/** How thick it is right here, 0 to 1. */
+	static float Fog(const UWorld* W, const FVector& P);
 	/** A bullet clears a tunnel for a moment. */
 	static void Carve(const UWorld* W, const FVector& A, const FVector& B, float R);
 

@@ -402,7 +402,7 @@ void UBSOnline::Find(const FString& Id, TFunction<void(bool, FString)> Then)
 				int32_t Len = sizeof(Buf);
 				if (EOS_ProductUserId_ToString(HostId, Buf, &Len) == EOS_EResult::EOS_Success)
 				{
-					Where = FString(TEXT("EOS:")) + UTF8_TO_TCHAR(Buf);
+					Where = FString(TEXT("[EOS:")) + UTF8_TO_TCHAR(Buf) + TEXT("]"); // without the brackets Unreal takes it for the name of a map
 				}
 				EOS_LobbyDetails_Release(Det);
 			}

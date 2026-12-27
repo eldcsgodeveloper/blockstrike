@@ -1,4 +1,5 @@
 #include "BSNade.h"
+#include "BSKillCam.h"
 #include "BSAssets.h"
 #include "BSCharacter.h"
 #include "BSFx.h"
@@ -207,7 +208,9 @@ void ABSNade::Go()
 		{
 			if (const ABSCharacter* E = Cast<ABSCharacter>(It->GetPawn()))
 			{
-				It->Blind(E->FlashAmount(P));
+				float Peak = 0.f;
+				const float S = E->FlashAmount(P, Peak);
+				It->Blind(Peak < 0.8f ? FMath::Min(S, 0.25f) : S);
 			}
 		}
 	}
@@ -225,6 +228,7 @@ void ABSNade::MultiPop_Implementation(FVector_NetQuantize10 At)
 		return;
 	}
 	const FVector C = FVector(At) + FVector(0.f, 0.f, 12.f);
+	if (ABSKillCam* Cam = ABSKillCam::Get(this)) { Cam->Note(Kind == BSGuns::HE ? ABSKillCam::He : Kind == BSGuns::Flash ? ABSKillCam::Pop : ABSKillCam::Smoke, C); }
 	if (const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>())
 	{
 		if (Gs->Built && Kind != BSGuns::Smoke)
@@ -245,12 +249,12 @@ void ABSNade::MultiPop_Implementation(FVector_NetQuantize10 At)
 	{
 		Fx->FlashPop(C);
 		As->Play(this, TEXT("big_flash"), C, 1.f, false, 8000.f);
-		if (const APlayerController* Pc = GetWorld()->GetFirstPlayerController())
+		// every machine works it out for everybody: who is blind, and who has his arm in front of his face
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 		{
-			if (ABSCharacter* Me = Cast<ABSCharacter>(Pc->GetPawn()))
-			{
-				Me->Blind(Me->FlashAmount(C));
-			}
+			float Peak = 0.f;
+			const float S = It->FlashAmount(C, Peak);
+			It->Blind(S, Peak);
 		}
 	}
 	else
@@ -293,6 +297,9 @@ void ABSSmoke::BeginPlay()
 	Q.Add({ 0, 0, 0, 0.f, At(0, 0, 0) });
 	Grid[Ix(0, 0, 0)] = -3;
 	FRandomStream R(int32(Base.X * 10.f + Base.Y * 7.f));
+	// it flows round walls, not round men: whoever stood in it used to leave a clear hole about himself
+	FCollisionQueryParams Men(SCENE_QUERY_STAT(BSSmoke), false, this);
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { Men.AddIgnoredActor(*It); }
 	for (int32 N = 0; N < Q.Num() && Cells.Num() < MaxCells; ++N)
 	{
 		const FQ C = Q[N];
@@ -308,7 +315,7 @@ void ABSSmoke::BeginPlay()
 			}
 			const FVector To = At(I, K, Z);
 			FHitResult Hit;
-			if (FVector::Dist2D(To, Base) > Reach || To.Z > Base.Z + Top || GetWorld()->LineTraceSingleByObjectType(Hit, At(C.I, C.K, C.Z), To, FCollisionObjectQueryParams(ECC_WorldStatic)) || GetWorld()->LineTraceSingleByChannel(Hit, At(C.I, C.K, C.Z), To, ECC_Visibility))
+			if (FVector::Dist2D(To, Base) > Reach || To.Z > Base.Z + Top || GetWorld()->LineTraceSingleByObjectType(Hit, At(C.I, C.K, C.Z), To, FCollisionObjectQueryParams(ECC_WorldStatic), Men) || GetWorld()->LineTraceSingleByChannel(Hit, At(C.I, C.K, C.Z), To, ECC_Visibility, Men))
 			{
 				Grid[Ix(I, K, Z)] = -2;
 				continue;
@@ -390,6 +397,28 @@ bool ABSSmoke::Hides(const UWorld* W, const FVector& A, const FVector& B)
 		}
 	}
 	return false;
+}
+
+bool ABSSmoke::Veils(const UWorld* W, const FVector& A, const FVector& P, float H)
+{
+	if (!TActorIterator<ABSSmoke>(W)) { return false; }
+	const FVector Side = FVector::CrossProduct((P - A).GetSafeNormal2D(), FVector::UpVector) * 24.f;
+	for (const FVector& Q : { P + FVector(0.f, 0.f, H - 6.f), P + Side + FVector(0.f, 0.f, H * 0.5f), P - Side + FVector(0.f, 0.f, H * 0.5f), P, P - FVector(0.f, 0.f, H * 0.85f) })
+	{
+		if (!Hides(W, A, Q)) { return false; }
+	}
+	return true;
+}
+
+float ABSSmoke::Fog(const UWorld* W, const FVector& P)
+{
+	float F = 0.f;
+	for (TActorIterator<ABSSmoke> It(W); It; ++It)
+	{
+		if (FVector::Dist2D(It->Base, P) > Reach + 100.f) { continue; }
+		for (const FVector& D : { FVector::ZeroVector, FVector(30.f, 0.f, 0.f), FVector(-30.f, 0.f, 0.f), FVector(0.f, 30.f, 0.f), FVector(0.f, -30.f, 0.f), FVector(0.f, 0.f, -25.f) }) { F += It->Thick(P + D) / 6.f; }
+	}
+	return FMath::Min(F, 1.f);
 }
 
 void ABSSmoke::Carve(const UWorld* W, const FVector& A, const FVector& B, float R)

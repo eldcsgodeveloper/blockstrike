@@ -23,7 +23,7 @@ UENUM()
 enum class EBSMode : uint8 { Bomb, Team, Free, Kill };
 
 UENUM()
-enum class EBSPhase : uint8 { Freeze, Live, Planted, Over, Done };
+enum class EBSPhase : uint8 { Freeze, Live, Planted, Over, Done, Lobby };
 
 USTRUCT()
 struct FBSFeed
@@ -53,6 +53,9 @@ public:
 	UPROPERTY(Replicated) int32 Kills = 0;
 	UPROPERTY(Replicated) int32 Deaths = 0;
 	UPROPERTY(Replicated) bool bAlive = false;
+	/** In the lobby: he wants to start. */
+	UPROPERTY(Replicated) bool bReady = false;
+	UPROPERTY(Replicated) bool bHost = false;
 	/** The side asked for from the next round on; 255 is none. */
 	uint8 WantTeam = 255;
 	/** The finishes he wears, as "weapon=finish". */
@@ -88,11 +91,18 @@ public:
 	UPROPERTY(Replicated) uint8 ScoreT = 0;
 	UPROPERTY(Replicated) uint8 ScoreCT = 0;
 	UPROPERTY(Replicated) uint8 Round = 0;
+	/** What the host has chosen in the lobby: the kind of match and how good the bots are. The map is MapId. */
+	UPROPERTY(Replicated) uint8 PlanMode = 0;
+	UPROPERTY(Replicated) uint8 PlanLevel = 1;
+	/** Everybody who is here, and how many of them are ready. */
+	int32 People(int32& Ready) const;
 	/** This match counts for everyone's rank. */
 	UPROPERTY(Replicated) bool bRanked = false;
 	UPROPERTY(Replicated) bool bRivals = false;
 	/** Scars: everything this match has broken so far, in order. Whoever joins late gets the whole list. */
 	UPROPERTY(Replicated) TArray<uint16> Gone;
+	/** Until when a rifle can be picked, on the host's clock. */
+	UPROPERTY(Replicated) float BuyUntil = 0.f;
 	/** When the coin was tossed, for the picture of it; 0 before that. */
 	UPROPERTY(Replicated) float CoinAt = 0.f;
 	/** Kill House: the wave, and how many are left. */
@@ -127,6 +137,10 @@ public:
 	/** A bot tells its side what it sees. */
 	void Call(uint8 Team, const FVector& At);
 	void TakeBot(ABSPlayerController* Who, ABSCharacter* Bot);
+	/** The lobby: the host chooses, everybody says he is ready, and only then does the match begin. */
+	void Plan(const FString& InMap, int32 InMode, int32 InLevel);
+	virtual void PostLogin(APlayerController* New) override;
+	bool IsLobby() const { return bLobby; }
 
 	/** A route over the 2 m squares a soldier can stand on. */
 	bool FindPath(const FVector& From, const FVector& To, TArray<FVector>& Out, bool bThrough = true) const;
@@ -149,7 +163,13 @@ public:
 	bool bRivals = false;
 	uint8 Home = 0;
 	FBSRivals Rivals;
-	TArray<FVector> Hot;
+	/** Every other bot learns as well, from people: where they wait, where they come from, where they shoot from. Better bots make more of it. */
+	bool bLearn = false;
+	float Wits() const { return FMath::Clamp(0.1f + 0.4f * Skill, 0.1f, 0.92f); }
+	TArray<FVector> HotOf[2];
+	/** The corners a bot of this side has learned to fear. */
+	const TArray<FVector>& Fear(uint8 Team, bool bKeen) const { static const TArray<FVector> None; return bKeen ? HotOf[(Team ^ 1) & 1] : None; }
+	int32 Jiggles = 0, Clears = 0, Learned = 0;
 	int32 PostOf(int32 Number);
 	/** Only one bot goes for the wires. */
 	TWeakObjectPtr<ABSCharacter> Defuser;
@@ -157,6 +177,13 @@ public:
 private:
 	int32 PerSide = 5;
 	FString MapId;
+	void SetUp(const FString& Options);
+	void Tell();
+	void Begin();
+	void Launch();
+	void ToLobby();
+	void TickLobby();
+	bool bLobby = false;
 	void FillBots();
 	void GiveTeam(ABSPlayerState* S);
 	int32 Count(uint8 Team, bool bBots) const;
@@ -206,7 +233,7 @@ public:
 	/** Which of the named three this is, or -1. */
 	int32 Rival = -1;
 	/** For tests: on his way somewhere, with nobody in sight; and what he is about. */
-	bool Wants() const { return !Goal.IsZero() && WaitT <= 0.f && NadeKind < 0 && !Foe.IsValid() && GetPawn() && FVector::Dist2D(Goal, GetPawn()->GetActorLocation()) > 200.f; }
+	bool Wants() const { return JigT <= 0.f && !Goal.IsZero() && WaitT <= 0.f && NadeKind < 0 && !Foe.IsValid() && GetPawn() && FVector::Dist2D(Goal, GetPawn()->GetActorLocation()) > 200.f; }
 	FString Tell() const { return FString::Printf(TEXT("job %d site %d path %d goal %.0f %.0f %.0f"), Job, MySite, Path.Num(), Goal.X, Goal.Y, Goal.Z); }
 
 private:
@@ -222,6 +249,12 @@ private:
 	float ThinkT = 0.f, SeenT = 0.f, LostT = 9.f, BurstT = 0.f, RestT = 0.f, StrafeT = 0.f, Strafe = 0.f, StuckT = 0.f, HeardT = -99.f, BlindT = 0.f, HoldT = 0.f, NadeT = 0.f, WaitT = 0.f, PeekT = 0.f, UseT = 0.f, NextPlan = 0.f, ChaseT = 0.f, TradeT = -99.f, Slow = 1.f, AlarmT = 0.f;
 	FVector2D Err = FVector2D::ZeroVector;
 	int32 Job = 0, MySite = 0, Num = 0, NadeKind = -1;
+	bool Corner(const ABSCharacter* Me, const class ABSGameMode* Gm, const FVector& At, FVector& Out) const;
+	void Work(ABSCharacter* Me, class ABSGameMode* Gm, const FVector& At);
+	FVector JigIn = FVector::ZeroVector, JigOut = FVector::ZeroVector, JigLook = FVector::ZeroVector;
+	float JigT = -1.f, JigK = 0.f, NextJig = 0.f;
+	int32 JigN = 0;
+	bool bJigOut = false, bKeen = false;
 	bool bHeadShot = false, bThrown = false, bHolding = false, bCrouchy = false, bWary = false;
 };
 
@@ -248,10 +281,20 @@ public:
 	void SaveMouse() const;
 	/** The list for choosing a rifle and a knife is open. */
 	bool bPick = false;
-	int32 Rifle = 0, Knife = 7;
+	int32 Rifle = 0;
+	/** Which knife for which side: 0 T, 1 CT. Chosen in the loadout, never in a match. */
+	int32 Knives[2] = { 7, 7 };
+	int32 MyKnife() const { const ABSPlayerState* S = GetPlayerState<ABSPlayerState>(); return Knives[S && S->Team == 1 ? 1 : 0]; }
+	/** Seconds left to pick a rifle; counts down after a try that came too late. */
+	float BuyLeft() const;
+	float LateT = 0.f;
 	void Choose(int32 Item);
 	UFUNCTION(Server, Reliable) void ServerTakeBot(ABSCharacter* Bot);
 	UFUNCTION(Server, Reliable) void ServerSide(uint8 Team);
+	UFUNCTION(Server, Reliable) void ServerReady(bool bOn);
+	/** Whether the lobby is what this player sees. */
+	bool bInLobby = false;
+	void TickLobby();
 	/** Whose eyes we look through while dead. */
 	ABSCharacter* Watching() const;
 	UFUNCTION(Client, Reliable) void ClientKill(bool bHead, uint8 Gun, uint8 Flags, float Metres, bool bBot);
@@ -344,7 +387,12 @@ private:
 	void Dot(float X, float Y, float R, const FLinearColor& C);
 	void Man(float X, float Y, float H, const FLinearColor& C);
 	void Body(const class ABSPlayerController* Pc, const class ABSGameState* Gs, const ABSCharacter* Me, bool bOther);
-	void Glass(const ABSCharacter* Me);
+	void Glass(float Spread);
+	void Stars(const ABSCharacter* Me);
+	/** Smoke all round the eye, and the white of a flashbang. */
+	void Veil(float Glare);
+	void Marker(float Left, bool bHead);
+	float Fog = 0.f;
 	void Radar(const class ABSPlayerController* Pc, const class ABSGameState* Gs, const ABSCharacter* Me);
 	void End(const class ABSPlayerController* Pc, const class ABSGameState* Gs);
 	void Scores(float Top, float Al = 1.f);

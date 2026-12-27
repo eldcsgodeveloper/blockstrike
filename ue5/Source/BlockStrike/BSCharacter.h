@@ -122,16 +122,27 @@ public:
 	/** Extra spread for bots, in degrees. */
 	float BotSpread = 0.f;
 
-	void Blind(float Seconds);
-	/** How long a flash at this spot blinds him, in seconds. */
-	float FlashAmount(const FVector& At) const;
-	float BlindLeft = 0.f, BlindFull = 1.f;
+	void Blind(float Seconds, float Peak = 1.f);
+	/** How long a flash at this spot blinds him, in seconds, and how white it gets: with his back to it he only sees the light. */
+	float FlashAmount(const FVector& At, float& Peak) const;
+	float BlindLeft = 0.f, BlindFull = 1.f, BlindPeak = 1.f;
+	/** How white his view is now, and how far his arm is up. */
+	float Glare() const { return BlindLeft <= 0.f ? 0.f : FMath::Clamp(1.15f * BlindLeft / FMath::Max(0.1f, FMath::Min(BlindFull, 1.6f)), 0.f, 1.f) * BlindPeak; }
+	float Dazed() const { return bDead || BlindPeak < 0.8f || BlindFull < 0.8f ? 0.f : FMath::Clamp(FMath::Min((BlindFull - BlindLeft) / 0.14f, BlindLeft / 0.4f), 0.f, 1.f); }
+	/** What his scope is at, for everybody else. */
+	UPROPERTY(Replicated) uint8 Zoomed = 0;
+	UFUNCTION(Server, Reliable) void ServerZoom(uint8 Z);
+	/** When this life began. */
+	float Born = 0.f;
+	/** Smoke stands between him and whoever is watching. */
+	bool bFogged = false;
+	float FogT = 0.f;
 
 	/** The host's throw, for people and bots. */
 	UFUNCTION(Server, Reliable) void ServerThrow(uint8 Kind, FVector_NetQuantize10 At, FVector_NetQuantize10 V);
 	UFUNCTION(Server, Reliable) void ServerFire(FVector_NetQuantize Start, FVector_NetQuantize End, ABSCharacter* Victim, uint8 Part, uint8 Flags);
 	UFUNCTION(NetMulticast, Unreliable) void MultiFire(FVector_NetQuantize Start, FVector_NetQuantize End, FVector_NetQuantizeNormal Normal, uint8 Kind, bool bSolid);
-	UFUNCTION(NetMulticast, Unreliable) void MultiHit(FVector_NetQuantize At, FVector_NetQuantizeNormal Dir, bool bHead);
+	UFUNCTION(NetMulticast, Unreliable) void MultiHit(FVector_NetQuantize At, FVector_NetQuantizeNormal Dir, bool bHead, ABSCharacter* By);
 	UFUNCTION(Server, Reliable) void ServerReload();
 	UFUNCTION(Server, Reliable) void ServerEquip(uint8 Index);
 	UFUNCTION(NetMulticast, Unreliable) void MultiSwing();
@@ -186,6 +197,7 @@ private:
 	float PressAt = -9.f;
 	int32 Burst = 0;
 	bool bTap = false;
+	float AimAt = -9.f;
 	bool bFire = false, bTrigger = false, bResume = false, bSoftThrow = false, bWasSeen = false;
 	int32 LastSlot = 1, ScopeWas = 0, SwingN = 0;
 	float ServerSwing = 0.f, ThrowT = 0.f;

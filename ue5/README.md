@@ -104,3 +104,13 @@ Notes from the first builds:
 - Hosting tries Epic three times; if it stays silent the match opens on this PC's own address (`bUseIPSockets`), because Epic's network driver refuses to listen without a signed-in user.
 - The crouch key is a choice in Settings (Ctrl or C), never both.
 - Finishes are compiled before they are shown (`UBSAssets::Ready`, `Dresser`): Unreal hides a mesh whose shaders still compile, so a gun keeps its plain look until its finish is ready, and the menu prepares every kind of paint in the background. The case's lid waits up to six seconds for one.
+
+## Lobby, fights and knives (1.8.0)
+- Joining by code: the address must be `[EOS:<id>]`, in square brackets, or Unreal takes it for a map name.
+- Lobby: phase `Lobby`, opened with the URL option `?bslobby=1`. The host's choices live in the game state (`PlanMode`, `PlanLevel`, `MapId`) and are changed only through `ABSGameMode::Plan`. When everybody is ready it counts three seconds, plays, and comes back to the lobby. `5 Test Online` goes through two lobbies and two matches with different maps and modes.
+- Teams are four a side (`PerSide`), one in Duel.
+- Smoke (`ABSSmoke`): it spreads cell by cell round walls and ignores soldiers. `Veils` hides a man who is fully behind it, `Fog` greys the picture of somebody inside, in play and in the kill cam.
+- Flash: `FlashAmount` returns seconds and strength. `Glare` is the white, `Dazed` the stars and the arm over the eyes that others see.
+- Bots learn where people stand and peek: `Habits.json` in the save folder.
+- Knives: each has a `scale` in `VM/index.json` (the models are larger than life). `tools/anim/grips.py` closes the hand round each handle (`grip.py` bends every finger until it touches), `blades.py` moves a knife by keys that say where the grip is, where the point looks and where the edge looks, `bladeclips.py` holds the moves, `karfix.py` does the karambit, `bakeknives.py` writes them all. Sounds are timed in `Cues[]` in `BSCharacter.cpp`; change both together.
+- Film: `dunes:knives$`, `dunes:gloves$` and `dunes:flash$` on the tour photograph only those.

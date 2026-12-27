@@ -63,6 +63,8 @@ void ABSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ABSPlayerState, Kills);
 	DOREPLIFETIME(ABSPlayerState, Deaths);
 	DOREPLIFETIME(ABSPlayerState, bAlive);
+	DOREPLIFETIME(ABSPlayerState, bReady);
+	DOREPLIFETIME(ABSPlayerState, bHost);
 	DOREPLIFETIME(ABSPlayerState, Worn);
 }
 
@@ -123,10 +125,13 @@ void ABSGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ABSGameState, MapId);
 	DOREPLIFETIME(ABSGameState, Mode);
+	DOREPLIFETIME(ABSGameState, PlanMode);
+	DOREPLIFETIME(ABSGameState, PlanLevel);
 	DOREPLIFETIME(ABSGameState, bRanked);
 	DOREPLIFETIME(ABSGameState, Gone);
 	DOREPLIFETIME(ABSGameState, bRivals);
 	DOREPLIFETIME(ABSGameState, CoinAt);
+	DOREPLIFETIME(ABSGameState, BuyUntil);
 	DOREPLIFETIME(ABSGameState, Phase);
 	DOREPLIFETIME(ABSGameState, EndsAt);
 	DOREPLIFETIME(ABSGameState, ScoreT);
@@ -135,6 +140,17 @@ void ABSGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ABSGameState, Wave);
 	DOREPLIFETIME(ABSGameState, Left);
 	DOREPLIFETIME(ABSGameState, Bomb);
+}
+
+int32 ABSGameState::People(int32& Ready) const
+{
+	int32 N = Ready = 0;
+	for (const APlayerState* P : PlayerArray)
+	{
+		const ABSPlayerState* S = Cast<ABSPlayerState>(P);
+		if (S && !S->IsABot()) { ++N; Ready += S->bReady ? 1 : 0; }
+	}
+	return N;
 }
 
 void ABSGameState::OnRep_MapId()
@@ -211,7 +227,7 @@ void ABSGameState::MultiEnd_Implementation(uint8 Winner)
 
 namespace
 {
-	constexpr float FreezeT = 5.f, RoundT = 105.f, DuelT = 60.f, PlantT = 3.2f, FuseT = 40.f, DefuseT = 5.f, AfterT = 5.f;
+	constexpr float FreezeT = 5.f, RoundT = 105.f, DuelT = 60.f, PlantT = 3.2f, FuseT = 40.f, DefuseT = 5.f, AfterT = 5.f, BuyT = 7.f;
 	constexpr int32 ToWin = 8, Half = 7;
 }
 
@@ -239,6 +255,13 @@ ABSGameState* ABSGameMode::Gs() const
 void ABSGameMode::InitGame(const FString& Name, const FString& Options, FString& Error)
 {
 	Super::InitGame(Name, Options, Error);
+	bLobby = !UGameplayStatics::ParseOption(Options, TEXT("bslobby")).IsEmpty();
+	SetUp(Options);
+}
+
+void ABSGameMode::SetUp(const FString& Options)
+{
+	bEmpty = bRivals = bLearn = false;
 	const UBSAssets* As = UBSAssets::Get(this);
 	MapId = UGameplayStatics::ParseOption(Options, TEXT("bsmap"));
 	if (!FBSMap::Find(MapId))
@@ -290,10 +313,18 @@ void ABSGameMode::InitGame(const FString& Name, const FString& Options, FString&
 	else
 	{
 		Mode = EBSMode::Bomb;
-		PerSide = E->Team == 1 ? 1 : 3;
-		bRivals = PerSide == 3 && !bRanked && (M == TEXT("rivals") || As->bRivalTest);
+		PerSide = E->Team == 1 ? 1 : 4;
+		bRivals = PerSide == 4 && !bRanked && (M == TEXT("rivals") || As->bRivalTest);
+		bLearn = PerSide == 4 && !bRivals;
+		if (bLearn)
+		{
+			Rivals = FBSRivals();
+			Rivals.File = TEXT("Habits.json");
+			Rivals.Load();
+		}
 		if (bRivals)
 		{
+			Rivals = FBSRivals();
 			Rivals.Load();
 			Home = uint8(FMath::RandRange(0, 1));
 			Skill = Rivals.Skill();
@@ -306,8 +337,14 @@ void ABSGameMode::InitGame(const FString& Name, const FString& Options, FString&
 void ABSGameMode::InitGameState()
 {
 	Super::InitGameState();
+	Tell();
+}
+
+void ABSGameMode::Tell()
+{
 	if (ABSGameState* S = Gs())
 	{
+		if (const UBSAssets* As = UBSAssets::Get(this)) { S->PlanMode = uint8(As->PlayMode); S->PlanLevel = uint8(As->Level); }
 		S->MapId = MapId;
 		S->Mode = Mode;
 		S->bRanked = bRanked && Mode == EBSMode::Bomb;
@@ -319,6 +356,97 @@ void ABSGameMode::InitGameState()
 void ABSGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	if (bLobby)
+	{
+		Gs()->Phase = EBSPhase::Lobby;
+		Gs()->EndsAt = 0.f;
+		bOpen = true;
+		return;
+	}
+	Launch();
+}
+
+void ABSGameMode::PostLogin(APlayerController* New)
+{
+	Super::PostLogin(New);
+	if (ABSPlayerState* S = New ? New->GetPlayerState<ABSPlayerState>() : nullptr) { S->bHost = New->IsLocalController(); }
+}
+
+void ABSGameMode::Plan(const FString& InMap, int32 InMode, int32 InLevel)
+{
+	ABSGameState* S = Gs();
+	if (!S || S->Phase != EBSPhase::Lobby) { return; }
+	S->PlanMode = uint8(InMode);
+	S->PlanLevel = uint8(InLevel);
+	if (S->MapId != InMap) { S->MapId = InMap; S->OnRep_MapId(); }
+	S->ForceNetUpdate();
+}
+
+void ABSGameMode::TickLobby()
+{
+	ABSGameState* S = Gs();
+	int32 Ready = 0;
+	const int32 N = S->People(Ready);
+	if (!N || Ready < N) { S->EndsAt = 0.f; return; }
+	if (S->EndsAt <= 0.f) { S->EndsAt = S->Clock() + 3.f; }
+	else if (S->Clock() >= S->EndsAt) { Begin(); }
+}
+
+/** Everybody is ready: the plan becomes a match. */
+void ABSGameMode::Begin()
+{
+	UBSAssets* As = UBSAssets::Get(this);
+	ABSGameState* S = Gs();
+	if (!As || !S) { return; }
+	const UBSProfile* P = UBSProfile::Get(this);
+	As->bInMatch = true;
+	As->PlayMode = S->PlanMode;
+	As->Level = S->PlanLevel;
+	SetUp(TEXT("?") + As->Options(P ? P->Mmr : 1000));
+	S->EndsAt = S->CoinAt = 0.f;
+	S->Round = S->Wave = S->Left = 0;
+	S->Gone.Reset();
+	Tell();
+	ResetScores();
+	for (APlayerState* Q : S->PlayerArray)
+	{
+		if (ABSPlayerState* B = Cast<ABSPlayerState>(Q)) { B->Team = B->WantTeam = 255; }
+	}
+	int32 R = 0;
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: lobby starts %s, plan %d, %d people"), *MapId, S->PlanMode, S->People(R));
+	Launch();
+	S->ForceNetUpdate();
+}
+
+/** After the last screen everybody is back in the lobby, with the same plan. */
+void ABSGameMode::ToLobby()
+{
+	ABSGameState* S = Gs();
+	UBSAssets* As = UBSAssets::Get(this);
+	bEmpty = true;
+	TArray<ABSBot*> L;
+	for (TActorIterator<ABSBot> It(GetWorld()); It; ++It) { L.Add(*It); }
+	Tidy();
+	for (ABSBot* B : L) { B->Destroy(); }
+	ResetScores();
+	S->Mode = EBSMode::Free;
+	S->Phase = EBSPhase::Lobby;
+	S->EndsAt = 0.f;
+	S->Msg.Empty();
+	S->bRanked = S->bRivals = false;
+	S->Gone.Reset();
+	if (S->Built) { S->Built->Destroy(); S->Built = nullptr; } // whole again
+	for (APlayerState* Q : S->PlayerArray)
+	{
+		if (ABSPlayerState* B = Cast<ABSPlayerState>(Q)) { B->Team = B->WantTeam = 255; B->bReady = false; }
+	}
+	if (As) { As->bInMatch = false; }
+	S->OnRep_MapId();
+	S->ForceNetUpdate();
+}
+
+void ABSGameMode::Launch()
+{
 	bOpen = true;
 	FillBots();
 	if (Mode == EBSMode::Bomb)
@@ -619,7 +747,7 @@ void ABSGameMode::RestartPlayer(AController* NewPlayer)
 	{
 		return;
 	}
-	if (bEmpty || (Soak() && NewPlayer->IsPlayerController()))
+	if (bEmpty || (bLobby && Gs() && Gs()->Phase == EBSPhase::Lobby) || (Soak() && NewPlayer->IsPlayerController()))
 	{
 		return;
 	}
@@ -753,12 +881,19 @@ void ABSGameMode::StartRound()
 	const bool bToss = S->Round == 1 && !Soak();
 	S->CoinAt = bToss ? S->Clock() : 0.f;
 	S->EndsAt = S->Clock() + FreezeT + (bToss ? 2.f : 0.f);
+	S->BuyUntil = S->EndsAt + BuyT;
 	Site = FMath::RandRange(0, 1);
 	Way = FMath::RandRange(0, 7);
 	bKnew = bSawHit = bSawHold = false;
+	if (bRivals || bLearn) { for (uint8 T = 0; T < 2; ++T) { HotOf[T] = Rivals.Hot(*Map, T); } }
+	if (bLearn && FMath::FRand() < Wits())
+	{
+		Site = Rivals.PickSite(*Map, bKnew);
+		Way = Rivals.PickWay(*Map, Site);
+		Learned += bKnew ? 1 : 0;
+	}
 	if (bRivals)
 	{
-		Hot = Rivals.Hot(*Map, Home);
 		if (Home == 1)
 		{
 			Site = Rivals.PickSite(*Map, bKnew);
@@ -778,19 +913,19 @@ void ABSGameMode::StartRound()
 	{
 		GiveBomb();
 	}
-	S->MultiSay(FString::Printf(TEXT("Round %d"), S->Round), bRivals && S->Round == 1 ? FString(TEXT("Vex, Marrow and Tallow")) : FString(), 0, TEXT("ui_equip"));
+	S->MultiSay(FString::Printf(TEXT("Round %d"), S->Round), bRivals && S->Round == 1 ? FString(TEXT("Vex, Marrow, Tallow and Sable")) : FString(), 0, TEXT("ui_equip"));
 	if (bRivals) { UE_LOG(LogTemp, Display, TEXT("Block Strike: rivals round %d, people %s, site %d way %d knew %d, %s"), S->Round, Home ? TEXT("CT") : TEXT("T"), Site, Way, bKnew ? 1 : 0, *Rivals.Tell(*Map)); }
 }
 
 bool ABSGameMode::IsStudied(const ABSCharacter* C) const
 {
-	return C && C->Team == Home && (C->IsPlayerControlled() || Soak());
+	return C && (bLearn || C->Team == Home) && (C->IsPlayerControlled() || Soak());
 }
 
 int32 ABSGameMode::PostOf(int32 Number)
 {
 	bool bNow = false;
-	const int32 P = bRivals && Home == 0 ? Rivals.PickPost(*Map, Number, bNow) : -1;
+	const int32 P = bLearn || (bRivals && Home == 0) ? Rivals.PickPost(*Map, Number, bNow) : -1;
 	bKnew = bKnew || bNow;
 	return P;
 }
@@ -800,23 +935,23 @@ void ABSGameMode::Study()
 {
 	const ABSGameState* S = Gs();
 	const float In = S->Clock() - LiveAt;
-	if (Home == 1 && !bSawHold && In > 14.f && S->Phase == EBSPhase::Live)
+	if ((bLearn || Home == 1) && !bSawHold && In > 14.f && S->Phase == EBSPhase::Live)
 	{
 		bSawHold = true;
 		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 		{
-			if (!It->bDead && IsStudied(*It))
+			if (!It->bDead && It->Team == 1 && IsStudied(*It))
 			{
 				const int32 At = S->SiteAt(It->GetActorLocation(), 1700.f);
 				Rivals.SawHold(*Map, At < 0 ? 2 : At);
 			}
 		}
 	}
-	if (Home == 0 && !bSawHit)
+	if ((bLearn || Home == 0) && !bSawHit)
 	{
 		for (TActorIterator<ABSCharacter> It(GetWorld()); It && !bSawHit; ++It)
 		{
-			const int32 At = !It->bDead && IsStudied(*It) ? S->SiteAt(It->GetActorLocation(), 900.f) : -1;
+			const int32 At = !It->bDead && It->Team == 0 && IsStudied(*It) ? S->SiteAt(It->GetActorLocation(), 900.f) : -1;
 			if (At >= 0) { bSawHit = true; LastHit = It->GetActorLocation(); Rivals.SawHit(*Map, At); }
 		}
 	}
@@ -826,6 +961,7 @@ void ABSGameMode::Study()
 void ABSGameMode::Studied(uint8 Winner)
 {
 	Rivals.Fade(*Map);
+	if (bLearn) { Rivals.Save(); return; }
 	if (Winner == Home || !bKnew || FMath::FRand() > 0.6f)
 	{
 		return;
@@ -878,7 +1014,7 @@ void ABSGameMode::EndRound(uint8 Winner, const FString& Why)
 	S->MultiSay(Winner == 1 ? TEXT("Counter-Terrorists win") : TEXT("Terrorists win"), Why, Winner == 1 ? 2 : 1, FString());
 	S->MultiEnd(Winner);
 	Results(Winner, false);
-	if (bRivals) { Studied(Winner); }
+	if (bRivals || bLearn) { Studied(Winner); }
 }
 
 /** Everyone hears how it went for him, for his coins and his rank. */
@@ -1042,6 +1178,7 @@ void ABSGameMode::StartWave()
 	RespawnAll();
 	S->Phase = EBSPhase::Freeze;
 	S->EndsAt = S->Clock() + 5.f;
+	S->BuyUntil = S->EndsAt + BuyT;
 	S->MultiSay(FString::Printf(TEXT("Wave %d"), S->Wave), FString(), 0, TEXT("ui_equip"));
 }
 
@@ -1049,6 +1186,8 @@ void ABSGameMode::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	ABSGameState* S = Gs();
+	if (S && S->Phase == EBSPhase::Lobby) { TickLobby(); return; }
+	if (S && bLobby && S->Phase == EBSPhase::Done && S->Clock() >= S->EndsAt) { ToLobby(); return; }
 	if (!S || !bOpen || bEmpty) // the menu's empty map is no match: it has no end, no winner and no coins
 	{
 		return;
@@ -1160,7 +1299,7 @@ void ABSGameMode::Tick(float Dt)
 		}
 		break;
 	case EBSPhase::Live:
-		if (bRivals) { Study(); }
+		if (bRivals || bLearn) { Study(); }
 		TickUse(Dt);
 		if (S->Phase != EBSPhase::Live)
 		{
@@ -1180,7 +1319,7 @@ void ABSGameMode::Tick(float Dt)
 		}
 		break;
 	case EBSPhase::Planted:
-		if (bRivals) { Study(); }
+		if (bRivals || bLearn) { Study(); }
 		TickUse(Dt);
 		if (S->Phase != EBSPhase::Planted)
 		{
@@ -1281,7 +1420,7 @@ void ABSGameMode::Guard(float Dt)
 	if ((Count_ -= Dt) <= 0.f)
 	{
 		Count_ = 60.f;
-		UE_LOG(LogTemp, Display, TEXT("Block Strike: guard %s %d, phase %d, round %d wave %d, %d actors, %d objects"), *MapId, int32(Mode), int32(S->Phase), S->Round, S->Wave, GetWorld()->GetActorCount(), GUObjectArray.GetObjectArrayNumMinusAvailable());
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: guard %s %d, phase %d, round %d wave %d, %d actors, %d objects, jiggles %d cleared %d learned %d, %s"), *MapId, int32(Mode), int32(S->Phase), S->Round, S->Wave, GetWorld()->GetActorCount(), GUObjectArray.GetObjectArrayNumMinusAvailable(), Jiggles, Clears, Learned, bLearn ? *Rivals.Tell(*Map) : TEXT(""));
 	}
 }
 
@@ -1324,7 +1463,7 @@ void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead, int
 		++Vs->Deaths;
 		if (ABSPlayerController* Vp = Cast<ABSPlayerController>(Vc)) { Vp->ClientDeed(TEXT("dth"), 1); }
 	}
-	if (bRivals && By && By != Victim && IsStudied(By)) { Rivals.SawKill(*Map, Home, By->GetActorLocation()); }
+	if ((bRivals || bLearn) && By && By != Victim && IsStudied(By)) { Rivals.SawKill(*Map, By->Team, By->GetActorLocation()); }
 	if (Ks && Ks != Vs)
 	{
 		++Ks->Kills;
@@ -1516,7 +1655,9 @@ static FString TourStop(UBSAssets* As)
 	As->MapId = M;
 	GTaps = How == TEXT("tap");
 	GOnly = -1;
-	for (int32 I = 0; I < BSGuns::HE; ++I) { if (How == BSGuns::List[I].Key) { GOnly = I; } }
+	for (int32 I = 0; I < BSGuns::Num; ++I) { if (How == BSGuns::List[I].Key) { GOnly = I; } }
+	if (How == TEXT("knives")) { GOnly = 100; }
+	if (How == TEXT("gloves")) { GOnly = 101; }
 	return TEXT("bsmap=") + M + (GTaps ? TEXT("?bsmode=dm") : How == TEXT("dm") ? TEXT("?bsmode=dm") : How == TEXT("rank") ? TEXT("?bsrank=1050") : TEXT("?bslevel=2"));
 }
 
@@ -1550,7 +1691,8 @@ void ABSPlayerController::BeginPlay()
 		{
 			bShots = true;
 			NetRole_ = Net == TEXT("host") ? 1 : 2;
-			As->bInMatch = true;
+			As->bLobby = true;
+			As->bInMatch = false;
 			if (As->Tour < 0)
 			{
 				As->Tour = 0;
@@ -1558,12 +1700,11 @@ void ABSPlayerController::BeginPlay()
 				{
 					As->bHosting = true;
 					if (UBSOnline* Net_ = UBSOnline::Get(this)) { Net_->bDirect = Net_->Ready(); UE_LOG(LogTemp, Display, TEXT("Block Strike: net without Epic, kit %d"), Net_->bDirect ? 1 : 0); }
-					UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=dunes_scars?bslevel=0?listen?bUseIPSockets"));
+					UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=dunes?bslevel=0?bslobby=1?listen?bUseIPSockets"));
 				}
 				return;
 			}
 			ServerWear({ NetRole_ == 1 ? TEXT("ak=ak_fire") : TEXT("ak=ch_ak_bull"), TEXT("karambit=kar_fade") }, NetRole_ == 1 ? TEXT("Host") : TEXT("Friend"));
-			ToggleMenu(false);
 			return;
 		}
 		if (bShots && As)
@@ -1597,7 +1738,7 @@ void ABSPlayerController::BeginPlay()
 			}
 		}
 		ToggleMenu(!(As && As->bInMatch));
-		if (As && !As->bInMatch && (!bShots || (As->bOpening && As->Tour >= 0))) { BSIntro::Begin(this); }
+		if (As && !As->bInMatch && !As->bLobby && (!bShots || (As->bOpening && As->Tour >= 0))) { BSIntro::Begin(this); }
 		UBSOnline* On = UBSOnline::Get(this);
 		if (As && As->bHosting && On)
 		{
@@ -1616,7 +1757,10 @@ void ABSPlayerController::LoadMouse()
 	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("Mouse"), Sens, BSSave::Ini());
 	GConfig->GetFloat(TEXT("BlockStrike"), TEXT("MouseScope"), ScopeSens, BSSave::Ini());
 	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, BSSave::Ini());
-	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Knife"), Knife, BSSave::Ini());
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Knife"), Knives[0], BSSave::Ini()); // one for both, from before there were two
+	Knives[1] = Knives[0];
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("KnifeT"), Knives[0], BSSave::Ini());
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("KnifeCT"), Knives[1], BSSave::Ini());
 	if (UBSAssets* As = UBSAssets::Get(this))
 	{
 		float V = As->Loudness;
@@ -1641,7 +1785,7 @@ void ABSPlayerController::LoadMouse()
 		As->SetVolume(FMath::Clamp(V, 0.f, 1.f));
 	}
 	Rifle = FMath::Clamp(Rifle, 0, int32(BSGuns::R700));
-	Knife = FMath::Clamp(Knife, int32(BSGuns::Karambit), int32(BSGuns::Bowie));
+	for (int32& Kn : Knives) { Kn = FMath::Clamp(Kn, int32(BSGuns::Karambit), int32(BSGuns::Bowie)); }
 	Sens = FMath::Clamp(Sens, 0.05f, 5.f);
 	ScopeSens = FMath::Clamp(ScopeSens, 0.1f, 2.f);
 	UE_LOG(LogTemp, Display, TEXT("Block Strike: mouse %.2f, scope %.2f, engine scale %.3f"), Sens, ScopeSens, PlayerInput ? PlayerInput->GetMouseSensitivityX() : -1.f);
@@ -1667,7 +1811,8 @@ void ABSPlayerController::SaveMouse() const
 		GConfig->SetInt(TEXT("BlockStrike"), TEXT("Intro"), As->Intro, BSSave::Ini());
 	}
 	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Rifle"), Rifle, BSSave::Ini());
-	GConfig->SetInt(TEXT("BlockStrike"), TEXT("Knife"), Knife, BSSave::Ini());
+	GConfig->SetInt(TEXT("BlockStrike"), TEXT("KnifeT"), Knives[0], BSSave::Ini());
+	GConfig->SetInt(TEXT("BlockStrike"), TEXT("KnifeCT"), Knives[1], BSSave::Ini());
 	GConfig->Flush(false, BSSave::Ini());
 }
 
@@ -1712,25 +1857,25 @@ void ABSPlayerController::ToggleMenu(bool bOpen)
 /** What the pick list offers, in the order of the number keys. */
 static const int32 PickList[] = { BSGuns::AK, BSGuns::G3, BSGuns::M4, BSGuns::G36, BSGuns::AWP, BSGuns::R700 };
 
+float ABSPlayerController::BuyLeft() const
+{
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
+	if (!Gs || !Me) { return 0.f; }
+	return Gs->Mode == EBSMode::Free ? Me->Born + 7.f - float(GetWorld()->GetTimeSeconds()) : Gs->BuyUntil - Gs->Clock();
+}
+
 void ABSPlayerController::Choose(int32 Item)
 {
 	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
 	if (BSGuns::List[Item].Slot == 1)
 	{
+		// after the first seconds of a round it is for the next one
 		Rifle = Item;
-		if (Me)
+		if (Me && BuyLeft() > 0.f)
 		{
 			Me->Rifle = Item;
 			Me->EquipSlot(1);
-		}
-	}
-	else
-	{
-		Knife = Item;
-		if (Me)
-		{
-			Me->Knife = Item;
-			Me->EquipSlot(3);
 		}
 	}
 	SaveMouse();
@@ -1750,6 +1895,51 @@ void ABSPlayerController::ServerSide_Implementation(uint8 Team)
 	{
 		S->WantTeam = Team & 1;
 	}
+}
+
+void ABSPlayerController::ServerReady_Implementation(bool bOn)
+{
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	if (ABSPlayerState* S = GetPlayerState<ABSPlayerState>(); S && Gs && Gs->Phase == EBSPhase::Lobby)
+	{
+		S->bReady = bOn;
+	}
+}
+
+/** Goes with the host from the lobby into the match and back. */
+void ABSPlayerController::TickLobby()
+{
+	UBSAssets* As = UBSAssets::Get(this);
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>();
+	// while a guest is still on his way he stands in his own menu
+	if (!As || !As->bLobby || !Gs || Gs->MapId.IsEmpty() || (GetNetMode() == NM_Client ? !PlayerState : !Gm || !Gm->IsLobby())) { return; }
+	const bool bNow = Gs->Phase == EBSPhase::Lobby;
+	if (bNow && GetNetMode() == NM_Client)
+	{
+		// a guest sees what the host picks
+		const bool bNews = As->MapId != Gs->MapId || As->PlayMode != Gs->PlanMode || As->Level != Gs->PlanLevel;
+		As->MapId = Gs->MapId;
+		As->PlayMode = Gs->PlanMode;
+		As->Level = Gs->PlanLevel;
+		if (bNews && bInLobby && Menu.IsValid()) { Menu->Redo(); }
+	}
+	if (bNow == bInLobby && (bNow || As->bInMatch)) { return; }
+	if (bNow && As->bInMatch && GetNetMode() == NM_Client)
+	{
+		// the map is whole again
+		ABSGameState* Mine = GetWorld()->GetGameState<ABSGameState>();
+		if (Mine->Built) { Mine->Built->Destroy(); Mine->Built = nullptr; }
+		Mine->OnRep_MapId();
+	}
+	bInLobby = bNow;
+	As->bInMatch = !bNow;
+	As->LastProblem.Empty();
+	if (bNow) { As->MenuTab = 0; Known.Reset(); Watched.Reset(); LensT = 0.f; }
+	else { Curtain = 0.f; if (PlayerCameraManager) { PlayerCameraManager->SetManualCameraFade(1.f, FLinearColor::Black, false); } }
+	bPick = bScores = false;
+	ToggleMenu(bNow);
+	if (!NetRole_) { SendWorn(); }
 }
 
 void ABSPlayerController::SendWorn()
@@ -2092,6 +2282,7 @@ void ABSPlayerController::Spectate(float Dt)
 void ABSPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
+	if (IsLocalController()) { TickLobby(); }
 	if (UBSAssets* Lib = Curtain < 0.f && IsLocalController() ? UBSAssets::Get(this) : nullptr; Lib && !Lib->bIntroOn)
 	{
 		Lib->WarmStep(0.f); // one thing a frame: the menu, and finishes of men who join
@@ -2252,7 +2443,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 		{
 			// a new life: same rifle and knife as before
 			Me->Rifle = Rifle;
-			Me->Knife = Knife;
+			Me->Knife = MyKnife();
 			Me->Equip(Rifle);
 		}
 		Wanted.Reset();
@@ -2332,10 +2523,13 @@ void ABSPlayerController::PlayerTick(float Dt)
 		bUsing = false;
 		Me->ServerUse(false);
 	}
+	LateT = FMath::Max(0.f, LateT - Dt);
 	if (WasInputKeyJustPressed(EKeys::B))
 	{
-		bPick = !bPick;
+		bPick = !bPick && BuyLeft() > 0.f;
+		LateT = BuyLeft() > 0.f ? 0.f : 1.4f;
 	}
+	bPick = bPick && BuyLeft() > 0.f;
 	const FKey Keys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero, EKeys::Hyphen, EKeys::Equals };
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Keys); ++I)
 	{
@@ -2343,10 +2537,10 @@ void ABSPlayerController::PlayerTick(float Dt)
 		{
 			continue;
 		}
-		if (bPick)
+		if (bPick && I < 6)
 		{
 			bPick = false;
-			Choose(I < 6 ? PickList[I] : int32(BSGuns::Karambit) + I - 6);
+			Choose(PickList[I]);
 		}
 		else if (I < 4)
 		{
@@ -2398,6 +2592,45 @@ void ABSPlayerController::TickNet(float Dt)
 	if (!Gs || !Ps)
 	{
 		return;
+	}
+	static int32 Lobbies = 0;
+	static float LobT = 0.f;
+	static bool bShot = false;
+	if (bInLobby)
+	{
+		int32 Ready = 0;
+		UBSAssets* As_ = UBSAssets::Get(this);
+		MenuCam(Dt);
+		LobT = Gs->People(Ready) >= 2 ? LobT + Dt : 0.f;
+		static int32 Set = -1;
+		if (NetRole_ == 1 && LobT > 2.f && Set != Lobbies)
+		{
+			// the host picks something else each time: the friend must see it and land in it
+			Set = Lobbies;
+			As_->PlayMode = Lobbies ? UBSAssets::Deathmatch : UBSAssets::Casual;
+			As_->MapId = Lobbies ? TEXT("souk") : TEXT("dunes_scars");
+			ShowMap();
+			Menu->Redo();
+		}
+		if (LobT > 6.f && NetRole_ == 1 && !Ps->bReady) { ServerReady(true); }
+		if (LobT > 9.f && !bShot)
+		{
+			bShot = true;
+			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("lobby_%s_%d.png"), Who, Lobbies), true, false);
+			UE_LOG(LogTemp, Display, TEXT("Block Strike: net %s in lobby %d, map %s, plan %d, ready %d"), Who, Lobbies, *Gs->MapId, Gs->PlanMode, Ready);
+		}
+		if (LobT > 10.f && NetRole_ == 2 && !Ps->bReady) { ServerReady(true); }
+		ShotT = 0.f;
+		return;
+	}
+	if (LobT > 0.f) { LobT = 0.f; bShot = false; ++Lobbies; UE_LOG(LogTemp, Display, TEXT("Block Strike: net %s, match %d begins"), Who, Lobbies); }
+	if (NetRole_ == 1 && Lobbies == 1 && ShotT > 70.f && HasAuthority())
+	{
+		// the last screen, cut short: both must land in the lobby again
+		ABSGameState* Mine = GetWorld()->GetGameState<ABSGameState>();
+		Mine->Phase = EBSPhase::Done;
+		Mine->EndsAt = Mine->Clock() + 2.f;
+		ShotT = -20.f;
 	}
 	const float T = ShotT;
 	if (!Me || Me->bDead)
@@ -2456,7 +2689,7 @@ void ABSPlayerController::TickNet(float Dt)
 		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("net_%s_%d.png"), Who, ShotN), true, false);
 		++ShotN;
 	}
-	if (T > (NetRole_ == 1 ? 130.f : 95.f))
+	if (Lobbies >= 2 && T > (NetRole_ == 1 ? 26.f : 18.f))
 	{
 		ShotT = -1000.f;
 		ConsoleCommand(TEXT("quit"));
@@ -2605,6 +2838,12 @@ void ABSPlayerController::ShowMap()
 {
 	const UBSAssets* As = UBSAssets::Get(this);
 	ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	if (GetNetMode() == NM_Client) { return; }
+	if (ABSGameMode* Gm = As && As->bLobby ? GetWorld()->GetAuthGameMode<ABSGameMode>() : nullptr)
+	{
+		Gm->Plan(As->MapId, As->PlayMode, As->Level);
+		return;
+	}
 	if (As && !As->bInMatch && Gs && Gs->MapId != As->MapId)
 	{
 		Gs->MapId = As->MapId;
@@ -2789,11 +3028,18 @@ void ABSPlayerController::TickFilm(float Dt)
 {
 	struct FShot { int32 Item; const TCHAR* Do; float At; int32 N; bool bOut; const TCHAR* Skin; };
 	static const FShot L[] = {
+		{ BSGuns::Flash, TEXT("dazed"), 0.5f, 0, true, TEXT("") }, { BSGuns::Flash, TEXT("away"), 0.1f, 0, false, TEXT("") }, { BSGuns::Flash, TEXT("clear"), 1.5f, 0, false, TEXT("") }, { BSGuns::Flash, TEXT("fog"), 3.f, 0, false, TEXT("") }, { BSGuns::Flash, TEXT("inside"), 3.f, 0, false, TEXT("") },
 		{ BSGuns::AK, TEXT("plant"), 0.62f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 1.40f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 1.86f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 2.98f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 0.80f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 2.27f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 4.20f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 0.75f, 0, true, TEXT("") }, { BSGuns::AK, TEXT("plant"), 1.60f, 0, true, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 2.10f, 0, true, TEXT("") },
 		{ BSGuns::AK, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.045f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.012f, 8, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.35f, 8, false, TEXT("") },
 		{ BSGuns::M4, TEXT("fire"), 0.012f, 4, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.06f, 1, false, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.7f, 1, false, TEXT("") }, { BSGuns::G3, TEXT("fire"), 0.012f, 2, false, TEXT("") },
 		{ BSGuns::AK, TEXT("fire"), 0.012f, 2, true, TEXT("") }, { BSGuns::AWP, TEXT("fire"), 0.012f, 1, true, TEXT("") },
 		{ BSGuns::AK, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("inspect"), 2.9f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("inspect"), 2.4f, 0, false, TEXT("m4_reactor") }, { BSGuns::M4, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("idle"), 0.5f, 0, true, TEXT("") }, { BSGuns::M4, TEXT("reload"), 0.35f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 0.70f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 1.60f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 2.10f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 2.30f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("reload"), 2.60f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 0.35f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 0.60f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 1.40f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 1.75f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 1.93f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("reload"), 2.10f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("draw"), 0.40f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("draw"), 0.53f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("draw"), 0.75f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("draw"), 0.3f, 0, false, TEXT("") }, { BSGuns::AWP, TEXT("inspect"), 1.2f, 0, false, TEXT("awp_dragon") }, { BSGuns::Deagle, TEXT("inspect"), 1.2f, 0, false, TEXT("") }, { BSGuns::Deagle, TEXT("inspect"), 2.1f, 0, false, TEXT("") },
+		{ BSGuns::M9, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::M9, TEXT("draw"), 0.25f, 0, false, TEXT("") }, { BSGuns::M9, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::M9, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::M9, TEXT("inspect"), 1.00f, 0, false, TEXT("") }, { BSGuns::M9, TEXT("inspect"), 2.60f, 0, false, TEXT("") },
+		{ BSGuns::Butterfly, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("draw"), 0.42f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("inspect"), 1.56f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("inspect"), 2.20f, 0, false, TEXT("") },
+		{ BSGuns::Flip, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("draw"), 0.25f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("inspect"), 1.00f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("inspect"), 3.30f, 0, false, TEXT("") },
+		{ BSGuns::Stiletto, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("draw"), 0.25f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("inspect"), 1.00f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("inspect"), 2.20f, 0, false, TEXT("") },
+		{ BSGuns::Bowie, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("draw"), 0.25f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("inspect"), 1.00f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("inspect"), 3.50f, 0, false, TEXT("") },
+		{ BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_digital") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_tiger") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_splinter") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_flecktarn") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_hazard") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_web") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_viper") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_kintsugi") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_cham") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_lava") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_gas") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_royal") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_awake") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_plasma") },
 		{ BSGuns::Karambit, TEXT("idle"), 0.5f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("draw"), 0.4f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("slash"), 0.17f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("stab"), 0.2f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 0.95f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 2.4f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 3.5f, 0, false, TEXT("kar_fade") } };
 	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
 	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
@@ -2804,7 +3050,8 @@ void ABSPlayerController::TickFilm(float Dt)
 	if (ShotT < 0.f || Dt <= 0.f) { ShotT = 0.f; K = Stage = 0; Wall = 0.f; for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (*It != Me) { It->SetActorTickEnabled(false); It->SetActorLocation(FVector(0.f, 0.f, -3000.f)); } } }
 	Wall += float(FApp::GetDeltaTime());
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (GOnly >= 0 && Stage == 0 && (K > 0 || Wall >= 14.f)) { while (K < UE_ARRAY_COUNT(L) && L[K].Item != GOnly) { ++K; } }
+	if (GOnly >= 0 && Stage == 0 && (K > 0 || Wall >= 14.f)) { auto Off = [](const FShot& Q) { const bool bGl = FString(Q.Skin).StartsWith(TEXT("gl_")); return GOnly == 101 ? !bGl : bGl || (GOnly == 100 ? Q.Item < BSGuns::Karambit || Q.Item > BSGuns::Bowie : Q.Item != GOnly); };
+		while (K < UE_ARRAY_COUNT(L) && Off(L[K])) { ++K; } }
 	if (K >= UE_ARRAY_COUNT(L)) { K = Stage = 0; Wall = 0.f; UGameplayStatics::SetGlobalTimeDilation(this, 1.f); NextOnTour(); return; }
 	const FShot& S = L[K];
 	Me->Health = 100.f;
@@ -2840,6 +3087,23 @@ void ABSPlayerController::TickFilm(float Dt)
 		Shot0 = Me->ShotCount;
 		UGameplayStatics::SetGlobalTimeDilation(this, Do == TEXT("fire") ? 0.3f : 0.5f);
 		if (Me->bPosed) { Me->UseSince = Gs->Clock(); }
+		const FVector Ahead = Me->GetActorLocation() + Views[0].Rotator().Vector().GetSafeNormal2D() * (Do == TEXT("inside") ? 0.f : 350.f);
+		if (Do == TEXT("fog") || Do == TEXT("inside")) { for (TActorIterator<ABSSmoke> It(GetWorld()); It; ++It) { It->Destroy(); } GetWorld()->SpawnActor<ABSSmoke>(ABSSmoke::StaticClass(), FTransform(Ahead)); }
+		if (Do == TEXT("clear"))
+		{
+			// somebody to look for in the smoke
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+			{
+				if (*It == Me || It->bDead) { continue; }
+				if (AController* Ct = It->GetController()) { Ct->SetActorTickEnabled(false); }
+				It->GetCharacterMovement()->DisableMovement();
+				It->SetActorLocation(Me->GetActorLocation() + Views[0].Rotator().Vector().GetSafeNormal2D() * 650.f);
+				It->SetActorTickEnabled(true);
+				break;
+			}
+		}
+		if (Do == TEXT("dazed")) { Me->Blind(4.6f, 1.f); }
+		if (Do == TEXT("away")) { Me->BlindLeft = 0.f; Me->Blind(1.3f, 0.6f); }
 		if (Do == TEXT("inspect")) { Me->Inspect(); }
 		else if (Do == TEXT("reload")) { Me->Mags[S.Item] = 5; Me->StartReload(); }
 		else if (Do == TEXT("draw")) { Me->Equip(S.Item); }
@@ -2862,7 +3126,7 @@ void ABSPlayerController::TickFilm(float Dt)
 	}
 	else if (Stage == 3 && Wall > 0.35f)
 	{
-		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("f_%02d_%s_%s%s.png"), K, BSGuns::List[S.Item].Key, S.Do, S.bOut ? TEXT("_out") : TEXT("")), true, false);
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("f_%02d_%s_%s%s.png"), K, BSGuns::List[S.Item].Key, S.Do, S.bOut ? TEXT("_out") : *(FString(S.Skin).StartsWith(TEXT("gl_")) ? FString(TEXT("_")) + S.Skin : FString())), true, false);
 		Stage = 4; Wall = 0.f;
 	}
 	else if (Stage == 4 && Wall > 0.25f)

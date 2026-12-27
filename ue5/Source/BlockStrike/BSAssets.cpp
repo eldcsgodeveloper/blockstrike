@@ -65,6 +65,11 @@ void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 	}
 }
 
+FString UBSAssets::Options(int32 Mmr) const
+{
+	return TEXT("bsmap=") + (PlayMode == House ? FString(TEXT("killhouse")) : MapId) + (PlayMode == Deathmatch ? FString(TEXT("?bsmode=dm")) : PlayMode == Rivals ? FString(TEXT("?bsmode=rivals")) : PlayMode == Ranked ? FString::Printf(TEXT("?bsrank=%d"), Mmr) : FString()) + FString::Printf(TEXT("?bslevel=%d"), Level);
+}
+
 bool UBSAssets::WarmStep(float Ms)
 {
 	const double T0 = FPlatformTime::Seconds();
@@ -153,7 +158,7 @@ void UBSAssets::OnNetError(UWorld* World, UNetDriver* Driver, ENetworkFailure::T
 		return; // one of the visitors has gone; the match goes on for everybody else
 	}
 	LastProblem = Type == ENetworkFailure::OutdatedClient || Type == ENetworkFailure::OutdatedServer ? FString(TEXT("You and the host have different versions. Update both games.")) : Text.IsEmpty() ? FString(TEXT("Lost the connection.")) : Text;
-	bInMatch = false;
+	bInMatch = bLobby = bHosting = false;
 	bHosting = false;
 }
 
