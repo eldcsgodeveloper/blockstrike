@@ -48,6 +48,27 @@ for k,v in L.items():
 for k,g in dict(dunes=.008,souk=.010,villa=.012,storm=.5,harbor=.35,alpine=.35,alpine_snow=.6,foundry=.35,tramline=.4,hanok=1.0).items(): L[k]['glow']=g
 L['storm'].update(fog=.07,air=1.2); L['tramline'].update(fog=.012,air=.7,lift=.74,con=1.12,leak=.01); L['tramline_rain'].update(fog=.02,air=.8,lift=.74,con=1.13,leak=.01); L['foundry'].update(fog=.012,air=.9,lift=.72,con=1.11,leak=.015); L['hanok'].update(fog=.015,air=.9,lift=.70,con=1.1,leak=.015); L['castle'].update(fog=.012,air=.7,lift=.70,con=1.1,leak=.02); L['souk'].update(leak=.05,skyLight=3.2)
 L['duel']=dict(L['dunes']); L['dunes_scars']=dict(L['dunes'])
+
+# 1.9.0: a film grade and shafts on the four Ranked maps. shaft: glow of the sun running down past what hides it; sunFog: how much the haze shows the sun's beams
+dn=dict(con=1.13,sat=.98,shTone=[.90,.975,1.13],miTone=[1.01,1.0,.985],hiTone=[1.065,1.0,.905],satSh=.92,satHi=1.04,slope=.9,toe=.53,temp=6250,sunFog=3.2,air=.9,airAhead=.62,shaft=.35,shaftFrom=.8,shaftCol=[1.0,.82,.55],shaftDark=.8,bloom=.45)
+L['dunes'].update(dn); L['duel'].update(dn); L['dunes_scars'].update(dn)
+L['foundry'].update(con=1.16,sat=.97,shTone=[.88,.99,1.10],miTone=[1.015,1.0,.97],hiTone=[1.10,1.0,.84],satSh=.88,satHi=1.05,slope=.9,toe=.53,sunFog=3.5,air=1.2,airAhead=.65,shaft=.5,shaftFrom=.7,shaftCol=[1.0,.70,.38],shaftDark=.75,lampFog=2.4,bloom=.5)
+L['harbor_night'].update(con=1.13,sat=1.0,shTone=[.86,.99,1.15],miTone=[.985,1.0,1.02],hiTone=[1.10,1.0,.86],satSh=.9,satHi=1.08,slope=.9,toe=.52,sunFog=3.0,airAhead=.6,lampFog=3.2,shaft=.25,shaftFrom=.3,shaftCol=[.45,.62,1.0],shaftDark=.85,bloom=.6)
+L['hanok'].update(con=1.14,sat=.98,shTone=[.90,.96,1.13],miTone=[1.01,.995,1.0],hiTone=[1.10,1.0,.86],satSh=.92,satHi=1.05,slope=.9,toe=.53,sunFog=4.5,air=1.1,airAhead=.68,shaft=.6,shaftFrom=.5,shaftCol=[1.0,.56,.30],shaftDark=.75,lampFog=2.2,bloom=.55)
+# second pass: peach light instead of yellow, and Dunes an hour before sunset
+dn=dict(sunEl=25,sun=8.6,sunCol=hx('#ffd3a0'),sunSize=.8,skyTint=[1.04,.96,.90],skyK=1.0,fog=.016,fogCol=hx('#c8ab8c'),temp=5950,con=1.12,sat=.93,shTone=[.90,.985,1.12],miTone=[1.015,.995,.995],hiTone=[1.07,.988,.925],evMin=.7,skyLight=3.0,lift=.60,sunFog=5.0,air=1.2,airAhead=.7,shaft=.4,shaftFrom=.7,shaftCol=[1.0,.74,.46],shaftDark=.7)
+L['dunes'].update(dn); L['duel'].update(dn); L['dunes_scars'].update(dn)
+L['foundry'].update(temp=6050,con=1.13,sat=.92,miTone=[1.01,.995,.995],hiTone=[1.08,.985,.90],fog=.018,sunFog=5.5,air=1.4,lift=.68)
+L['harbor_night'].update(hiTone=[1.06,.99,.92],fog=.03,lampFog=5.0,sunFog=4.5)
+L['hanok'].update(shaft=.26,shaftFrom=.9,sunFog=3.2,shaftDark=.85,con=1.12)
+# third pass: half the haze, so nobody can hide in the sun; the sky keeps its blue
+dn=dict(skyTint=[1.0,.975,.97],skyK=1.12,fog=.013,sunFog=2.4,air=.9,shaft=.2,shaftDark=.82,evMin=.8,sat=.95,temp=5900,hiTone=[1.06,.988,.94])
+L['dunes'].update(dn); L['duel'].update(dn); L['dunes_scars'].update(dn)
+L['foundry'].update(fog=.015,sunFog=2.8,air=1.1,shaft=.28)
+L['harbor_night'].update(lampFog=3.6,fog=.026)
+# fourth: the shafts come back half way
+dn=dict(sunFog=3.4,air=1.0,shaft=.27,shaftDark=.78)
+L['dunes'].update(dn); L['duel'].update(dn); L['dunes_scars'].update(dn); L['foundry'].update(sunFog=3.9,air=1.2,shaft=.36)
 for k,v in L.items():
     d=D(SH.get(k,k).replace('_scars',''))
     if v.get('sky') and d:

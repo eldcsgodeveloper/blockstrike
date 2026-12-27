@@ -43,6 +43,7 @@
 #include "ShaderCompiler.h"
 #endif
 #include "Performance/MaxTickRateHandlerModule.h"
+#include "Components/DirectionalLightComponent.h"
 #include "TimerManager.h"
 #include "RenderTimer.h"
 #include "DynamicRHI.h"
@@ -3550,6 +3551,34 @@ void ABSPlayerController::TickShots(float Dt)
 			Views.Add(V);
 		}
 		Views.Add(FTransform(FRotator(12.f, Views.Num() ? Views[0].Rotator().Yaw + 90.f : 0.f, 0.f), Views.Num() ? Views[0].GetLocation() : Me->GetActorLocation()));
+		// into the sun from the shade: where the shafts are
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			const UDirectionalLightComponent* Sun = It->FindComponentByClass<UDirectionalLightComponent>();
+			if (!Sun) { continue; }
+			const FVector To = -Sun->GetForwardVector(), Flat = To.GetSafeNormal2D();
+			TArray<TPair<float, FVector>> Best;
+			for (int32 K = 0; K < M->Open.Num(); ++K)
+			{
+				if (!M->Open[K]) { continue; }
+				const FVector At = M->Mid(K, 95.f), Eye = At + FVector(0.f, 0.f, 70.f);
+				FHitResult H;
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(BSView), true, Me);
+				if (!GetWorld()->LineTraceSingleByChannel(H, Eye, Eye + To * 9000.f, ECC_Visibility, Q)) { continue; }
+				const float Len = GetWorld()->LineTraceSingleByChannel(H, Eye, Eye + Flat * 6000.f, ECC_Visibility, Q) ? H.Distance : 6000.f;
+				int32 Lit = 0;
+				for (float F = 300.f; F < FMath::Min(Len, 2500.f); F += 200.f) { Lit += GetWorld()->LineTraceSingleByChannel(H, Eye + Flat * F, Eye + Flat * F + To * 9000.f, ECC_Visibility, Q) ? 0 : 1; }
+				Best.Add(TPair<float, FVector>(FMath::Min(Len, 3000.f) / 400.f + Lit, At));
+			}
+			Best.Sort([](const TPair<float, FVector>& A, const TPair<float, FVector>& B) { return A.Key > B.Key; });
+			for (int32 N = 0, I = 0; I < Best.Num() && N < 2; ++I)
+			{
+				if (N && FVector::Dist2D(Best[I].Value, Views.Last().GetLocation()) < 2000.f) { continue; }
+				Views.Add(FTransform(FRotator(9.f, Flat.Rotation().Yaw, 0.f), Best[I].Value));
+				++N;
+			}
+			break;
+		}
 		if (M->bScars && M->Boards.Num() > 2)
 		{
 			// the boards and a stack of crates, whole and then broken

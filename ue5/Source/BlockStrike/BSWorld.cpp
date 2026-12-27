@@ -535,6 +535,16 @@ void ABSWorld::Light()
 		D->SetLightColor(Colour(L, TEXT("sunCol"), FLinearColor(1.f, 0.9f, 0.78f)));
 		D->SetLightSourceAngle(Num(TEXT("sunSize"), 0.6));
 		D->SetVolumetricScatteringIntensity(Num(TEXT("sunFog"), 1.0));
+		// shafts: what shades the sun cuts them out of the haze; the glow of the sun itself runs down past roofs and through gaps
+		if (const float Shaft = Num(TEXT("shaft"), 0.0); Shaft > 0.f)
+		{
+			D->SetEnableLightShaftBloom(true);
+			D->SetBloomScale(Shaft);
+			D->SetBloomThreshold(Num(TEXT("shaftFrom"), 0.6));
+			D->SetBloomTint(Colour(L, TEXT("shaftCol"), FLinearColor(1.f, 0.86f, 0.62f)).ToFColor(true));
+			D->SetEnableLightShaftOcclusion(true);
+			D->SetOcclusionMaskDarkness(Num(TEXT("shaftDark"), 0.75));
+		}
 		D->ContactShadowLength = 0.035f;
 		D->ContactShadowCastingIntensity = 0.8f;
 		D->RegisterComponent();
@@ -544,7 +554,7 @@ void ABSWorld::Light()
 	F->SetFogHeightFalloff(Num(TEXT("fogFall"), 0.1));
 	F->SetFogInscatteringColor(Colour(L, TEXT("fogCol"), FLinearColor(0.2f, 0.25f, 0.3f)));
 	F->SetVolumetricFog(true);
-	F->SetVolumetricFogScatteringDistribution(0.4f);
+	F->SetVolumetricFogScatteringDistribution(Num(TEXT("airAhead"), 0.4));
 	F->SetVolumetricFogExtinctionScale(Num(TEXT("air"), 1.0));
 	F->SetVolumetricFogDistance(7000.f);
 	F->RegisterComponent();
@@ -578,6 +588,12 @@ void ABSWorld::Light()
 	BS_SET(ColorGainHighlights, FVector4(Hi.R, Hi.G, Hi.B, 1.f));
 	BS_SET(ColorCorrectionShadowsMax, 0.16f);
 	BS_SET(ColorCorrectionHighlightsMin, 0.42f);
+	const FLinearColor Mid = Colour(L, TEXT("miTone"), FLinearColor::White);
+	BS_SET(ColorGainMidtones, FVector4(Mid.R, Mid.G, Mid.B, 1.f));
+	BS_SET(ColorSaturationShadows, FVector4(1.f, 1.f, 1.f, Num(TEXT("satSh"), 1.0)));
+	BS_SET(ColorSaturationHighlights, FVector4(1.f, 1.f, 1.f, Num(TEXT("satHi"), 1.0)));
+	BS_SET(FilmSlope, Num(TEXT("slope"), 0.88));
+	BS_SET(FilmShoulder, Num(TEXT("shoulder"), 0.26));
 	BS_SET(FilmToe, Num(TEXT("toe"), 0.55));
 	BS_SET(Sharpen, 0.35f);
 	BS_SET(LensFlareIntensity, 0.f);
@@ -605,7 +621,7 @@ void ABSWorld::Light()
 			C->SetSourceRadius(Num(TEXT("lampSize"), 14.0));
 			C->SetLightColor(Warm);
 			C->SetCastShadows(true);
-			C->SetVolumetricScatteringIntensity(1.2f);
+			C->SetVolumetricScatteringIntensity(Num(TEXT("lampFog"), 1.2));
 			C->RegisterComponent();
 			LampLights.Add(C);
 			LampFull.Add(C->Intensity);

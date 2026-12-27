@@ -128,3 +128,9 @@ Notes from the first builds:
 - Bots: `Tactic` per round is all together, two and two from both sides, or three plus one who walks alone. `Rally` makes a group wait for each other. `Venture`: a defender goes to look after a random quiet time, or when a mate dies. `TryNade` works out a real arc (over walls, or underhand for a few metres) and fails if there is none; `PopNade` throws round a corner before he peeks. `guard` lines count throws and pushes, `tactic` lines say which plan won.
 - Buying ends when the round starts (`BuyUntil` = end of the count down, 7 s). Two flashes. The bomb's seconds and bar are in `ABSHUD::Top`.
 - Knife inspects: keep the wrist's bend under about 35 degrees. `SHOW`, `BACK` in `bladeclips.py` were searched for that; the forearm does the turning.
+
+## Light and grade (1.9.0)
+- `tools/looks.py`: the blocks at its end give the four Ranked maps a film grade (`miTone`, `satSh`, `satHi`, `slope`) and shafts. `sunFog` and `air` are how much the haze shows the sun, `airAhead` how strongly when looking into it, `shaft` the glow that runs past roofs, `lampFog` the halos of lamps. The other maps keep their old look.
+- Dunes stands an hour before sunset (`sunEl` 25). More haze than this looks better in a picture and hides men in play: check with the tour stop `dunes-see` and `tools/measure/see.py` (68% and 60% of the outline clear; it was 72 and 60 at noon).
+- Plain map pictures now end with two views into the sun from the shade.
+- New map cards: tour `dunes#`, shrink `card_*.png` to 480x270 as `Import/UI/map_*.png`, stage `recards`.
