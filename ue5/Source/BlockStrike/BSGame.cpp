@@ -1659,6 +1659,7 @@ static FString TourStop(UBSAssets* As)
 	if (How == TEXT("knives")) { GOnly = 100; }
 	if (How == TEXT("gloves")) { GOnly = 101; }
 	if (How == TEXT("nades")) { GOnly = 102; }
+	if (How == TEXT("shots")) { GOnly = 103; }
 	return TEXT("bsmap=") + M + (GTaps ? TEXT("?bsmode=dm") : How == TEXT("dm") ? TEXT("?bsmode=dm") : How == TEXT("rank") ? TEXT("?bsrank=1050") : TEXT("?bslevel=2"));
 }
 
@@ -3029,6 +3030,8 @@ void ABSPlayerController::TickFilm(float Dt)
 {
 	struct FShot { int32 Item; const TCHAR* Do; float At; int32 N; bool bOut; const TCHAR* Skin; };
 	static const FShot L[] = {
+		{ BSGuns::G3, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::G36, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::M4, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::AWP, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::R700, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::Deagle, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.003f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.003f, 9, false, TEXT("") }, { BSGuns::M4, TEXT("fire"), 0.003f, 1, false, TEXT("") }, { BSGuns::M4, TEXT("fire"), 0.012f, 1, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.003f, 1, false, TEXT("") }, { BSGuns::R700, TEXT("fire"), 0.003f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.028f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.050f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.090f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.140f, 1, false, TEXT("") }, { BSGuns::AK, TEXT("fire"), 0.020f, 6, false, TEXT("") }, { BSGuns::M4, TEXT("fire"), 0.060f, 1, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.070f, 1, false, TEXT("") }, { BSGuns::G3, TEXT("fire"), 0.060f, 1, false, TEXT("") }, { BSGuns::M4, TEXT("fire"), 0.028f, 10, false, TEXT("") }, { BSGuns::Deagle, TEXT("fire"), 0.028f, 1, false, TEXT("") },
+		{ BSGuns::M9, TEXT("draw"), 0.32f, 0, false, TEXT("") }, { BSGuns::M9, TEXT("draw"), 0.42f, 0, false, TEXT("") }, { BSGuns::M9, TEXT("draw"), 0.56f, 0, false, TEXT("") }, { BSGuns::M9, TEXT("draw"), 0.68f, 0, false, TEXT("") },
 		{ BSGuns::HE, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::Flash, TEXT("idle"), 0.5f, 0, false, TEXT("") }, { BSGuns::Smoke, TEXT("idle"), 0.5f, 0, false, TEXT("") },
 		{ BSGuns::Flash, TEXT("dazed"), 0.5f, 0, true, TEXT("") }, { BSGuns::Flash, TEXT("away"), 0.1f, 0, false, TEXT("") }, { BSGuns::Flash, TEXT("clear"), 1.5f, 0, false, TEXT("") }, { BSGuns::Flash, TEXT("fog"), 3.f, 0, false, TEXT("") }, { BSGuns::Flash, TEXT("inside"), 3.f, 0, false, TEXT("") },
 		{ BSGuns::AK, TEXT("plant"), 0.62f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 1.40f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 1.86f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 2.98f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 0.80f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 2.27f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 4.20f, 0, false, TEXT("") }, { BSGuns::AK, TEXT("plant"), 0.75f, 0, true, TEXT("") }, { BSGuns::AK, TEXT("plant"), 1.60f, 0, true, TEXT("") }, { BSGuns::AK, TEXT("defuse"), 2.10f, 0, true, TEXT("") },
@@ -3052,7 +3055,7 @@ void ABSPlayerController::TickFilm(float Dt)
 	if (ShotT < 0.f || Dt <= 0.f) { ShotT = 0.f; K = Stage = 0; Wall = 0.f; for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (*It != Me) { It->SetActorTickEnabled(false); It->SetActorLocation(FVector(0.f, 0.f, -3000.f)); } } }
 	Wall += float(FApp::GetDeltaTime());
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (GOnly >= 0 && Stage == 0 && (K > 0 || Wall >= 14.f)) { auto Off = [](const FShot& Q) { const bool bGl = FString(Q.Skin).StartsWith(TEXT("gl_")); return GOnly == 102 ? Q.Item < BSGuns::HE || FString(Q.Do) != TEXT("idle") : GOnly == 101 ? !bGl : bGl || (GOnly == 100 ? Q.Item < BSGuns::Karambit || Q.Item > BSGuns::Bowie : Q.Item != GOnly); };
+	if (GOnly >= 0 && Stage == 0 && (K > 0 || Wall >= 14.f)) { auto Off = [](const FShot& Q) { const bool bGl = FString(Q.Skin).StartsWith(TEXT("gl_")); return GOnly == 103 ? !(Q.Item < BSGuns::Karambit && (FString(Q.Do) == TEXT("fire") || FString(Q.Do) == TEXT("idle") || FString(Q.Do) == TEXT("reload"))) && !(Q.Item == BSGuns::M9 && !bGl && FString(Q.Do) == TEXT("draw")) : GOnly == 102 ? Q.Item < BSGuns::HE || FString(Q.Do) != TEXT("idle") : GOnly == 101 ? !bGl : bGl || (GOnly == 100 ? Q.Item < BSGuns::Karambit || Q.Item > BSGuns::Bowie : Q.Item != GOnly); };
 		while (K < UE_ARRAY_COUNT(L) && Off(L[K])) { ++K; } }
 	if (K >= UE_ARRAY_COUNT(L)) { K = Stage = 0; Wall = 0.f; UGameplayStatics::SetGlobalTimeDilation(this, 1.f); NextOnTour(); return; }
 	const FShot& S = L[K];

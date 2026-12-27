@@ -39,7 +39,7 @@ public:
 	/** Null for things that don't shoot. */
 	static const FBSPort* Ports(int32 Item, bool bFirst);
 	/** One shot: the flash at the barrel, the bolt, the shock through the hands. */
-	void Shoot();
+	void Shoot(const class UCameraComponent* Eye = nullptr, const FVector& Bullet = FVector::ZeroVector);
 	/** The slide stays back on an empty pistol. */
 	void Open(bool bOn) { bOpen = bOn; }
 	/** The barrel's end or the ejection port as it is drawn on screen, but in the world: hands and gun are drawn small and with their own lens. */
@@ -74,4 +74,6 @@ private:
 	FVector PushV = FVector::ZeroVector, TwistV = FVector::ZeroVector, TwistP = FVector::ZeroVector;
 	float FireT = 9.f, FireLen = 0.05f, Slide = 0.f, Heat = 0.f;
 	bool bOpen = false;
+	/** Turns hands and gun so that the barrel looks where the bullets go. */
+	FTransform Align;
 };

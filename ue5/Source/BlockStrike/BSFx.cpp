@@ -151,23 +151,26 @@ void ABSFx::Tick(float Dt)
 			C.R += C.S * Dt;
 		}
 		// your own leaves a gun that is drawn small, and grows to its true size on the way
-		C.K = FMath::Min(1.f, C.K + Dt * 1.6f);
+		C.K = FMath::Min(1.f, C.K + Dt * 1.1f);
 		Cases[C.Kind]->UpdateInstanceTransform(I, FTransform(C.R, C.P, FVector(C.K)), true, false, true);
 	}
 }
 
-void ABSFx::Case(const FVector& At, const FVector& V, int32 Gun, bool bOwn)
+void ABSFx::Case(const FVector& At, const FVector& V, int32 Gun, bool bOwn, const FVector& Bore)
 {
 	FCase& C = Shells[NextCase];
 	const int32 Kind = BSGuns::List[Gun].bSniper ? 1 : BSGuns::List[Gun].Slot == 2 ? 2 : 0;
 	if (C.Kind != Kind) { Cases[C.Kind]->UpdateInstanceTransform(NextCase, FTransform(FQuat::Identity, FVector(0.f, 0.f, -5000.f), FVector(0.001f)), true, false, true); }
 	C.Kind = Kind;
-	C.K = bOwn ? 0.4f : 1.f;
+	C.K = bOwn ? 0.3f : 1.f;
 	NextCase = (NextCase + 1) % MaxCases;
 	C.P = At;
-	C.V = V + FVector(J(25.f), J(25.f), J(25.f));
-	C.R = FRotator(R(0.f, 360.f), R(0.f, 360.f), 0.f);
-	C.S = FRotator(R(400.f, 1200.f), J(600.f), 0.f);
+	const float Loose = bOwn ? 6.f : 25.f;
+	C.V = V + FVector(J(Loose), J(Loose), J(Loose));
+	// it comes out lying along the barrel, mouth to the front, and is flipped round by the edge of the port
+	const FRotator Along = Bore.IsNearlyZero() ? FRotator(R(0.f, 360.f), R(0.f, 360.f), 0.f) : Bore.Rotation();
+	C.R = Bore.IsNearlyZero() ? Along : FRotator(Along.Pitch - 90.f + J(5.f), Along.Yaw + J(6.f), 0.f);
+	C.S = Bore.IsNearlyZero() ? FRotator(R(400.f, 1200.f), J(600.f), 0.f) : FRotator(R(120.f, 420.f), (FMath::RandBool() ? 1.f : -1.f) * R(500.f, 900.f), 0.f);
 	C.T = 0.f;
 	C.bRest = false;
 }
@@ -272,7 +275,7 @@ void ABSFx::Hit(const FVector& At, const FVector& N, uint8 Kind, float Big)
 	FOpt O;
 	if (Kind == 2)
 	{
-		O.Heat = 9.f; O.bAdd = true; O.Stretch = 0.7f; O.Gravity = 9.f; O.Drag = 2.2f; O.Rot = 0.f;
+		O.Heat = 9.f; O.bAdd = true; O.Stretch = 0.7f; O.Gravity = 9.f; O.Drag = 2.2f; O.Rot = 0.001f;
 		Fly(TEXT("streak"), 14, 8.5f, 0.4f, 0.028f, O);
 		FOpt G; G.Heat = 2.4f; G.bAdd = true;
 		Puff(TEXT("glow"), P, FVector::ZeroVector, 0.07f, 0.34f, 0.2f, G);
@@ -363,18 +366,18 @@ void ABSFx::Wisp(const FVector& At, const FVector& V, float K)
 	Puff(TEXT("smoke"), At, FVector(V.X / 100.f * 0.55f + J(0.03f), V.Y / 100.f * 0.55f + J(0.03f), R(0.1f, 0.18f)), R(0.7f, 1.1f), 0.012f, 0.11f, O);
 }
 
-void ABSFx::Tracer(const FVector& A, const FVector& B, bool bOwn)
+void ABSFx::Tracer(const FVector& From, const FVector& B, bool bOwn)
 {
-	const FVector D = (B - A).GetSafeNormal();
+	const FVector D = (B - From).GetSafeNormal(), A = bOwn ? From + D * 150.f : From; // the gun itself draws the first part of your own (UBSRig::Shoot)
 	const float L = float(FVector::Dist(A, B)) / 100.f, V = 260.f, Len = FMath::Min(5.f, L * 0.4f);
 	if (L < 3.f)
 	{
 		return;
 	}
-	// thin where it leaves your own barrel, or a line of light as thick as a thumb would start in front of your nose
-	const float S0 = bOwn ? 0.006f : 0.024f, S1 = 0.03f;
-	FOpt O; O.Heat = 3.f; O.bAdd = true; O.Stretch = Len / S1 / V; O.Drag = 0.01f; O.Rot = 0.f;
-	Puff(TEXT("streak"), A + D * Len * 50.f * S0 / S1, D * V, FMath::Max(0.03f, (L - Len) / V), S0, S1, O);
+	// a line in the world, its tail at the muzzle in the first frame; a turn of exactly 0 tells the material to give it its width on screen
+	const float S = bOwn ? 0.022f : 0.03f;
+	FOpt O; O.Heat = bOwn ? 4.f : 4.5f; O.bAdd = true; O.Stretch = Len / S / V; O.Drag = 0.01f; O.Rot = 0.f;
+	Puff(TEXT("streak"), A + D * Len * 50.f, D * V, FMath::Max(0.03f, (L - Len) / V), S, S, O);
 }
 
 void ABSFx::HeBlast(const FVector& C)

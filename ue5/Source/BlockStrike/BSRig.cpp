@@ -136,11 +136,14 @@ bool UBSRig::Where(const UCameraComponent* Eye, bool bPort, FVector& At, FVector
 	const float K = Eye->FirstPersonScale, W = K * FMath::Tan(FMath::DegreesToRadians(Eye->FieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(Eye->FirstPersonFieldOfView * 0.5f));
 	L.X *= K; L.Y *= W; L.Z *= W;
 	At = Eye->GetComponentTransform().TransformPositionNoScale(L);
-	Dir = X.TransformVectorNoScale(bPort ? P->Side : P->Dir);
+	// through the same lens, or what drifts off the barrel leaves it at an angle
+	FVector D = Eye->GetComponentTransform().InverseTransformVectorNoScale(X.TransformVectorNoScale(bPort ? P->Side : P->Dir));
+	D.X *= K; D.Y *= W; D.Z *= W;
+	Dir = Eye->GetComponentTransform().TransformVectorNoScale(D.GetSafeNormal());
 	return true;
 }
 
-void UBSRig::Shoot()
+void UBSRig::Shoot(const UCameraComponent* Eye, const FVector& Bullet)
 {
 	const FBSGun& G = BSGuns::List[FMath::Clamp(Item, 0, BSGuns::Num - 1)];
 	const FBSPort* P = Ports(Item, true);
@@ -165,7 +168,7 @@ void UBSRig::Shoot()
 	{
 		return;
 	}
-	while (Fires.Num() < 3)
+	while (Fires.Num() < 4)
 	{
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(GetOwner());
 		C->SetupAttachment(Parts[0]);
@@ -190,6 +193,26 @@ void UBSRig::Shoot()
 		FirePaint[I]->SetVectorParameterValue(TEXT("Tile"), I ? FLinearColor(8.f + 2.f * FMath::RandHelper(2), 10.f, 0.f) : FLinearColor(8.f + 2.f * FMath::RandHelper(4), 8.f, 0.f));
 		FirePaint[I]->SetScalarParameterValue(TEXT("Heat"), G.bQuiet ? 0.5f : I ? 5.f : 7.f);
 	}
+	// the bullet's streak from the muzzle to where it goes: drawn on the gun, so nothing you do while shooting can part the two
+	const FTransform X = Parts[0]->GetComponentTransform();
+	FVector D = P->Dir.GetSafeNormal(), To = P->Up;
+	if (Eye)
+	{
+		if (!Bullet.IsNearlyZero())
+		{
+			FVector B = Eye->GetComponentTransform().InverseTransformVectorNoScale(Bullet);
+			const float Lens = FMath::Tan(FMath::DegreesToRadians(Eye->FirstPersonFieldOfView * 0.5f)) / FMath::Tan(FMath::DegreesToRadians(Eye->FieldOfView * 0.5f));
+			B.Y *= Lens; B.Z *= Lens;
+			D = X.InverseTransformVectorNoScale(Eye->GetComponentTransform().TransformVectorNoScale(B.GetSafeNormal()));
+		}
+		To = X.InverseTransformPosition(Eye->GetComponentLocation()) - P->Tip;
+	}
+	// the picture fades in along its length, so it starts a little way back inside the barrel
+	const float Long = 340.f, Wide = G.bSniper ? 5.f : 3.6f;
+	Fires[3]->SetRelativeTransform(FTransform(FRotationMatrix::MakeFromXZ(D, To).ToQuat(), P->Tip + D * Long * 0.4f, FVector(Long, Wide, 100.f) / 100.f));
+	FirePaint[3]->SetVectorParameterValue(TEXT("Tile"), FLinearColor(12.f, 10.f, 0.f));
+	FirePaint[3]->SetScalarParameterValue(TEXT("Line"), 1.f);
+	FirePaint[3]->SetScalarParameterValue(TEXT("Heat"), G.bSniper ? 5.f : G.bQuiet ? 2.6f : 3.4f);
 }
 
 void UBSRig::Warm()
@@ -258,6 +281,19 @@ void UBSRig::Hold(int32 InItem, bool bCT)
 	}
 	for (UStaticMeshComponent* C : Parts) { if (C && Item == Work) { C->EmptyOverrideMaterials(); } }
 	Paint(Worn);
+	// the recorded hold has the barrel looking well to the left of the crosshair, so every bullet left it at an angle
+	Align = FTransform::Identity;
+	const FBSPort* Bore = Ports(Item, true);
+	const FClip* Rest = Set->Clips.Find(TEXT("idle"));
+	if (Bore && Rest && Rest->PPos.Num())
+	{
+		const FQuat Q(Rest->PRot[0]);
+		const FVector D = Q.RotateVector(Bore->Dir).GetSafeNormal(), Tip = Q.RotateVector(Bore->Tip) + FVector(Rest->PPos[0]);
+		const FQuat C = FQuat::FindBetweenNormals(D, FVector(-0.03f, -1.f, 0.014f).GetSafeNormal());
+		const FVector Piv = Tip * 0.55f;
+		Align = FTransform(C, Piv - C.RotateVector(Piv));
+	}
+	Arms->SetRelativeTransform(Align);
 	Now = NAME_None;
 	Blend = Slide = Heat = 0.f;
 	FireT = 9.f;
@@ -479,12 +515,15 @@ void UBSRig::Pose(const FClip& C, float Frame, float Mix)
 	Arms->MarkRefreshTransformDirty();
 	Arms->RefreshBoneTransforms();
 	const FBSPort* Pt = Ports(Item, true);
+	const FQuat Aq = Align.GetRotation();
 	// the bolt goes back at once and forward a little slower; the recorded moves only say where it rests
 	const float Rear = !Pt || Pt->Bolt <= 0.f ? 0.f : bOpen && Now.IsNone() ? 1.f : Slide > 0.f ? (Slide > 0.65f ? (1.f - Slide) / 0.35f : Slide / 0.65f) : 0.f;
 	for (int32 I = 0; I < Np && Parts.IsValidIndex(I); ++I)
 	{
 		FQuat Pq(FQuat4f::Slerp(C.PRot[A * Np + I], C.PRot[B * Np + I], K));
 		FVector Pp(FMath::Lerp(C.PPos[A * Np + I], C.PPos[B * Np + I], K));
+		Pp = Align.TransformPosition(Pp);
+		Pq = Aq * Pq;
 		if (Mix > 0.f && FromP.IsValidIndex(I)) { Pp = FMath::Lerp(Pp, FromP[I].GetLocation(), Mix); Pq = FQuat::Slerp(Pq, FromP[I].GetRotation(), Mix); }
 		if (I == 2 && Rear > 0.f) { Pp -= Pq.RotateVector(Pt->Dir) * Pt->Bolt * Rear; }
 		Parts[I]->SetRelativeLocationAndRotation(Pp, Pq);

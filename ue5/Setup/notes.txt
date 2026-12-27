@@ -1,1 +1,1 @@
-Joining by code works. A lobby first, 4v4, all knives rebuilt, smarter bots, smoke that hides, tighter sprays, buying only at the start of a round.
+Bullets leave the barrel in a straight line, the gun follows its recoil, cases drop away, a new M9 draw.

@@ -96,7 +96,7 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 			else if (bEyes && !M.Scope)
 			{
 				Rig->Where(Camera, false, At, Bore);
-				Rig->Shoot();
+				Rig->Shoot(Camera, End - O);
 			}
 			Fx->Muzzle(At, Bore, M.Held, bEyes);
 			Fx->Tracer(At, End, bEyes);

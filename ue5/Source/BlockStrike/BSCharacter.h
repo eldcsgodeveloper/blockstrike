@@ -201,6 +201,7 @@ private:
 	bool bFire = false, bTrigger = false, bResume = false, bSoftThrow = false, bWasSeen = false;
 	int32 LastSlot = 1, ScopeWas = 0, SwingN = 0;
 	float ServerSwing = 0.f, ThrowT = 0.f;
+	FVector2D Climb = FVector2D::ZeroVector;
 	float NextFire = 0.f, LastShot = -9.f, JumpAsked = 0.f, LandT = -9.f, EyeH = 172.f, Roll = 0.f, RollV = 0.f, Zip = 0.f, Smoke = 0.f, WispT = 0.f, CueT = -1.f, Bob = 0.f, StepT = 0.f, FlashT = 0.f, DeadT = 0.f, ServerNext = 0.f, CaseT = -1.f;
 	FVector2D Sway = FVector2D::ZeroVector, SwayV = FVector2D::ZeroVector;
 	FVector Drift = FVector::ZeroVector;

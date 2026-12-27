@@ -822,7 +822,7 @@ void ABSCharacter::Shoot(const FVector& O, const FBSPath& P)
 	Fx->Tracer(Start, P.End, bSeen);
 	Fx->Muzzle(Start, Bore, Held, bSeen);
 	Flash->SetWorldLocation(Start + Bore * (bSeen ? 34.f : 14.f));
-	if (bSeen && Scope == 0) { Rig->Shoot(); }
+	if (bSeen && Scope == 0) { Rig->Shoot(Camera, P.End - O); }
 	Smoke = FMath::Min(Smoke + (G.bSniper ? 1.6f : G.bQuiet ? 0.3f : 0.22f), 1.8f);
 	ABSSmoke::Carve(GetWorld(), O, P.End, G.bSniper ? 110.f : 80.f);
 	++ShotCount;
@@ -843,7 +843,7 @@ void ABSCharacter::Shoot(const FVector& O, const FBSPath& P)
 
 void ABSCharacter::DryShot()
 {
-	if (IsSeen() && !bDead && Def().Slot < 3) { Rig->Shoot(); }
+	if (IsSeen() && !bDead && Def().Slot < 3) { Rig->Shoot(Camera, Camera->GetForwardVector()); }
 }
 
 /** Does the trigger ask for a shot now? */
@@ -1437,7 +1437,12 @@ void ABSCharacter::TickView(float Dt)
 				if (bOwn || Pt)
 				{
 					const float V = Def().bSniper ? 0.7f : 1.f;
-					Fx->Case(At, GetVelocity() + (Out * FMath::FRandRange(150.f, 230.f) + FVector(0.f, 0.f, FMath::FRandRange(110.f, 180.f)) - Look.Vector() * FMath::FRandRange(-10.f, 45.f)) * V, Held, bOwn);
+					FVector Mouth = Look.Vector(), Tip;
+					if (Pt) { Mouth = BodyGun->GetComponentTransform().TransformVectorNoScale(Pt->Dir); } else { Rig->Where(Camera, false, Tip, Mouth); }
+					// your own flies at the size it is drawn: thrown as hard as a real one it crosses the whole view
+					const FVector Go = bOwn ? Out.GetSafeNormal2D() * FMath::FRandRange(62.f, 84.f) + FVector(0.f, 0.f, FMath::FRandRange(34.f, 52.f)) + Look.Vector() * FMath::FRandRange(6.f, 22.f)
+						: Out * FMath::FRandRange(150.f, 230.f) + FVector(0.f, 0.f, FMath::FRandRange(110.f, 180.f)) - Look.Vector() * FMath::FRandRange(-10.f, 45.f);
+					Fx->Case(At, GetVelocity() + Go * V, Held, bOwn, Mouth);
 				}
 			}
 		}
@@ -1450,7 +1455,7 @@ void ABSCharacter::TickView(float Dt)
 		static const FCue Cues[] = {
 			{ BSGuns::Karambit, TEXT("draw"), 0.14f, TEXT("blade_swish"), 0.12f }, { BSGuns::Karambit, TEXT("draw"), 0.36f, TEXT("blade_swish"), 0.12f }, { BSGuns::Karambit, TEXT("draw"), 0.56f, TEXT("foot_gear"), 0.45f },
 			{ BSGuns::Karambit, TEXT("inspect"), 0.4f, TEXT("blade_swish"), 0.09f }, { BSGuns::Karambit, TEXT("inspect"), 0.7f, TEXT("blade_swish"), 0.1f }, { BSGuns::Karambit, TEXT("inspect"), 1.0f, TEXT("blade_swish"), 0.1f }, { BSGuns::Karambit, TEXT("inspect"), 1.38f, TEXT("foot_gear"), 0.45f }, { BSGuns::Karambit, TEXT("inspect"), 2.95f, TEXT("foot_gear"), 0.2f }, { BSGuns::Karambit, TEXT("inspect"), 4.25f, TEXT("blade_swish"), 0.1f }, { BSGuns::Karambit, TEXT("inspect"), 4.58f, TEXT("foot_gear"), 0.45f },
-			{ BSGuns::M9, TEXT("draw"), 0.36f, TEXT("foot_gear"), 0.40f }, { BSGuns::M9, TEXT("inspect"), 0.30f, TEXT("foot_gear"), 0.30f }, { BSGuns::M9, TEXT("inspect"), 1.75f, TEXT("blade_swish"), 0.07f }, { BSGuns::M9, TEXT("inspect"), 1.95f, TEXT("foot_gear"), 0.35f }, { BSGuns::M9, TEXT("inspect"), 3.30f, TEXT("blade_swish"), 0.08f }, { BSGuns::M9, TEXT("inspect"), 4.05f, TEXT("foot_gear"), 0.35f },
+			{ BSGuns::M9, TEXT("draw"), 0.20f, TEXT("blade_swish"), 0.16f }, { BSGuns::M9, TEXT("draw"), 0.38f, TEXT("blade_swish"), 0.12f }, { BSGuns::M9, TEXT("draw"), 0.54f, TEXT("foot_gear"), 0.90f }, { BSGuns::M9, TEXT("draw"), 0.55f, TEXT("blade_tick"), 0.20f }, { BSGuns::M9, TEXT("inspect"), 0.30f, TEXT("foot_gear"), 0.30f }, { BSGuns::M9, TEXT("inspect"), 1.75f, TEXT("blade_swish"), 0.07f }, { BSGuns::M9, TEXT("inspect"), 1.95f, TEXT("foot_gear"), 0.35f }, { BSGuns::M9, TEXT("inspect"), 3.30f, TEXT("blade_swish"), 0.08f }, { BSGuns::M9, TEXT("inspect"), 4.05f, TEXT("foot_gear"), 0.35f },
 			{ BSGuns::Bowie, TEXT("draw"), 0.34f, TEXT("foot_gear"), 0.45f }, { BSGuns::Bowie, TEXT("inspect"), 0.30f, TEXT("foot_gear"), 0.30f }, { BSGuns::Bowie, TEXT("inspect"), 1.50f, TEXT("blade_swish"), 0.07f }, { BSGuns::Bowie, TEXT("inspect"), 1.70f, TEXT("foot_gear"), 0.35f }, { BSGuns::Bowie, TEXT("inspect"), 3.28f, TEXT("blade_swish"), 0.14f }, { BSGuns::Bowie, TEXT("inspect"), 3.48f, TEXT("blade_swish"), 0.10f }, { BSGuns::Bowie, TEXT("inspect"), 3.74f, TEXT("foot_gear"), 0.80f }, { BSGuns::Bowie, TEXT("inspect"), 3.76f, TEXT("blade_tick"), 0.12f },
 			{ BSGuns::Butterfly, TEXT("draw"), 0.20f, TEXT("blade_tick"), 0.35f }, { BSGuns::Butterfly, TEXT("draw"), 0.30f, TEXT("blade_swish"), 0.10f }, { BSGuns::Butterfly, TEXT("draw"), 0.38f, TEXT("blade_tick"), 0.40f }, { BSGuns::Butterfly, TEXT("draw"), 0.49f, TEXT("blade_tick"), 0.45f }, { BSGuns::Butterfly, TEXT("draw"), 0.60f, TEXT("blade_swish"), 0.10f }, { BSGuns::Butterfly, TEXT("draw"), 0.73f, TEXT("blade_lock"), 0.45f }, { BSGuns::Butterfly, TEXT("inspect"), 0.25f, TEXT("foot_gear"), 0.30f }, { BSGuns::Butterfly, TEXT("inspect"), 1.42f, TEXT("blade_swish"), 0.08f }, { BSGuns::Butterfly, TEXT("inspect"), 1.55f, TEXT("blade_tick"), 0.35f }, { BSGuns::Butterfly, TEXT("inspect"), 1.79f, TEXT("blade_lock"), 0.35f }, { BSGuns::Butterfly, TEXT("inspect"), 1.98f, TEXT("blade_tick"), 0.28f }, { BSGuns::Butterfly, TEXT("inspect"), 2.19f, TEXT("blade_tick"), 0.38f }, { BSGuns::Butterfly, TEXT("inspect"), 2.26f, TEXT("blade_swish"), 0.10f }, { BSGuns::Butterfly, TEXT("inspect"), 2.44f, TEXT("blade_lock"), 0.42f }, { BSGuns::Butterfly, TEXT("inspect"), 2.74f, TEXT("blade_tick"), 0.25f }, { BSGuns::Butterfly, TEXT("inspect"), 2.90f, TEXT("blade_swish"), 0.10f }, { BSGuns::Butterfly, TEXT("inspect"), 3.00f, TEXT("blade_tick"), 0.35f }, { BSGuns::Butterfly, TEXT("inspect"), 3.16f, TEXT("blade_lock"), 0.48f }, { BSGuns::Butterfly, TEXT("inspect"), 3.50f, TEXT("foot_gear"), 0.35f },
 			{ BSGuns::Flip, TEXT("draw"), 0.36f, TEXT("blade_swish"), 0.08f }, { BSGuns::Flip, TEXT("draw"), 0.46f, TEXT("blade_lock"), 0.55f }, { BSGuns::Flip, TEXT("inspect"), 0.25f, TEXT("foot_gear"), 0.30f }, { BSGuns::Flip, TEXT("inspect"), 1.60f, TEXT("foot_gear"), 0.35f }, { BSGuns::Flip, TEXT("inspect"), 3.00f, TEXT("blade_tick"), 0.20f }, { BSGuns::Flip, TEXT("inspect"), 3.21f, TEXT("blade_lock"), 0.35f }, { BSGuns::Flip, TEXT("inspect"), 3.64f, TEXT("blade_swish"), 0.08f }, { BSGuns::Flip, TEXT("inspect"), 3.74f, TEXT("blade_lock"), 0.55f }, { BSGuns::Flip, TEXT("inspect"), 4.00f, TEXT("foot_gear"), 0.30f },
@@ -1609,7 +1614,10 @@ void ABSCharacter::TickView(float Dt)
 	const FRotator Lean(Sway.Y - Fall * 0.35f * Stride - Drift.Z * 1.6f + Land * 0.12f, Sway.X + Side * 0.45f * Stride, Sway.X * 1.5f + Side * 0.7f * Stride + Drift.Y * 2.2f);
 	// the kick turns the gun about the shoulder it rests on, not about the eye
 	const FVector Butt(6.f, 15.f, -20.f);
-	const FQuat Kq = Rig->Twist.Quaternion(), Lq = Lean.Quaternion();
+	// in a spray the bullets climb further than the eye does; the barrel goes with them
+	const float Lead = Def().Slot < 3 && !Rig->Busy() ? 0.45f : 0.f;
+	Climb = FMath::Vector2DInterpTo(Climb, FVector2D(RP, RY) * Lead, Dt, 22.f);
+	const FQuat Kq = (Rig->Twist + FRotator(Climb.X, Climb.Y, 0.f)).Quaternion(), Lq = Lean.Quaternion();
 	View->SetRelativeLocationAndRotation(Off + Lq.RotateVector(Rig->Push + Butt - Kq.RotateVector(Butt)), Lq * Kq);
 }
 

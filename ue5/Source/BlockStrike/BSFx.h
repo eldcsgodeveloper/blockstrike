@@ -35,7 +35,7 @@ public:
 	void BigBlast(const FVector& At);
 	/** Something came apart: 0 cardboard, 1 pottery, 2 lamp, 3 wood, 4 glass. Size 1 is about half a metre. */
 	void Shatter(const FVector& At, uint8 Kind, float Size);
-	void Case(const FVector& At, const FVector& V, int32 Gun, bool bOwn = false);
+	void Case(const FVector& At, const FVector& V, int32 Gun, bool bOwn = false, const FVector& Bore = FVector::ZeroVector);
 	/** Shows one of everything for a moment, behind a black screen, so the graphics card has met it all before the first shot. */
 	void Light(const FVector& At, float Lumens, float Radius, float Life);
 	bool bDry = false;
