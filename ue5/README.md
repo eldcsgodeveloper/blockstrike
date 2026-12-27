@@ -113,4 +113,5 @@ Notes from the first builds:
 - Flash: `FlashAmount` returns seconds and strength. `Glare` is the white, `Dazed` the stars and the arm over the eyes that others see.
 - Bots learn where people stand and peek: `Habits.json` in the save folder.
 - Knives: each has a `scale` in `VM/index.json` (the models are larger than life). `tools/anim/grips.py` closes the hand round each handle (`grip.py` bends every finger until it touches), `blades.py` moves a knife by keys that say where the grip is, where the point looks and where the edge looks, `bladeclips.py` holds the moves, `karfix.py` does the karambit, `bakeknives.py` writes them all. Sounds are timed in `Cues[]` in `BSCharacter.cpp`; change both together.
-- Film: `dunes:knives$`, `dunes:gloves$` and `dunes:flash$` on the tour photograph only those.
+- Grenades: `nadegrip.py` measures each body as a turned shape, `nades.py` closes the hand on it, `nadeclips.py` writes the moves. Their arms were recorded 30% larger than the knives' arms, so grip and size are scaled by `BIG`. `seat.py` tries many seats in the palm for knives and grenades and keeps the best; `gather.py` collects the results. Bone scales add up along the arm: leave that out and every finger is 2 cm off.
+- Film: `dunes:nades$`, `dunes:knives$`, `dunes:gloves$` and `dunes:flash$` on the tour photograph only those.

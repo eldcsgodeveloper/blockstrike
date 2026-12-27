@@ -165,7 +165,7 @@ void ABSHUD::Stars(const ABSCharacter* Me)
 	{
 		const float D = It->Dazed();
 		if ((*It == Me && Pc->GetViewTarget() == Me) || D <= 0.02f || It->bFogged) { continue; }
-		const FVector Top = It->GetActorLocation() + FVector(0.f, 0.f, It->IsCrouched() ? 78.f : 108.f);
+		const FVector Top = It->GetActorLocation() + FVector(0.f, 0.f, It->IsCrouched() ? 68.f : 98.f);
 		FHitResult H;
 		if (((Top - Eye) | Fw) < 30.f || GetWorld()->LineTraceSingleByChannel(H, Eye, Top, ECC_Visibility)) { continue; }
 		for (int32 I = 0; I < 5; ++I)

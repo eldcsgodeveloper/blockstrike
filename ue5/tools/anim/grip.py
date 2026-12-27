@@ -75,8 +75,8 @@ def chain(rot,bones):
     """where the bones of one finger are, wrist at the origin"""
     P,Q=np.zeros(3),np.array([0,0,0,1.]); out=[]; up=[]; a=PA[bones[0]]
     while a!=HB: up.append(a); a=PA[a]
-    S0=I.sc[HB]
-    for b in up[::-1]+list(bones): P=P+qr(Q,S0*I.pos[0,b]); Q=qm(Q,rot[b]); S0=I.sc[b]; out.append((b,P,Q))
+    S0=BP[2][HB]
+    for b in up[::-1]+list(bones): P=P+qr(Q,S0*I.pos[0,b]); Q=qm(Q,rot[b]); S0=S0*I.sc[b]; out.append((b,P,Q))
     return [o for o in out if o[0] in bones]
 def tail(b): return [x for x in UN if PA[x]==b]
 def grown(js): return js+tail(js[-1])
@@ -86,8 +86,11 @@ class Bar:
     def d(s,v):
         x=(v-s.c)@s.F; r=min(s.w,s.t)*.8; q=np.stack([np.abs(x[:,1])-(s.w-r),np.abs(x[:,2])-(s.t-r),np.maximum(s.lo-x[:,0],x[:,0]-s.hi)+r],1); return np.linalg.norm(np.maximum(q,0),axis=1)+np.minimum(q.max(1),0)-r
 def pts(rot,js): return [(b,qr(Q,PIECE[b][0])+P) for b,P,Q in chain(rot,js) if b in PIECE]
-def close(k,cen,axis,edge,start=(62,70,45),splay=(-3,0,3,8),rot=None,thumb=None,verbose=True,free=()):
+def close(k,cen,axis,edge,start=(62,70,45),splay=(-3,0,3,8),rot=None,thumb=None,verbose=True,free=(),shape=None):
+  if shape is not None: PP,bar=shape; w=t=0; rot=(I.rot[0] if rot is None else rot).copy(); fv=[]
+  else:
     c0=PRE[k]['idle']; p,q=place(k,cen,axis,edge); PP=others(k,p,q); kv,_=cloud(k,PP); ln=spec(k)[3]; F=frame(np.asarray(axis,'f8')/np.linalg.norm(axis),np.asarray(edge,'f8')); x=(kv-cen)@F; h=np.abs(x[:,0])<ln/2-.6; w,t=np.percentile(np.abs(x[h,1]),96),np.percentile(np.abs(x[h,2]),96); bar=Bar(cen,axis,edge,w,t,x[:,0].min(),ln/2+.4); rot=(I.rot[0] if rot is None else rot).copy(); fv=[]
+  if True:
     pal=PIECE[HB][0]; dp=bar.d(pal); 
     if verbose: print(k,'bar %.1f x %.1f, palm in %.2f gap %.2f'%(2*w,2*t,max(0,-dp.min()),max(0,dp.min())))
     for f,sp in zip(FN,splay):
@@ -100,7 +103,7 @@ def close(k,cen,axis,edge,start=(62,70,45),splay=(-3,0,3,8),rot=None,thumb=None,
                 pass
             return c+.004*abs(u[2]-.62*u[1])+.03*np.clip(12-u[2],0,99)+.02*u[3]**2+.004*np.clip(u[0]-88,0,99)
         best=None
-        for st in((62,70,45),(35,85,50),(80,45,30),(50,100,60)):
+        for st in((62,70,45),(35,85,50),(80,45,30),(50,100,60))+(() if shape is None else ((30,45,30),(45,55,35),(60,35,25),(20,60,40),(70,60,35))):
             r=minimize(cost,list(st)+[0],method='Powell',bounds=[(0,96),(4,116),(2,80),(-6,6)],options=dict(maxiter=8,xtol=.2,ftol=1e-4)); best=r if best is None or r.fun<best.fun else best
         finger(rot,f,best.x[:3],sp+best.x[3]); d=[bar.d(v).min() for b,v in pts(rot,js)]; fv.append(np.concatenate([v for b,v in pts(rot,js)]))
         if verbose: print(k,f,best.x.round(0),'cost %.2f'%best.fun,np.round(d,2),flush=True)

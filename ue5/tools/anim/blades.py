@@ -3,7 +3,7 @@ from poseview import *
 from hinge import fit,relp
 from grips import SET
 import pickle
-GR=pickle.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'grips.pkl'),'rb')); LH=BI['LeftHand']
+GR,_st=pickle.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'grips.pkl'),'rb')); SET.update(_st); LH=BI['LeftHand']
 def V(a): a=np.asarray(a,'f8'); return a/np.linalg.norm(a)
 HIN={k:[fit(k,i,j)[:2]+(relp(PRE[k]['idle'],0,i,j),) for i,j in L_] for k,L_ in dict(butterfly=[(0,1),(1,2)],flip=[(0,1)],stiletto=[(0,1)]).items()}
 if __name__!='x': pass
