@@ -1,1 +1,1 @@
-Bullets leave the barrel in a straight line, the gun follows its recoil, cases drop away, a new M9 draw.
+Smarter bots that push, split and throw more, sound comes round corners, a bomb timer, two flashes, the M9 inspect.

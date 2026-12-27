@@ -210,7 +210,8 @@ void ABSNade::Go()
 			{
 				float Peak = 0.f;
 				const float S = E->FlashAmount(P, Peak);
-				It->Blind(Peak < 0.8f ? FMath::Min(S, 0.25f) : S);
+				// his own side knew it was coming and looked away
+				It->Blind(Peak < 0.8f || E->Team == OwnerTeam ? FMath::Min(S, 0.25f) : S);
 			}
 		}
 	}

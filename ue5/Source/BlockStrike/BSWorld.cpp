@@ -1267,3 +1267,94 @@ void ABSWorld::Tick(float Dt)
 		}
 	}
 }
+
+// ---------------------------------------------------------------- how sound travels
+
+bool ABSWorld::Clear(const FVector& A, const FVector& B) const
+{
+	const FVector2D D(B.X - A.X, B.Y - A.Y);
+	const int32 N = FMath::Max(1, FMath::CeilToInt32(D.Size() / 25.f));
+	for (int32 I = 1; I < N; ++I)
+	{
+		const int32 C = Map->Cell(FVector(A.X + D.X * I / N, A.Y + D.Y * I / N, 0.f));
+		if (Tall.IsValidIndex(C) && Tall[C]) { return false; }
+	}
+	return true;
+}
+
+bool ABSWorld::Bend(const FVector& Ear, const FVector& Src, FVector& Out, float& Dull)
+{
+	if (!Map.IsValid() || Map->Height.Num() != Map->W * Map->H) { return false; }
+	const int32 W = Map->W, H = Map->H;
+	if (TallOf != Map->Id)
+	{
+		// what a sound can't get over: full walls, not crates and sandbags
+		TallOf = Map->Id;
+		EarAt = -1;
+		Tall.Init(false, W * H);
+		for (int32 K = 0; K < Tall.Num(); ++K) { Tall[K] = !Map->Open[K] && Map->Height[K] > 2.3f; }
+	}
+	int32 E = Map->Cell(Ear), S = Map->Cell(Src);
+	if (Tall[E] || Clear(Ear, Src)) { return false; }
+	if (Tall[S])
+	{
+		// it struck a wall: it sounds from the side of the wall that lies open
+		int32 Best = -1;
+		float Near = 1e9f;
+		for (int32 Dy = -1; Dy <= 1; ++Dy)
+		{
+			for (int32 Dx = -1; Dx <= 1; ++Dx)
+			{
+				const int32 X = S % W + Dx, Y = S / W + Dy;
+				if (X < 0 || Y < 0 || X >= W || Y >= H || Tall[Y * W + X]) { continue; }
+				const float D = FVector::Dist2D(Map->Mid(Y * W + X), Src);
+				if (D < Near) { Near = D; Best = Y * W + X; }
+			}
+		}
+		if (Best < 0) { return false; }
+		S = Best;
+		if (Clear(Ear, Map->Mid(S))) { return false; }
+	}
+	if (E != EarAt)
+	{
+		// the shortest way from every square to the ear, worked out once for each square he stands on
+		EarAt = E;
+		WayTo.Init(1e9f, W * H);
+		WayBy.Init(-1, W * H);
+		TArray<TPair<float, int32>> Q;
+		auto Less = [](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; };
+		WayTo[E] = 0.f;
+		Q.HeapPush(TPair<float, int32>(0.f, E), Less);
+		while (Q.Num())
+		{
+			TPair<float, int32> T;
+			Q.HeapPop(T, Less);
+			const int32 C = T.Value, X = C % W, Y = C / W;
+			if (T.Key > WayTo[C]) { continue; }
+			for (int32 Dy = -1; Dy <= 1; ++Dy)
+			{
+				for (int32 Dx = -1; Dx <= 1; ++Dx)
+				{
+					const int32 Nx = X + Dx, Ny = Y + Dy;
+					if ((!Dx && !Dy) || Nx < 0 || Ny < 0 || Nx >= W || Ny >= H) { continue; }
+					const int32 K = Ny * W + Nx;
+					if (Tall[K] || (Dx && Dy && (Tall[Y * W + Nx] || Tall[Ny * W + X]))) { continue; }
+					const float D = T.Key + (Dx && Dy ? 282.8f : 200.f);
+					if (D < WayTo[K]) { WayTo[K] = D; WayBy[K] = C; Q.HeapPush(TPair<float, int32>(D, K), Less); }
+				}
+			}
+		}
+	}
+	if (WayBy[S] < 0) { return false; }
+	// the last corner before the ear: the first square on the way that he could see
+	int32 C = S;
+	while (C != E && !Clear(Ear, Map->Mid(C))) { C = WayBy[C]; }
+	const FVector Corner = Map->Mid(C, Src.Z);
+	const float Direct = FMath::Max(100.f, float(FVector::Dist(Ear, Src))), Long = FMath::Max(Direct, float(FVector::Dist2D(Ear, Corner)) + WayTo[S] - WayTo[C]);
+	// a little of it still comes through the wall; only when the way round is very long does that count
+	const FVector By = (Corner - Ear).GetSafeNormal(), Thru = (Src - Ear).GetSafeNormal();
+	const FVector Dir = (By / FMath::Max(Long, 300.f) + Thru * 0.16f / FMath::Max(Direct, 300.f)).GetSafeNormal();
+	Out = Ear + Dir * FMath::Min(Long, Direct * 1.5f + 400.f);
+	Dull = FMath::Clamp((Long - Direct) / 1800.f, 0.f, 1.f);
+	return true;
+}

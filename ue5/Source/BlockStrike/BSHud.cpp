@@ -415,7 +415,7 @@ void ABSHUD::Body(const ABSPlayerController* Pc, const ABSGameState* Gs, const A
 	const int32 Rifle = FMath::Clamp(Me->Rifle, 0, int32(BSGuns::Num) - 1), Knife = FMath::Clamp(Me->Knife, 0, int32(BSGuns::Num) - 1); // what this man has, which may be somebody else's
 	for (int32 I = 2; I >= 0; --I)
 	{
-		if (Me->Nades[I] > 0) { L.Add({ BSGuns::List[BSGuns::HE + I].Key, TEXT("4"), Me->Held == BSGuns::HE + I }); }
+		for (int32 N = 0; N < Me->Nades[I]; ++N) { L.Add({ BSGuns::List[BSGuns::HE + I].Key, TEXT("4"), N == 0 && Me->Held == BSGuns::HE + I }); }
 	}
 	L.Add({ BSGuns::List[Knife].Key, TEXT("3"), D.Slot == 3 });
 	L.Add({ BSGuns::List[BSGuns::Deagle].Key, TEXT("2"), D.Slot == 2 });
@@ -617,9 +617,18 @@ void ABSHUD::Top(const ABSGameState* Gs)
 		return;
 	}
 	const bool bBomb = Gs->Phase == EBSPhase::Planted, bWait = Gs->Phase != EBSPhase::Live && !bBomb;
-	const FString Time = bBomb ? FString(TEXT("BOMB")) : FString::Printf(TEXT("%d:%02d"), int32(FMath::CeilToFloat(Left)) / 60, int32(FMath::CeilToFloat(Left)) % 60);
+	const FString Time = bBomb ? FString::FromInt(FMath::CeilToInt32(Left)) : FString::Printf(TEXT("%d:%02d"), int32(FMath::CeilToFloat(Left)) / 60, int32(FMath::CeilToFloat(Left)) % 60);
 	Back(Cx - 56.f * U, 112.f * U);
-	Text(Time, Cx, Y + 6.f * U, bBomb ? (FMath::Fmod(Gs->Clock(), 0.8f) < 0.4f ? Hx(0xff6a55) : Red) : Left < 10.f && !bWait ? Red : bWait ? Dim : Ink, Get(27.f * U, C6, 80), 1);
+	if (bBomb)
+	{
+		// the bomb beside its seconds, and a bar that runs out; the bar turns when there is no time left to cut the wires
+		const float Bw = 112.f * U, K = FMath::Clamp(Left / 40.f, 0.f, 1.f);
+		const FLinearColor C = Left < 5.f ? Hx(0xff3b28) : Left < 10.f ? Hx(0xff6a55) : Hx(0xe3a13c);
+		Icon(TEXT("c4"), Cx - 27.f * U, Y + 11.f * U, 22.f * U, A_(C, FMath::Fmod(Left, Left < 10.f ? 0.5f : 1.f) > (Left < 10.f ? 0.25f : 0.5f) ? 1.f : 0.45f), 1);
+		DrawRect(Hx(0x090a08, 0.8f), Cx - Bw * 0.5f, Y + H, Bw, 4.f * U);
+		DrawRect(C, Cx - Bw * 0.5f, Y + H, Bw * K, 4.f * U);
+	}
+	Text(Time, bBomb ? Cx + 20.f * U : Cx, Y + 6.f * U, bBomb ? (Left < 10.f ? Hx(0xff6a55) : Ink) : Left < 10.f && !bWait ? Red : bWait ? Dim : Ink, Get(27.f * U, C6, 80), 1);
 	if (Gs->Mode == EBSMode::Free)
 	{
 		return;

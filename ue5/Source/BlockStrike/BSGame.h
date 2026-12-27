@@ -155,6 +155,13 @@ public:
 	int32 Rating = 1050;
 	/** This round's plan: the site the attackers go for, and which way. */
 	int32 Site = 0, Way = 0;
+	/** How the attackers go about it: all one way, split over two, three together and one slowly on his own, or all the other way. */
+	enum ETactic { Rush, Split, Solo };
+	int32 Tactic = Rush;
+	/** Bots' grenades and walks forward, for the log. */
+	int32 Thrown[3] = { 0, 0, 0 }, Lobs = 0, Pushes = 0;
+	/** The middle of the attackers' start. */
+	FVector Home0() const;
 	float LiveAt = 0.f;
 	/** What each side was last told: where, and when. */
 	FVector CallAt[2] = { FVector::ZeroVector, FVector::ZeroVector };
@@ -230,6 +237,8 @@ public:
 	void Avenge(const FVector& Killer);
 	/** A new round: forget everything and take a job. */
 	void Brief(int32 Number);
+	/** This round he goes his own way, not with the others. */
+	bool IsAlone() const { return Crew == 2; }
 	/** Which of the named three this is, or -1. */
 	int32 Rival = -1;
 	/** For tests: on his way somewhere, with nobody in sight; and what he is about. */
@@ -240,7 +249,18 @@ private:
 	ABSCharacter* Look() const;
 	void Plan(ABSCharacter* Me, class ABSGameMode* Gm);
 	bool GoTo(ABSCharacter* Me, const ABSGameMode* Gm, const FVector& To);
-	bool TryNade(ABSCharacter* Me, const FVector& To, int32 Kind);
+	/** Works out a throw that ends there, over a wall if need be; underhand for a few metres. False: it can't be done from here. */
+	bool TryNade(ABSCharacter* Me, const FVector& To, int32 Kind, bool bSoft = false);
+	/** A flash or an explosive just round the corner he is about to look round. */
+	bool PopNade(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At, const FVector& Out);
+	/** Defenders: nothing has come for a while, or a mate has died: go and look. True while he is at it. */
+	bool Venture(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At);
+	/** Attackers: wait a moment for the ones he goes with. */
+	bool Rally(const ABSCharacter* Me, const ABSGameMode* Gm);
+	FVector PushAt = FVector::ZeroVector, PushLook = FVector::ZeroVector;
+	float QuietT = 0.f, PushAfter = 30.f, PushStay = 0.f, NadePitch = 0.f, NextNade = 0.f, PopT = -1.f, RallyT = 0.f;
+	int32 Mates = -1, Crew = 0, NadesLeft = 0, PushN = 0;
+	bool bSoftNade = false, bPop = false, bSneak = false;
 	TArray<FVector> Path, Route;
 	TWeakObjectPtr<ABSCharacter> Foe;
 	FVector LastSeen = FVector::ZeroVector, Goal = FVector::ZeroVector, Watch = FVector::ZeroVector, Heard = FVector::ZeroVector, NadeAt = FVector::ZeroVector, TradeAt = FVector::ZeroVector;

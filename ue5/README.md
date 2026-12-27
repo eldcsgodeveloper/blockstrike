@@ -122,3 +122,9 @@ Notes from the first builds:
 - Tracers in `M_Fx` are stretched along their flight, not along their speed across the screen.
 - `Climb` in `BSCharacter` lets the gun follow its spray pattern. Your own cases leave slowly, lying along the barrel (`Case(..., bOwn, Bore)`).
 - Film them with the tour `dunes:shots$`: every gun at rest, firing and reloading, then the M9 draw.
+
+## Bots, sound and round rules (1.8.2, from players' feedback)
+- Sound: `ABSWorld::Bend` finds the last corner a sound comes round (full walls only, not crates) and `UBSAssets::Play` places it there, duller the longer the way round. In a `+` run the log has `bend` lines.
+- Bots: `Tactic` per round is all together, two and two from both sides, or three plus one who walks alone. `Rally` makes a group wait for each other. `Venture`: a defender goes to look after a random quiet time, or when a mate dies. `TryNade` works out a real arc (over walls, or underhand for a few metres) and fails if there is none; `PopNade` throws round a corner before he peeks. `guard` lines count throws and pushes, `tactic` lines say which plan won.
+- Buying ends when the round starts (`BuyUntil` = end of the count down, 7 s). Two flashes. The bomb's seconds and bar are in `ABSHUD::Top`.
+- Knife inspects: keep the wrist's bend under about 35 degrees. `SHOW`, `BACK` in `bladeclips.py` were searched for that; the forearm does the turning.

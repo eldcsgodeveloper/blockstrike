@@ -112,7 +112,7 @@ public:
 	int32 Rifle = BSGuns::AK, Knife = BSGuns::Karambit, Scope = 0;
 	int32 Mags[BSGuns::Num], Reserves[BSGuns::Num];
 	/** Grenades left: high explosive, flash, smoke. */
-	int32 Nades[3] = { 1, 1, 1 };
+	int32 Nades[3] = { 1, 2, 1 };
 	float WantReload = -1.f;
 	/** 1 when just hit, gone in under half a second: how much it slows him. */
 	float Tag = 0.f;
@@ -171,7 +171,9 @@ private:
 	void Fire();
 	bool Pulls(float Now);
 	void Nudge(const FBSGun& G);
+public:
 	void StartThrow(bool bSoft);
+private:
 	void LetGo();
 	FTimerHandle ReloadTimer;
 	void Shoot(const FVector& O, const FBSPath& P);

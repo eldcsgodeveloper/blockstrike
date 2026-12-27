@@ -6,6 +6,7 @@
 #include "BSHits.h"
 #include "BSProfile.h"
 #include "BSWorld.h"
+#include "BSGame.h"
 #include "BSRig.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -248,7 +249,13 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 		UGameplayStatics::PlaySound2D(Context, S, Volume, Pitch);
 		return;
 	}
-	const int32 Key = FMath::RoundToInt(Radius);
+	// what has no straight way to the ear is heard from the corner it comes round, not through the wall
+	const APlayerController* Pc = Context->GetWorld() ? Context->GetWorld()->GetFirstPlayerController() : nullptr;
+	const ABSGameState* State = Context->GetWorld() ? Context->GetWorld()->GetGameState<ABSGameState>() : nullptr;
+	FVector From = Loc;
+	float Dull = 0.f;
+	const bool bRound = Pc && Pc->PlayerCameraManager && State && State->Built && FVector::DistSquared(Loc, Pc->PlayerCameraManager->GetCameraLocation()) > 200.f * 200.f && State->Built->Bend(Pc->PlayerCameraManager->GetCameraLocation(), Loc, From, Dull);
+	const int32 Key = FMath::RoundToInt(Radius) * (bRound ? -1 : 1);
 	TObjectPtr<USoundAttenuation>& At = Falloff.FindOrAdd(Key);
 	if (!At)
 	{
@@ -259,7 +266,7 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 		At->Attenuation.AttenuationShapeExtents = FVector(250.f, 0.f, 0.f);
 		At->Attenuation.FalloffDistance = Radius;
 		// through a wall: duller and a little quieter, but never gone, steps least of all
-		At->Attenuation.bEnableOcclusion = true;
+		At->Attenuation.bEnableOcclusion = !bRound;
 		At->Attenuation.OcclusionTraceChannel = ECC_Visibility;
 		At->Attenuation.bUseComplexCollisionForOcclusion = true;
 		At->Attenuation.OcclusionLowPassFilterFrequency = Radius < 3000.f ? 1700.f : 1150.f;
@@ -274,17 +281,17 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 		// left and right also by the moment the sound reaches each ear
 		At->Attenuation.SpatializationAlgorithm = SPATIALIZATION_HRTF;
 	}
-	UAudioComponent* C = UGameplayStatics::SpawnSoundAtLocation(Context, S, Loc, FRotator::ZeroRotator, Volume, Pitch, 0.f, At);
-	const APlayerController* Pc = Context->GetWorld() ? Context->GetWorld()->GetFirstPlayerController() : nullptr;
+	UAudioComponent* C = UGameplayStatics::SpawnSoundAtLocation(Context, S, From, FRotator::ZeroRotator, Volume * (bRound ? FMath::Lerp(0.95f, 0.75f, Dull) : 1.f), Pitch, 0.f, At);
 	if (C && Pc && Pc->PlayerCameraManager)
 	{
 		// the ear's own shell: what comes from behind is a little duller, what comes from another floor more so
-		const FVector To = Loc - Pc->PlayerCameraManager->GetCameraLocation();
+		const FVector To = From - Pc->PlayerCameraManager->GetCameraLocation();
 		const float Back = FMath::Clamp(-float(To.GetSafeNormal2D() | Pc->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D()), 0.f, 1.f), Floor = FMath::Clamp((FMath::Abs(float(To.Z) + 80.f) - 180.f) / 200.f, 0.f, 1.f);
-		if (To.Size() > 150.f && (Back > 0.25f || Floor > 0.f))
+		if (bRound || (To.Size() > 150.f && (Back > 0.25f || Floor > 0.f)))
 		{
+			const float Shell = FMath::Lerp(15000.f, 5200.f, FMath::Max(FMath::Square(Back), Floor));
 			C->SetLowPassFilterEnabled(true);
-			C->SetLowPassFilterFrequency(FMath::Lerp(15000.f, 5200.f, FMath::Max(FMath::Square(Back), Floor)));
+			C->SetLowPassFilterFrequency(bRound ? FMath::Min(Shell, FMath::Lerp(8500.f, 2200.f, FMath::Sqrt(Dull))) : Shell);
 		}
 	}
 }

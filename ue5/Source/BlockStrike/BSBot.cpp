@@ -25,7 +25,7 @@ namespace
 		float Nerve;   // how well he keeps his place when he hears something
 		float Peek;    // how often he works a corner: a shoulder out, back, and again
 	};
-	const FLevel Levels[3] = { { 0.7f, 5.f, 8.f, 1.3f, 0.12f, 1.5f, 0.2f, 0.f, 0, 0.4f, 0.3f, 0.35f, 0.15f }, { 0.38f, 9.f, 5.f, 2.4f, 0.32f, 0.95f, 0.6f, 0.2f, 1, 0.2f, 0.7f, 0.7f, 0.6f }, { 0.2f, 15.f, 2.8f, 4.4f, 0.55f, 0.6f, 1.f, 0.5f, 2, 0.08f, 0.95f, 0.92f, 0.92f } };
+	const FLevel Levels[3] = { { 0.7f, 5.f, 8.f, 1.3f, 0.12f, 1.5f, 0.2f, 0.f, 1, 0.4f, 0.3f, 0.35f, 0.15f }, { 0.38f, 9.f, 5.f, 2.4f, 0.32f, 0.95f, 0.6f, 0.2f, 2, 0.2f, 0.7f, 0.7f, 0.6f }, { 0.2f, 15.f, 2.8f, 4.4f, 0.55f, 0.6f, 1.f, 0.5f, 3, 0.08f, 0.95f, 0.92f, 0.92f } };
 	/** Between two of them, or a little past the last. */
 	FLevel Blend(float Skill)
 	{
@@ -73,6 +73,14 @@ void ABSBot::Brief(int32 Number)
 	bKeen = Gm && (Rival >= 0 || FMath::FRand() < Gm->Wits());
 	JigT = -1.f;
 	NextJig = 0.f;
+	QuietT = PushStay = NextNade = RallyT = 0.f;
+	PushAfter = FMath::FRandRange(14.f, 42.f);
+	PopT = -1.f;
+	Mates = -1;
+	Crew = PushN = 0;
+	PushAt = FVector::ZeroVector;
+	bSoftNade = bPop = bSneak = false;
+	NadesLeft = Gm ? Blend(Gm->Skill).Nades : 0;
 	Job = Roam;
 	if (!Gm || !S || !Gm->Map.IsValid() || Gm->Mode != EBSMode::Bomb || !Gm->Map->Sites.Num())
 	{
@@ -81,22 +89,25 @@ void ABSBot::Brief(int32 Number)
 	}
 	if (S->Team == 0)
 	{
-		// the group takes one way in; now and then one man takes the other
+		// all together, two and two from both sides, or three together while the fourth walks the other way on his own
 		MySite = Gm->Site;
-		Job = Number == 2 && Gm->Way % 3 == 0 ? Lurk : Attack;
 		const TArray<TArray<FVector>>& R = Gm->Map->Routes[MySite];
+		Crew = Gm->Tactic == ABSGameMode::Split ? int32(Number >= 2) : Gm->Tactic == ABSGameMode::Solo && Number == 2 ? 2 : 0;
+		Job = Crew == 2 ? Lurk : Attack;
 		if (R.Num())
 		{
-			Route = R[(Gm->Way + (Job == Lurk ? 1 : 0)) % R.Num()];
+			Route = R[(Gm->Way + (Crew ? 1 : 0)) % R.Num()];
 		}
 		if (Rival == FBSRivals::Tallow && R.Num() > 1)
 		{
 			// he comes late and from the other side
 			Job = Lurk;
+			Crew = 2;
 			Route = R[(Gm->Way + 1) % R.Num()];
 		}
-		else if (Rival == FBSRivals::Vex) { Job = Attack; Number = 0; Route = R.Num() ? R[Gm->Way % R.Num()] : Route; }
-		WaitT = Job == Lurk ? FMath::FRandRange(4.f, 9.f) : Number * 0.5f;
+		else if (Rival == FBSRivals::Vex) { Job = Attack; Crew = 0; Number = 0; Route = R.Num() ? R[Gm->Way % R.Num()] : Route; }
+		WaitT = Job == Lurk ? FMath::FRandRange(1.f, 5.f) : Number * 0.3f;
+		bSneak = Job == Lurk;
 	}
 	else
 	{
@@ -193,24 +204,158 @@ bool ABSBot::GoTo(ABSCharacter* Me, const ABSGameMode* Gm, const FVector& To)
 	return !Path.Num();
 }
 
-bool ABSBot::TryNade(ABSCharacter* Me, const FVector& To, int32 Kind)
+bool ABSBot::TryNade(ABSCharacter* Me, const FVector& To, int32 Kind, bool bSoft)
 {
-	const float D = FVector::Dist2D(Me->GetActorLocation(), To);
-	if (Me->Nades[Kind - BSGuns::HE] <= 0 || D < 700.f || D > 2300.f || NadeKind >= 0 || Foe.IsValid())
+	const float D = FVector::Dist2D(Me->GetActorLocation(), To), Now = GetWorld()->GetTimeSeconds();
+	if (Me->Nades[Kind - BSGuns::HE] <= 0 || NadesLeft <= 0 || Now < NextNade || D < (bSoft ? 180.f : 600.f) || D > (bSoft ? 800.f : 2500.f) || NadeKind >= 0 || PopT > 0.f || Foe.IsValid() || Me->UseSince > 0.f)
 	{
 		return false;
 	}
-	// it has to leave the hand without hitting a wall two metres away
-	const FVector Up = (To - Me->GetActorLocation()).GetSafeNormal2D() + FVector(0.f, 0.f, 0.6f);
-	FHitResult H;
-	if (GetWorld()->LineTraceSingleByChannel(H, Me->EyePos(), Me->EyePos() + Up * 350.f, ECC_Visibility))
+	NextNade = Now + 1.2f;
+	if (Kind == BSGuns::Flash)
 	{
-		return false;
+		// never into the eyes of a person on his own side
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+		{
+			const FVector See = To - It->GetActorLocation();
+			if (*It != Me && !It->bDead && It->IsPlayerControlled() && !Me->IsEnemy(*It) && See.Size() < 2200.f && (See.GetSafeNormal2D() | It->GetControlRotation().Vector()) > 0.3f) { return false; }
+		}
 	}
+	// try the arcs from flat to steep and keep the first that comes down close enough
+	const FVector Eye = Me->EyePos();
+	const float Yaw = (To - Me->GetActorLocation()).Rotation().Yaw, V = bSoft ? 800.f : Kind == BSGuns::Smoke ? 2000.f : Kind == BSGuns::HE ? 1850.f : 1700.f, Near = bSoft ? 130.f : 260.f;
+	const FCollisionObjectQueryParams O(ECC_WorldStatic);
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(BSArc), false);
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { Q.AddIgnoredActor(*It); }
+	float Best = Near, Found = 0.f;
+	for (float Pitch = bSoft ? -20.f : -8.f; Pitch <= 66.f; Pitch += 4.f)
+	{
+		const FVector Fw = FRotator(Pitch, Yaw, 0.f).Vector();
+		FVector P = Eye + Fw * 30.f, Sp = Fw * V + FVector(0.f, 0.f, 130.f);
+		FHitResult H;
+		bool bHit = false;
+		for (int32 I = 0; I < 40 && !bHit; ++I)
+		{
+			const FVector N = P + Sp * 0.07f - FVector(0.f, 0.f, 0.5f * 1500.f * 0.07f * 0.07f);
+			bHit = GetWorld()->LineTraceSingleByObjectType(H, P, N, O, Q) || (N.Z > P.Z && GetWorld()->LineTraceSingleByChannel(H, P, N, ECC_Visibility, Q));
+			P = bHit ? H.ImpactPoint : N;
+			Sp.Z -= 1500.f * 0.07f;
+			bHit = bHit || P.Z < -50.f;
+		}
+		// it has to come down on the ground there, not against a wall on the way; it rolls on a little
+		const float Off = FVector::Dist2D(P + Fw.GetSafeNormal2D() * (bSoft ? 60.f : 110.f), To);
+		if (bHit && H.ImpactNormal.Z > 0.6f && Off < Best) { Best = Off; Found = Pitch + 0.01f; }
+		if (Best < Near * 0.45f) { break; }
+	}
+	if (Found == 0.f) { return false; }
 	NadeKind = Kind;
 	NadeAt = To;
 	NadeT = 0.f;
+	NadePitch = Found;
+	bSoftNade = bSoft;
+	bPop = false;
+	--NadesLeft;
+	if (ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>()) { ++Gm->Thrown[Kind - BSGuns::HE]; Gm->Lobs += bSoft ? 1 : 0; }
 	Me->Equip(Kind);
+	return true;
+}
+
+bool ABSBot::PopNade(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At, const FVector& Out)
+{
+	const FVector P = Me->GetActorLocation(), To = (At - Out).GetSafeNormal2D(), Sd = (Out - P).GetSafeNormal2D();
+	const float D = FVector::Dist2D(At, P);
+	const int32 Kind = FMath::FRand() < 0.7f ? int32(BSGuns::Flash) : int32(BSGuns::HE);
+	const float Was = NextNade;
+	for (const float Far : { 380.f, 520.f, 260.f })
+	{
+		for (const float Wide : { 60.f, 160.f })
+		{
+			if (Kind == BSGuns::HE && D - Far > 650.f) { continue; } // it would hurt nobody there
+			NextNade = Was;
+			if (TryNade(Me, Out + To * FMath::Min(Far, D * 0.7f) + Sd * Wide, Kind, true)) { bPop = true; return true; }
+		}
+	}
+	return false;
+}
+
+bool ABSBot::Rally(const ABSCharacter* Me, const ABSGameMode* Gm)
+{
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	if (Crew == 2 || Gs->EndsAt - Gs->Clock() < 45.f || GetWorld()->GetTimeSeconds() - HeardT < 2.f) { return false; }
+	const bool bDoor = Route.Num() <= 1;
+	bool bMate = false, bOther = false;
+	for (TActorIterator<ABSBot> It(GetWorld()); It; ++It)
+	{
+		const ABSCharacter* C = Cast<ABSCharacter>(It->GetPawn());
+		if (*It == this || !C || C->bDead || C->Team != 0 || It->Crew == 2) { continue; }
+		const bool bBack = It->Route.Num() > Route.Num() || (It->Route.Num() == Route.Num() && FVector::Dist2D(C->GetActorLocation(), Me->GetActorLocation()) > 800.f);
+		if (It->Crew == Crew) { bMate = bMate || bBack; }
+		else { bOther = bOther || It->Route.Num() > 1 || (It->Route.Num() == 1 && FVector::Dist2D(C->GetActorLocation(), It->Route[0]) > 900.f); }
+	}
+	RallyT += 0.3f;
+	return (bMate && RallyT < 3.5f) || (bDoor && bOther && RallyT < 7.f);
+}
+
+bool ABSBot::Venture(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At)
+{
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const float Now = GetWorld()->GetTimeSeconds();
+	int32 Up = 0;
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { Up += *It != Me && !It->bDead && It->Team == 1 ? 1 : 0; }
+	const bool bLost = Mates > Up;
+	Mates = Up;
+	if (bLost)
+	{
+		// a mate has gone down: a moment to listen, then he moves, quietly, to where it happened
+		QuietT = 0.f;
+		PushAfter = FMath::FRandRange(1.5f, 6.f);
+		PushAt = FVector::ZeroVector;
+		bSneak = true;
+		PushN = -1;
+	}
+	const bool bNoise = Now - HeardT < 1.5f && FVector::Dist2D(Heard, At) < 2000.f;
+	if (bNoise && PushAt.IsZero() && PushN >= 0) { QuietT = 0.f; PushAfter = FMath::FRandRange(7.f, 20.f); }
+	if (PushAt.IsZero())
+	{
+		QuietT += 0.3f;
+		if (QuietT < PushAfter || Me->ReloadLeft > 0.f) { return false; }
+		QuietT = 0.f;
+		const float Late = Gs->EndsAt - Gs->Clock();
+		if (Late < 12.f) { return false; } // the clock is on his side now
+		if (PushN < 0 && Now - Gm->CallT[1] < 12.f && FVector::Dist2D(Gm->CallAt[1], At) > 500.f)
+		{
+			PushAt = Gm->NearestOpen(Gm->CallAt[1]);
+			PushLook = Gm->CallAt[1];
+		}
+		else
+		{
+			// up one of the ways they come, part of the way to where they started
+			const TArray<TArray<FVector>>& R = Gm->Map->Routes[MySite < 2 ? MySite : FMath::RandRange(0, 1)];
+			TArray<FVector> Out;
+			if (!R.Num() || !Gm->FindPath(R[FMath::RandHelper(R.Num())].Last(), Gm->Home0(), Out) || Out.Num() < 6) { PushAfter = 99.f; return false; }
+			const int32 I = FMath::Clamp(FMath::RoundToInt32(Out.Num() * FMath::FRandRange(0.12f, 0.45f)), 1, Out.Num() - 5);
+			PushAt = Out[I];
+			PushLook = Out[I + 4];
+			bSneak = FMath::FRand() < 0.6f;
+		}
+		PushN = FMath::Max(1, PushN + 1);
+		PushStay = FMath::FRandRange(3.f, 7.f);
+		++Gm->Pushes;
+	}
+	if (FVector::Dist2D(PushAt, At) < 160.f)
+	{
+		PushStay -= 0.3f;
+		if (PushStay <= 0.f)
+		{
+			// nobody here either: a little further some other time, or back to his place for now
+			PushAt = FVector::ZeroVector;
+			PushAfter = PushN < 3 && FMath::FRand() < 0.5f ? FMath::FRandRange(0.3f, 2.f) : FMath::FRandRange(9.f, 22.f);
+			bSneak = false;
+			return false;
+		}
+	}
+	Goal = PushAt;
+	Watch = Watch.IsZero() ? PushLook : Watch;
 	return true;
 }
 
@@ -344,6 +489,8 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 				bNearest = bNearest && !(*It != Me && It->Team == 0 && !It->bDead && FVector::Dist(It->GetActorLocation(), B) < FVector::Dist(At, B));
 			}
 			AlarmT = bWires ? AlarmT + 0.3f : 0.f;
+			// something for the man on the wires, if it can reach him from here
+			if (AlarmT > 0.6f && !bNearest && TryNade(Me, B, BSGuns::HE)) { return; }
 			if (AlarmT > 0.4f + L.React * 1.5f && (bNearest || AlarmT > 2.f))
 			{
 				Goal = B;
@@ -386,16 +533,18 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 			Goal = Route[0];
 			if (FVector::Dist2D(Goal, At) < 220.f)
 			{
-				Route.RemoveAt(0);
+				if (Rally(Me, Gm)) { Goal = At; Watch = Watch.IsZero() ? (Route.Num() > 1 ? Route[1] : M->Plant[MySite]) : Watch; }
+				else { Route.RemoveAt(0); RallyT = 0.f; }
 			}
 			// smoke for the way in
-			if (!bThrown && Route.Num() <= 1 && L.Nades > 0 && Num != 1 && M->CTHold[MySite].Num())
+			if (!bThrown && Route.Num() <= 1 && L.Nades > 0 && Crew != 2 && M->CTHold[MySite].Num())
 			{
 				// the rivals throw at the corner they were shot from last time
 				const FVector* Spot = bKeen ? Gm->Fear(Me->Team, true).FindByPredicate([&](const FVector& P) { return Gs->SiteAt(P, 1900.f) == MySite; }) : nullptr;
 				bThrown = Spot && TryNade(Me, *Spot, Rival == FBSRivals::Vex ? int32(BSGuns::Flash) : int32(BSGuns::HE));
-				bThrown = bThrown || TryNade(Me, M->CTHold[MySite][Num % M->CTHold[MySite].Num()].At, Num == 0 ? int32(BSGuns::Smoke) : int32(BSGuns::Flash));
+				bThrown = bThrown || TryNade(Me, M->CTHold[MySite][Num % M->CTHold[MySite].Num()].At, Num == 0 ? int32(BSGuns::Smoke) : Num == 1 ? int32(BSGuns::HE) : int32(BSGuns::Flash));
 			}
+			else if (bNoise && FMath::FRand() < 0.15f) { TryNade(Me, Heard, FMath::FRand() < 0.5f ? int32(BSGuns::HE) : int32(BSGuns::Flash)); }
 			return;
 		}
 		if (Me->bHasBomb)
@@ -425,6 +574,8 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 			Gm->Defuser = Me;
 			D = Me;
 		}
+		// a flash onto the site before they go in
+		if (!bThrown && FVector::Dist2D(B, At) > 700.f && Gs->EndsAt - Gs->Clock() > 9.f) { bThrown = TryNade(Me, B, FMath::FRand() < 0.6f ? int32(BSGuns::Flash) : int32(BSGuns::HE)); if (bThrown) { return; } }
 		if (D == Me)
 		{
 			// with time to spare he waits a moment for the others, rather than walking in alone
@@ -461,8 +612,13 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 		if (S >= 0 && S != MySite && FMath::FRand() < (MySite == 2 ? 0.95f : 0.35f + 0.4f * L.Nerve))
 		{
 			MySite = S;
+			PushAt = FVector::ZeroVector;
+			bSneak = false;
 		}
 	}
+	// grenades at a noise that comes no closer
+	if (bNoise && FMath::FRand() < 0.12f && TryNade(Me, Heard, FMath::FRand() < 0.55f ? int32(BSGuns::HE) : int32(BSGuns::Flash))) { return; }
+	if (Gs->Phase == EBSPhase::Live && M->Sites.Num() && Venture(Me, Gm, At)) { return; }
 	const TArray<FBSMap::FHold>& H = M->CTHold[MySite];
 	if (!H.Num())
 	{
@@ -475,11 +631,6 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 	// in place he keeps his sights on the way in; only a noise close by, or bad nerves, turn him round
 	const bool bSteady = FVector::Dist2D(P.At, At) < 200.f && FVector::Dist(Watch, At) > 800.f && Now > TradeT && FMath::Frac(HeardT * 7.3f + Num * 0.37f) < L.Nerve;
 	Watch = Watch.IsZero() || bSteady ? P.Look : Watch;
-	// high explosive at a noise that comes no closer
-	if (bNoise && !bThrown && L.Nades > 1 && FMath::FRand() < 0.12f)
-	{
-		bThrown = TryNade(Me, Heard, BSGuns::HE);
-	}
 }
 
 /** Starts to work a corner, if there is one and he is good enough to think of it. */
@@ -496,9 +647,11 @@ void ABSBot::Work(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At)
 	JigOut = Out;
 	JigLook = At + FVector(0.f, 0.f, 55.f);
 	JigN = FMath::RandRange(2, 4);
-	JigT = 5.f;
 	JigK = FMath::FRandRange(0.05f, 0.3f);
 	bJigOut = false;
+	// sometimes something goes round the corner first, underhand, and he follows it
+	if (D < 2600.f && FMath::FRand() < 0.5f && PopNade(Me, Gm, At, Out)) { return; }
+	JigT = 5.f;
 	++Gm->Jiggles;
 }
 
@@ -577,14 +730,15 @@ void ABSBot::Tick(float Dt)
 	{
 		// throwing: aim up along the arc, let go, take the rifle again
 		NadeT += Dt;
-		const float V = NadeKind == BSGuns::Smoke ? 2000.f : NadeKind == BSGuns::HE ? 1850.f : 1700.f, D = FVector::Dist2D(NadeAt, Me->GetActorLocation());
-		const float Pitch = FMath::RadiansToDegrees(0.5f * FMath::Asin(FMath::Clamp(1500.f * D / (V * V), 0.f, 1.f)));
-		Want = FRotator(Pitch - 2.f, (NadeAt - Me->GetActorLocation()).Rotation().Yaw, 0.f);
-		SetControlRotation(FMath::RInterpTo(GetControlRotation(), Want, Dt, 10.f));
+		Want = FRotator(NadePitch, (NadeAt - Me->GetActorLocation()).Rotation().Yaw, 0.f);
+		SetControlRotation(FMath::RInterpTo(GetControlRotation(), Want, Dt, 12.f));
 		Me->FaceRotation(GetControlRotation(), Dt);
-		Me->WantFire(NadeT > 0.7f && NadeT < 0.85f);
-		if (NadeT > 1.5f)
+		const bool bLet = NadeT > 0.7f && NadeT < 0.85f;
+		if (bSoftNade) { if (bLet) { Me->StartThrow(true); } } else { Me->WantFire(bLet); }
+		if (NadeT > 1.35f)
 		{
+			// his own flash is still in the air: he looks away until it has gone off
+			if (bPop) { PopT = NadeKind == BSGuns::Flash ? 1.25f : 1.35f; }
 			NadeKind = -1;
 			Me->EquipSlot(1);
 		}
@@ -594,6 +748,19 @@ void ABSBot::Tick(float Dt)
 	{
 		NadeKind = -1;
 		Me->EquipSlot(1);
+	}
+	if (PopT > 0.f)
+	{
+		PopT -= Dt;
+		if (Foe.IsValid()) { PopT = -1.f; }
+		else if (PopT > 0.f)
+		{
+			SetControlRotation(FMath::RInterpTo(GetControlRotation(), FRotator(0.f, (JigIn - JigLook).Rotation().Yaw, 0.f), Dt, 9.f));
+			Me->FaceRotation(GetControlRotation(), Dt);
+			Me->WantFire(false);
+			return;
+		}
+		else { JigT = 5.f; JigK = 0.02f; ++Gm->Jiggles; }
 	}
 	if (Foe.IsValid() && !Foe->bDead)
 	{
@@ -696,7 +863,7 @@ void ABSBot::Tick(float Dt)
 			{
 				Want = FRotator(0.f, (Watch - Me->GetActorLocation()).Rotation().Yaw, 0.f);
 			}
-			Pace = Now - HeardT < 2.5f && FVector::Dist(Heard, Me->GetActorLocation()) < 1500.f ? 0.55f : 1.f;
+			Pace = Now - HeardT < 2.5f && FVector::Dist(Heard, Me->GetActorLocation()) < 1500.f ? 0.55f : bSneak && (Job == Lurk ? Gs->Phase == EBSPhase::Live && Gs->EndsAt - Gs->Clock() > 40.f : !PushAt.IsZero()) ? 0.5f : 1.f;
 			FVector Aim;
 			if (Gs->Built && Gm->Map->bScars && Gs->Built->Barred(Me->GetActorLocation(), Me->GetActorLocation() + Go * 330.f, Aim))
 			{

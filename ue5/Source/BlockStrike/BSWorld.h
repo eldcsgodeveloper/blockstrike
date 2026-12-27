@@ -81,6 +81,8 @@ public:
 	bool Barred(const FVector& From, const FVector& To, FVector& Aim) const;
 	/** What a sound has round it here: x a room, y between walls under the sky, z out in the open. They add up to 1. */
 	FVector Around(const FVector& P);
+	/** A sound that has no straight way to the ear comes round the corner: where it seems to be, and how much it is bent (0 to 1). False: it is heard straight. */
+	bool Bend(const FVector& Ear, const FVector& Src, FVector& Out, float& Dull);
 	/** This square has boards across it. */
 	bool Shut(int32 Cell) const;
 	int32 Lost() const { return Done.Num(); }
@@ -99,6 +101,12 @@ private:
 	TArray<class UBoxComponent*> Solid;
 	TSet<int32> Done;
 	TMap<int32, FVector> Echo;
+	TArray<float> WayTo;
+	TArray<int32> WayBy;
+	TArray<bool> Tall;
+	int32 EarAt = -1;
+	FString TallOf;
+	bool Clear(const FVector& A, const FVector& B) const;
 	void Scars();
 	void Lose(int32 Id);
 	void Apply(int32 Id, bool bLoud);

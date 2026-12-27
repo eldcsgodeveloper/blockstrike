@@ -227,7 +227,7 @@ void ABSGameState::MultiEnd_Implementation(uint8 Winner)
 
 namespace
 {
-	constexpr float FreezeT = 5.f, RoundT = 105.f, DuelT = 60.f, PlantT = 3.2f, FuseT = 40.f, DefuseT = 5.f, AfterT = 5.f, BuyT = 7.f;
+	constexpr float FreezeT = 7.f, RoundT = 105.f, DuelT = 60.f, PlantT = 3.2f, FuseT = 40.f, DefuseT = 5.f, AfterT = 5.f;
 	constexpr int32 ToWin = 8, Half = 7;
 }
 
@@ -881,7 +881,7 @@ void ABSGameMode::StartRound()
 	const bool bToss = S->Round == 1 && !Soak();
 	S->CoinAt = bToss ? S->Clock() : 0.f;
 	S->EndsAt = S->Clock() + FreezeT + (bToss ? 2.f : 0.f);
-	S->BuyUntil = S->EndsAt + BuyT;
+	S->BuyUntil = S->EndsAt; // buying is over when they may move
 	Site = FMath::RandRange(0, 1);
 	Way = FMath::RandRange(0, 7);
 	bKnew = bSawHit = bSawHold = false;
@@ -891,6 +891,15 @@ void ABSGameMode::StartRound()
 		Site = Rivals.PickSite(*Map, bKnew);
 		Way = Rivals.PickWay(*Map, Site);
 		Learned += bKnew ? 1 : 0;
+	}
+	if (!bKnew && !bRivals && Map->Sites.Num() && Map->Routes[Site].Num() > 1)
+	{
+		// the straight way to the site more often than the one through the middle
+		Way = FMath::RandRange(0, 3) * Map->Routes[Site].Num() + (FMath::FRand() < 0.7f ? 0 : 1);
+	}
+	{
+		const float R = FMath::FRand();
+		Tactic = R < 0.3f ? Rush : R < 0.62f ? Split : Solo;
 	}
 	if (bRivals)
 	{
@@ -973,6 +982,17 @@ void ABSGameMode::Studied(uint8 Winner)
 	Gs()->MultiSay(Home == 1 ? TEXT("Terrorists win") : TEXT("Counter-Terrorists win"), FString(Home == 1 ? Att[I] : Def[I]).Replace(TEXT("%s"), Where), Home == 1 ? 1 : 2, FString());
 }
 
+FVector ABSGameMode::Home0() const
+{
+	FVector Sum = FVector::ZeroVector;
+	int32 N = 0;
+	for (int32 K = 0; Map.IsValid() && K < Map->W * Map->H; ++K)
+	{
+		if (Map->At(K % Map->W, K / Map->W) == TEXT('T')) { Sum += Map->Mid(K); ++N; }
+	}
+	return N ? Sum / N : RandomSpot();
+}
+
 void ABSGameMode::GiveBomb()
 {
 	TArray<ABSCharacter*> L;
@@ -985,7 +1005,10 @@ void ABSGameMode::GiveBomb()
 	}
 	if (L.Num())
 	{
-		L[FMath::RandHelper(L.Num())]->bHasBomb = true;
+		// not to the man who goes his own way, if there is anybody else
+		TArray<ABSCharacter*> Main = L.FilterByPredicate([](const ABSCharacter* C) { const ABSBot* B = Cast<ABSBot>(C->GetController()); return !B || !B->IsAlone(); });
+		TArray<ABSCharacter*>& From = Main.Num() ? Main : L;
+		From[FMath::RandHelper(From.Num())]->bHasBomb = true;
 	}
 }
 
@@ -1007,6 +1030,7 @@ void ABSGameMode::EndRound(uint8 Winner, const FString& Why)
 		return;
 	}
 	UE_LOG(LogTemp, Display, TEXT("Block Strike: round %d to %s, %s, %.0f s in, alive %d v %d"), S->Round, Winner == 1 ? TEXT("CT") : TEXT("T"), *Why, S->Clock() - LiveAt, Alive(0), Alive(1));
+	UE_LOG(LogTemp, Display, TEXT("Block Strike: tactic %d site %d way %d won by %d"), Tactic, Site, Way % FMath::Max(1, Map->Routes[Site & 1].Num()), Winner);
 	uint8& Sc = Winner == 1 ? S->ScoreCT : S->ScoreT;
 	++Sc;
 	S->Phase = EBSPhase::Over;
@@ -1177,8 +1201,8 @@ void ABSGameMode::StartWave()
 	Tidy();
 	RespawnAll();
 	S->Phase = EBSPhase::Freeze;
-	S->EndsAt = S->Clock() + 5.f;
-	S->BuyUntil = S->EndsAt + BuyT;
+	S->EndsAt = S->Clock() + FreezeT;
+	S->BuyUntil = S->EndsAt; // buying is over when they may move
 	S->MultiSay(FString::Printf(TEXT("Wave %d"), S->Wave), FString(), 0, TEXT("ui_equip"));
 }
 
@@ -1419,8 +1443,21 @@ void ABSGameMode::Guard(float Dt)
 	}
 	if ((Count_ -= Dt) <= 0.f)
 	{
+		if (ABSWorld* Wd = S->Built)
+		{
+			// how the sounds of the others would reach one of them
+			const ABSCharacter* Ear = nullptr;
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+			{
+				if (It->bDead) { continue; }
+				if (!Ear) { Ear = *It; continue; }
+				FVector Out;
+				float Dull = 0.f;
+				if (Wd->Bend(Ear->EyePos(), It->GetActorLocation(), Out, Dull)) { UE_LOG(LogTemp, Display, TEXT("Block Strike: bend ear %.0f %.0f from %.0f %.0f heard at %.0f %.0f dull %.2f"), Ear->EyePos().X, Ear->EyePos().Y, It->GetActorLocation().X, It->GetActorLocation().Y, Out.X, Out.Y, Dull); }
+			}
+		}
 		Count_ = 60.f;
-		UE_LOG(LogTemp, Display, TEXT("Block Strike: guard %s %d, phase %d, round %d wave %d, %d actors, %d objects, jiggles %d cleared %d learned %d, %s"), *MapId, int32(Mode), int32(S->Phase), S->Round, S->Wave, GetWorld()->GetActorCount(), GUObjectArray.GetObjectArrayNumMinusAvailable(), Jiggles, Clears, Learned, bLearn ? *Rivals.Tell(*Map) : TEXT(""));
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: guard %s %d, phase %d, round %d wave %d, %d actors, %d objects, jiggles %d cleared %d learned %d, thrown he %d flash %d smoke %d underhand %d pushes %d, %s"), *MapId, int32(Mode), int32(S->Phase), S->Round, S->Wave, GetWorld()->GetActorCount(), GUObjectArray.GetObjectArrayNumMinusAvailable(), Jiggles, Clears, Learned, Thrown[0], Thrown[1], Thrown[2], Lobs, Pushes, bLearn ? *Rivals.Tell(*Map) : TEXT(""));
 	}
 }
 
