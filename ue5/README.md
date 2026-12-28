@@ -157,3 +157,12 @@ Notes from the first builds:
 - Drawing them: `tools/stick/patch.py` lays a grid on the real surface of every gun at four places (`ST_<mesh>_<place>`), `UBSAssets::Stick` hangs them on a gun, `M_Sticker` makes foil and hologram out of the `_e` mask. Art: `tools/stick/art.py`, the pack `pack.py`, the ember `cinder2.py`.
 - Money is called Cinders; the profile file still says `coins`. In a button's text `~` becomes the ember.
 - Changed files must be newer than the last build on the PC, or the compiler skips them: `touch` them before sending.
+
+## Friends, and glass in the scopes (1.12.0)
+- `UBSFriends` (`BSFriends.cpp`): the list, requests, messages, invitations, pictures. Kept in `Friends.json` and `Friends/<code>.jpg` in the save folder. A message waits on the sender's PC until both are playing; it carries a number and is shown as sent once the other side has said "got". Nothing is stored on a server.
+- `UBSOnline`: `FriendCode` is eight letters made from the Epic id. Everybody who plays opens a quiet lobby `BSFR-<code>` (`Beacon`), which is how a code finds an id (`Lookup`). Messages go over the Epic P2P socket `ScarlineFriends` on a channel of its own (`Send`, `Pump`, `Allow`), apart from the game's own traffic.
+- In a match: `Y` opens the quick box (`BSQuickTalk`), toasts come in above the health.
+- `5 Test Online` tests it on one PC over 127.0.0.1 (ports 17901 and 17902), without Epic: read the `Scarline: friends` lines. The Epic part needs two PCs.
+- `FTSTicker` hands over the length of the last frame, not the time since the last call: measure it yourself.
+- Don't take a screen picture of the PC while a test runs: it hides the game's windows and the test's own pictures are missing.
+- Scope glass: stage `lens` (`M_Lens`, two-sided). `tools/hd.py` cuts the painted end faces off the scope tubes, which lay in front of the glass.

@@ -6,6 +6,7 @@
 #include "BSNade.h"
 #include "BSOnline.h"
 #include "BSProfile.h"
+#include "BSFriends.h"
 #include "BSWorld.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
@@ -372,6 +373,25 @@ void ABSHUD::DrawHUD()
 				Text(N.Key, Cx + 52.f * U, Y + 8.f * U, A_(Hx(0xe6d69c), A), Get(20.f * U, C6, 40));
 				Y -= 34.f * U;
 			}
+		}
+	}
+	if (UBSFriends* Fr = UBSFriends::Get(this); Fr && !Pc->Quick.IsValid())
+	{
+		// what friends write, above the health, out of the way of the fight
+		float Y = Ht - 196.f * U;
+		for (int32 I = Fr->Toasts.Num() - 1; I >= 0; --I)
+		{
+			const UBSFriends::FToast& Q = Fr->Toasts[I];
+			const FBSFriend* F = Fr->Find(Q.Key);
+			const float A = FMath::Clamp(FMath::Min(Q.T * 2.f, (7.f - Q.T) * 6.f), 0.f, 1.f);
+			UBSAssets* Pa = UBSAssets::Get(this);
+			DrawRect(Hx(0x0a0b0c, 0.62f * A), 26.f * U, Y, 380.f * U, 48.f * U);
+			DrawRect(A_(Sand, A), 26.f * U, Y, 3.f * U, 48.f * U);
+			if (F && Pa) { Show_(Pa->Face(F->Pic, F->Photo, F->Name), 35.f * U, Y + 6.f * U, 36.f * U, 36.f * U, FLinearColor(1.f, 1.f, 1.f, A)); }
+			Text(Q.Head, 80.f * U, Y + 4.f * U, A_(Ink, A), Get(17.f * U, C6, 20));
+			Text(Q.Body.Len() > 42 ? Q.Body.Left(40) + TEXT("...") : Q.Body, 80.f * U, Y + 25.f * U, A_(Hx(0xd3cfc3), A), Get(14.f * U, B5));
+			if (F && F->State == FBSFriend::Friend && I == Fr->Toasts.Num() - 1) { Text(TEXT("Y"), 394.f * U, Y + 4.f * U, A_(Pale, A), Get(16.f * U, C6), 2); }
+			Y -= 53.f * U;
 		}
 	}
 	if (bEnd)

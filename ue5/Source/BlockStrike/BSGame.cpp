@@ -1,6 +1,7 @@
 #include "BSGame.h"
 #include "BSSense.h"
 #include "BSFace.h"
+#include "BSFriends.h"
 #include "BSIntro.h"
 #include "ImageUtils.h"
 #include "GameFramework/HUD.h"
@@ -1825,7 +1826,7 @@ void ABSPlayerController::BeginPlay()
 				}
 				return;
 			}
-			ServerWear({ NetRole_ == 1 ? TEXT("ak=ak_fire") : TEXT("ak=ch_ak_bull"), TEXT("karambit=kar_fade"), TEXT("pic=photo"), TEXT("s:ak=st_young,,st_ace,") }, NetRole_ == 1 ? TEXT("Host") : TEXT("Friend"));
+			ServerWear({ NetRole_ == 1 ? TEXT("ak=ak_fire") : TEXT("ak=ch_ak_bull"), TEXT("karambit=kar_fade"), TEXT("pic=photo"), TEXT("s:ak=st_young,,st_ace,"), TEXT("fc=") + UBSFriends::Get(this)->Mine() }, NetRole_ == 1 ? TEXT("Host") : TEXT("Friend"));
 			{
 				// each sends a picture of his own
 				TArray<uint8> Jpeg;
@@ -1948,6 +1949,7 @@ void ABSPlayerController::SaveMouse() const
 
 void ABSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (Quick.IsValid() && GEngine && GEngine->GameViewport) { GEngine->GameViewport->RemoveViewportWidgetContent(Quick.ToSharedRef()); Quick.Reset(); }
 	if (Menu.IsValid() && GEngine && GEngine->GameViewport)
 	{
 		GEngine->GameViewport->RemoveViewportWidgetContent(Menu.ToSharedRef());
@@ -1956,8 +1958,28 @@ void ABSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
+void ABSPlayerController::QuickTalk(bool bOpen)
+{
+	if (!GEngine || !GEngine->GameViewport) { return; }
+	if (Quick.IsValid()) { GEngine->GameViewport->RemoveViewportWidgetContent(Quick.ToSharedRef()); Quick.Reset(); }
+	if (bOpen)
+	{
+		FlushPressedKeys();
+		TWeakObjectPtr<ABSPlayerController> Weak = this;
+		TSharedPtr<SWidget> Focus;
+		// closed on the next frame: the box is still busy with the key that closes it
+		Quick = BSQuickTalk(this, [Weak]() { FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak](float) { if (Weak.IsValid() && Weak->Quick.IsValid()) { Weak->QuickTalk(false); } return false; })); }, Focus);
+		GEngine->GameViewport->AddViewportWidgetContent(Quick.ToSharedRef(), 9);
+		FInputModeUIOnly Mode;
+		Mode.SetWidgetToFocus(Focus);
+		SetInputMode(Mode);
+	}
+	else if (!bMenu) { FlushPressedKeys(); SetInputMode(FInputModeGameOnly()); }
+}
+
 void ABSPlayerController::ToggleMenu(bool bOpen)
 {
+	if (Quick.IsValid()) { QuickTalk(false); }
 	bMenu = bOpen;
 	if (!GEngine || !GEngine->GameViewport)
 	{
@@ -2089,6 +2111,7 @@ void ABSPlayerController::SendWorn()
 			if (bAny) { L.Add(FString::Printf(TEXT("s:%s=%s,%s,%s,%s"), W, *Four[0], *Four[1], *Four[2], *Four[3])); }
 		}
 		if (!P->Pic.IsEmpty()) { L.Add(TEXT("pic=") + P->Pic); }
+		if (const UBSFriends* Fr = UBSFriends::Get(this)) { if (!Fr->Mine().IsEmpty()) { L.Add(TEXT("fc=") + Fr->Mine()); } }
 		ServerWear(L, P->Name);
 		const uint32 Sum_ = P->Pic == TEXT("photo") && P->Photo.Num() ? FCrc::MemCrc32(P->Photo.GetData(), P->Photo.Num()) : 0;
 		if (Sum_ && Sum_ != FaceSent) { FaceSent = Sum_; ServerFace(BSFace::Pack(P->Photo)); }
@@ -2558,6 +2581,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 	}
 	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
 	bScores = !bMenu && IsInputKeyDown(EKeys::Tab);
+	if (!bMenu && !Quick.IsValid() && WasInputKeyJustPressed(EKeys::Y)) { QuickTalk(true); return; }
 	if (!bMenu && WasInputKeyJustPressed(EKeys::M))
 	{
 		if (const ABSPlayerState* S = GetPlayerState<ABSPlayerState>())
@@ -2880,7 +2904,7 @@ void ABSPlayerController::TickPages()
 	if (ShotN < K * 2 + 1)
 	{
 		ShotN = K * 2 + 1;
-		if (K == 0) { TestMenu(); }
+		if (K == 0) { TestMenu(); if (UBSFriends* Fr = UBSFriends::Get(this)) { Fr->Pretend(); Menu->Redo(); } }
 		if (UBSProfile* P = UBSProfile::Get(this); P && K == 0)
 		{
 			// things to look at; never saved

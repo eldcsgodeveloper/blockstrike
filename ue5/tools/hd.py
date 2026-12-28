@@ -61,6 +61,20 @@ for k in ORDER:
                         if best is None or len(p)>best[0]: best=(len(p),Q)
         fr[w]=best[1]
     use=new if new is not None else full(pre+'.glb'); miss=[]
+    if k in ('awp','r700'): # the scope tube is a solid piece: its painted end faces lay in front of the glass. Off with them
+        g_=np.concatenate([x[0] for n_,x in use.items() if n_.startswith('glass')]); mid_=(g_[:,2].min()+g_[:,2].max())/2
+        for n_,x in list(use.items()):
+            if 'skin' not in n_: continue
+            T_=x[0][x[4]]; gone=np.zeros(len(T_),bool)
+            for h_ in (g_[g_[:,2]<mid_],g_[g_[:,2]>mid_]):
+                c_=(h_[:,:2].min(0)+h_[:,:2].max(0))/2; R_=np.linalg.norm(h_[:,:2]-c_,axis=1).max(); gone|=(np.linalg.norm(T_[...,:2]-c_,axis=2)<R_*1.02).all(1)&(np.ptp(T_[...,2],axis=1)<.02)&(np.abs(T_[:,0,2]-h_[:,2].mean())<3)
+            print('   end faces gone',n_,gone.sum()); use[n_]=(*x[:4],x[4][~gone])
+            for i_,h_ in enumerate((g_[g_[:,2]<mid_],g_[g_[:,2]>mid_])): # and the glass out to the rim, or there is a gap to look through
+                if not gone.any(): break
+                e_=np.concatenate([T_[gone][...,2].ravel()]); e_=e_[np.abs(e_-h_[:,2].mean())<3]; rim_=np.median(e_); r_=np.linalg.norm(h_[:,:2]-(h_[:,:2].min(0)+h_[:,:2].max(0))/2,axis=1); at_=np.median(h_[r_>r_.max()*.98,2]); lo_,hi_=h_[:,2].min(),h_[:,2].max()
+                for m_ in use:
+                    if m_.startswith('glass'): y=use[m_]; v_=y[0].copy(); w_=(v_[:,2]>=lo_-1e-3)&(v_[:,2]<=hi_+1e-3); v_[w_,2]+=(rim_-at_)*.96; use[m_]=(v_,*y[1:])
+                print('   glass moved %.2f'%(rim_-at_))
     for n,(p,q,u,u1,ix) in use.items():
         mt,fl=n.split('__'); i=by.get(n)
         if i is None: # a part the old one didn't have: goes along with one that has the same flags

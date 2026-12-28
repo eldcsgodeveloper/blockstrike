@@ -29,6 +29,20 @@ public:
 	/** Loads Epic's kit without signing in: the online test opens a match the way it goes when Epic is down. */
 	bool Ready() { return Start(); }
 
+	// ---- friends: small packets straight between two players, and a code to be found by
+	/** Signs in without a word to the player, then can be found by his friend code for as long as the game runs. */
+	void Beacon(TFunction<void(bool)> Then);
+	/** This player as Epic knows him; empty until signed in. It stays the same on this PC. */
+	FString MyId() const;
+	/** Eight letters made from who somebody is, so a code can't be claimed by anyone else. */
+	static FString FriendCode(const FString& Id);
+	/** Who has this code; empty when he isn't there now. */
+	void Lookup(const FString& Friend, TFunction<void(FString)> Then);
+	bool Send(const FString& To, const TArray<uint8>& B, bool bSure);
+	void Pump(TFunctionRef<void(const FString&, const TArray<uint8>&)> Do);
+	/** Whether somebody may reach this PC at all. */
+	TFunction<bool(const FString&)> Allow;
+
 	FString Code;
 	FString Status;
 	/** Epic wouldn't answer: the match is open under this PC's own address instead. */
@@ -39,7 +53,9 @@ private:
 	void SignIn(TFunction<void(bool)> Then, int32 Try = 1);
 	void SignInOnce(TFunction<void(bool)> Then);
 	void Login(TFunction<void(bool)> Then, bool bRetry);
-	void Find(const FString& Id, TFunction<void(bool, FString)> Then);
+	void Find(const FString& Id, TFunction<void(bool, FString)> Then, bool bQuiet = false);
+	void OpenBeacon();
+	TArray<TFunction<void(bool)>> Waiting;
 	bool Start();
 	struct FImpl;
 	TSharedPtr<FImpl> Impl;

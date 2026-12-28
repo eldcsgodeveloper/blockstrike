@@ -1,5 +1,7 @@
 #include "BSMenu.h"
 #include "BSFace.h"
+#include "BSFriends.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "BSAssets.h"
 #include "BSGame.h"
 #include "BSGuns.h"
@@ -78,8 +80,10 @@ namespace
 			SLATE_ARGUMENT(TArray<FTab>, Tabs)
 			SLATE_ARGUMENT(TFunction<int32()>, On)
 			SLATE_ARGUMENT(TFunction<void(int32)>, Do)
+			/** How many new things wait behind a page. */
+			SLATE_ARGUMENT(TFunction<int32(int32)>, Count)
 		SLATE_END_ARGS()
-		void Construct(const FArguments& A) { Tabs = A._Tabs; On = A._On; Do = A._Do; SetCursor(EMouseCursor::Hand); SetCanTick(true); Measure(); }
+		void Construct(const FArguments& A) { Tabs = A._Tabs; On = A._On; Do = A._Do; Count = A._Count; SetCursor(EMouseCursor::Hand); SetCanTick(true); Measure(); }
 		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(Tabs.Num() ? Tabs.Last().X + Tabs.Last().W : 10.f, 48.f); }
 		virtual void Tick(const FGeometry& G, const double, const float Dt) override
 		{
@@ -97,6 +101,7 @@ namespace
 			FBSPen P{ G, Out, Layer, FVector2f(G.GetLocalSize()), S.GetColorAndOpacityTint().A };
 			for (const FTab& T : Tabs) { P.Say(T.Text, T.X, 9.f, Face(), T.Id == On() ? Bright : BSMix(BSHex(0xb9b5a8), Bright, T.Heat)); }
 			P.Next();
+			for (const FTab& T : Tabs) { const int32 K = Count ? Count(T.Id) : 0; if (K) { P.Box(T.X + T.W + 3.f, 3.f, 20.f, 18.f, Sand); P.Next(); P.Say(FString::FromInt(FMath::Min(K, 9)), T.X + T.W + 13.f, 3.f, Get(14.f, C6), Night, 1); } }
 			if (Lx >= 0.f)
 			{
 				const float A0 = Lx - 9.f, A1 = Lx + Lw + 9.f, Up = (A1 - A0) * 0.0594f;
@@ -121,6 +126,7 @@ namespace
 		TArray<FTab> Tabs;
 		TFunction<int32()> On;
 		TFunction<void(int32)> Do;
+		TFunction<int32(int32)> Count;
 		int32 Over = INDEX_NONE;
 		float Lx = -1.f, Lw = 0.f;
 	};
@@ -498,10 +504,11 @@ void SBSMenu::Construct(const FArguments& Args)
 	if (bIn) { Page_(TEXT("RESUME"), -2); } else { Page_(bLob ? TEXT("LOBBY") : TEXT("PLAY"), Play); }
 	if (!bIn && !bLob) { Page_(TEXT("RANKED"), Ranked); }
 	Page_(TEXT("LOADOUT"), Loadout);
-	if (bIn) { Page_(TEXT("MARKET"), Market); } else { Page_(TEXT("STORE"), Store); Page_(TEXT("PROFILE"), Profile); if (!bLob) { Page_(TEXT("ONLINE"), Online); } }
+	if (bIn) { Page_(TEXT("MARKET"), Market); } else { Page_(TEXT("STORE"), Store); Page_(TEXT("PROFILE"), Profile); }
+	Page_(TEXT("FRIENDS"), Online);
 	Page_(TEXT("SETTINGS"), Settings);
 	Page_(bIn ? TEXT("LEAVE MATCH") : bLob ? TEXT("LEAVE LOBBY") : TEXT("QUIT"), -3);
-	TSharedRef<SWidget> Nav = SNew(SBSTabs).Tabs(Pages).On([this]() { return Tab == Challenges ? int32(Profile) : Tab; }).Do([this, bIn, bLob](int32 T)
+	TSharedRef<SWidget> Nav = SNew(SBSTabs).Tabs(Pages).Count([this](int32 Id) { const UBSFriends* Q = Id == Online ? UBSFriends::Get(Owner.Get()) : nullptr; return Q ? Q->Unread() : 0; }).On([this]() { return Tab == Challenges ? int32(Profile) : Tab; }).Do([this, bIn, bLob](int32 T)
 	{
 		if (T == -2) { Click(); if (Owner.IsValid()) { Owner->ToggleMenu(false); } return; }
 		if (T >= 0) { if (Tab != T || !Case.IsEmpty()) { Click(TEXT("ui_switch")); Case.Empty(); Go(T); } return; }
@@ -597,6 +604,7 @@ void SBSMenu::Construct(const FArguments& Args)
 				.Visibility_Lambda([this]() { return Word().IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
 				[SNew(STextBlock).Font(Get(16.f, B5)).ColorAndOpacity(Ink).Text_Lambda([this]() { return FText::FromString(Word()); })]
 			]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 112.f, 0.f, 0.f)[News_()]
 			+ SOverlay::Slot()[SAssignNew(Over, SBox).Visibility(EVisibility::SelfHitTestInvisible)]
 			+ SOverlay::Slot()[SNew(SBSDraw).Do([this](FBSPen& P) { Banner(P); })]
 		]
@@ -960,36 +968,401 @@ SBSMenu::W SBSMenu::PagePlay()
 
 SBSMenu::W SBSMenu::PageOnline()
 {
-	FString Last;
-	GConfig->GetString(TEXT("BlockStrike"), TEXT("LastAddress"), Last, BSSave::Ini());
-	auto Plate_ = [](W In) { return SNew(SBox).HeightOverride(270.f)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x111315, 0.92f)).Padding(FMargin(30.f, 26.f))[In]]; };
-	TArray<W> Two;
-	Two.Add(Plate_(SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Host"), Get(32.f, C6, 10), Ink)]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Say(TEXT("Friends join with a six-letter code."), Get(16.f, B4), Soft)]
-		+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Center)[Say(TEXT("Choose map and mode in the lobby."), Get(16.f, B4), Soft)]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Open a lobby"), [this]() { Start(true); }, true, 230.f, 52.f)]));
-	Two.Add(Plate_(SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Join"), Get(32.f, C6, 10), Ink)]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Say(TEXT("Type the code your friend sent you."), Get(16.f, B4), Soft)]
-		+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Center)
+	UBSFriends* Fr = UBSFriends::Get(Owner.Get());
+	const UBSAssets* As = UBSAssets::Get(Owner.Get());
+	const bool bFree = As && !As->bInMatch && !As->bLobby;
+	if (Fr && !Fr->Open.IsEmpty()) { TalkTo = Fr->Open; }
+	if (Fr && !Fr->Find(TalkTo))
+	{
+		// the first who wrote, or the first who is there
+		TalkTo.Empty();
+		for (const FBSFriend& F : Fr->List) { if (F.State == FBSFriend::Friend && (TalkTo.IsEmpty() || F.Unread)) { TalkTo = F.Code; if (F.Unread) { break; } } }
+	}
+	auto Plate_ = [](W In, const FMargin& Pad) { return SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x111315, 0.94f)).Padding(Pad)[In]; };
+	auto Ask = [this]()
+	{
+		UBSFriends* Q = UBSFriends::Get(Owner.Get());
+		if (!Q || !FriendCode_.IsValid() || FriendCode_->GetText().IsEmpty()) { return; }
+		FriendWord = Q->Add(FriendCode_->GetText().ToString());
+		FriendCode_->SetText(FText::GetEmpty());
+	};
+	TSharedRef<SVerticalBox> Left = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(SBox).HeightOverride(54.f)
-			[
-				SAssignNew(Address, SEditableTextBox).Style(&Field()).Font(Get(28.f, C6, 160)).Text(FText::FromString(Last)).HintText(FText::FromString(TEXT("CODE")))
-				.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { Join(); } })
-			]
+			Plate_(SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Your friend code"), Get(14.f, B4), BSHex(0xa09d92))]
+						+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Get(29.f, C6, 60)).ColorAndOpacity(Sand).Text_Lambda([this]() { const UBSFriends* Q = UBSFriends::Get(Owner.Get()); const FString M = Q ? Q->Mine() : FString(); return FText::FromString(!M.IsEmpty() ? M : Q && Q->CanWork() ? TEXT("Connecting") : TEXT("Not available")); })]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Copy"), [this]() { if (const UBSFriends* Q = UBSFriends::Get(Owner.Get()); Q && !Q->Mine().IsEmpty()) { FPlatformApplicationMisc::ClipboardCopy(*Q->Mine()); FriendWord = TEXT("Copied. Send it to a friend."); } }, false, 96.f, 42.f)]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.f)[SNew(SBox).HeightOverride(42.f)[SAssignNew(FriendCode_, SEditableTextBox).Style(&Field()).Font(Get(19.f, C6, 40)).HintText(FText::FromString(TEXT("A friend's code"))).OnTextCommitted_Lambda([Ask](const FText&, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { Ask(); } })]]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)[Button(TEXT("Add"), Ask, true, 90.f, 42.f)]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 7.f, 0.f, 0.f)[SNew(SBox).HeightOverride(19.f)[SNew(STextBlock).Font(Get(14.f, B4)).ColorAndOpacity(Soft).Text_Lambda([this]() { return FText::FromString(FriendWord); })]], FMargin(20.f, 16.f, 20.f, 9.f))
 		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Join"), [this]() { Join(); }, true, 230.f, 52.f)]));
-	return SNew(SBox).MaxDesiredWidth(1180.f).HAlign(HAlign_Left)
-	[
-		SNew(SBox).WidthOverride(1180.f)
+		+ SVerticalBox::Slot().FillHeight(1.f).Padding(0.f, 8.f, 0.f, 0.f)[SAssignNew(FriendBox, SBox)];
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 12.f, 0.f)[SNew(SBox).WidthOverride(424.f)[Left]]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[SAssignNew(TalkBox, SBox)];
+	if (bFree)
+	{
+		FString Last;
+		GConfig->GetString(TEXT("BlockStrike"), TEXT("LastAddress"), Last, BSSave::Ini());
+		Row->AddSlot().AutoWidth().Padding(12.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SBox).WidthOverride(320.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Plate_(SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Host"), Get(30.f, C6, 10), Ink)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 18.f)[Wrap(TEXT("Friends join with one press, or with a six-letter code."), Get(15.f, B4), Soft)]
+					+ SVerticalBox::Slot().AutoHeight()[Button(TEXT("Open a lobby"), [this]() { Start(true); }, true, 0.f, 52.f)], FMargin(24.f, 20.f))]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[Plate_(SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Say(TEXT("Join"), Get(30.f, C6, 10), Ink)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 8.f)
+					[
+						SNew(SBox).HeightOverride(54.f)
+						[
+							SAssignNew(Address, SEditableTextBox).Style(&Field()).Font(Get(26.f, C6, 140)).Text(FText::FromString(Last)).HintText(FText::FromString(TEXT("LOBBY CODE")))
+							.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { Join(); } })
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight()[Button(TEXT("Join"), [this]() { Join(); }, true, 0.f, 52.f)], FMargin(24.f, 20.f))]
+			]
+		];
+	}
+	FriendSeen = Fr ? Fr->N : 0;
+	FillFriends();
+	OpenTalk(TalkTo);
+	return Row;
+}
+
+/** The list on the left: who asks, who is there, who isn't, who was met. */
+void SBSMenu::FillFriends()
+{
+	UBSFriends* Fr = UBSFriends::Get(Owner.Get());
+	UBSAssets* As = UBSAssets::Get(Owner.Get());
+	if (!Fr || !As || !FriendBox.IsValid()) { return; }
+	TSharedRef<SVerticalBox> L = SNew(SVerticalBox);
+	auto Row = [this, As, &L](const FBSFriend& F)
+	{
+		const FString Key = F.Code, Name = F.Name.IsEmpty() ? F.Code.Left(4) + TEXT("-") + F.Code.Mid(4) : F.Name;
+		const FString What = F.State == FBSFriend::Asked ? FString(TEXT("Asked")) : F.State == FBSFriend::Asking ? FString(TEXT("Wants to be your friend")) : F.bOn ? (F.Doing.IsEmpty() ? FString(TEXT("Playing")) : F.Doing) : FString(TEXT("Not playing"));
+		const FSlateBrush* B = As->Face(F.Pic, F.Photo, Name);
+		const bool bOn = F.bOn && F.State == FBSFriend::Friend, bAsks = F.State == FBSFriend::Asking, bPhoto = F.Pic == TEXT("photo") && F.Photo.Num();
+		const int32 Un = F.Unread;
+		const float V = bOn || bAsks ? 1.f : 0.45f;
+		TSharedRef<SHorizontalBox> Side = SNew(SHorizontalBox);
+		if (bAsks)
+		{
+			Side->AddSlot().AutoWidth()[Button(TEXT("Accept"), [this, Key]() { if (UBSFriends* Q = UBSFriends::Get(Owner.Get())) { Q->Accept(Key); OpenTalk(Key); } }, true, 92.f, 38.f)];
+			Side->AddSlot().AutoWidth().Padding(5.f, 0.f, 0.f, 0.f)[Button(TEXT("No"), [this, Key]() { if (UBSFriends* Q = UBSFriends::Get(Owner.Get())) { Q->Drop(Key, true); } }, false, 48.f, 38.f)];
+		}
+		else if (F.State == FBSFriend::Asked)
+		{
+			Side->AddSlot().AutoWidth()[Button(TEXT("Cancel"), [this, Key]() { if (UBSFriends* Q = UBSFriends::Get(Owner.Get())) { Q->Drop(Key); } }, false, 88.f, 38.f)];
+		}
+		L->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 3.f)
+		[
+			SNew(SBox).HeightOverride(64.f)
+			[
+				SNew(SBSPress).Base(BSHex(0x111315, 0.94f)).Lit(BSFade(Sand, 0.14f)).On_Lambda([this, Key]() { return TalkTo == Key; }).HAlign(HAlign_Right).VAlign(VAlign_Center).Pad(FMargin(0.f, 0.f, 12.f, 0.f))
+				.Do([this, Key, bTalk = F.State == FBSFriend::Friend]() { if (bTalk) { Click(); OpenTalk(Key); } })
+				.Front([this, Key, Name, What, B, bOn, Un, V, bPhoto, bAsks](FBSPen& Q, float Heat)
+				{
+					Q.Box(9.f, 9.f, 46.f, 46.f, BSHex(0x0a0b0c));
+					Q.Next();
+					const float In = bPhoto ? 0.f : 3.f;
+					Q.Pic(B, 9.f + In, 9.f + In, 46.f - In * 2.f, 46.f - In * 2.f, FLinearColor(V, V, V, 1.f));
+					Q.Say(Name, 68.f, 9.f, Get(20.f, C6, 20), bOn || bAsks ? Bright : BSHex(0x8d8a7e));
+					Q.Say(What, bOn ? 83.f : 68.f, 35.f, Get(14.f, B4), bOn ? BSHex(0x9fd8ae) : BSHex(0x8d8a7e));
+					Q.Next();
+					if (bOn) { Q.Box(69.f, 41.f, 8.f, 8.f, BSHex(0x5fc47c)); }
+					if (Un) { Q.Box(Q.S.X - 42.f, 20.f, 26.f, 24.f, Sand); Q.Next(); Q.Say(FString::FromInt(FMath::Min(Un, 99)), Q.S.X - 29.f, 21.f, Get(17.f, C6), Night, 1); }
+					if (TalkTo == Key) { Q.Box(0.f, 0.f, 3.f, Q.S.Y, Sand); }
+				})[Side]
+			]
+		];
+	};
+	auto Some = [&](TFunctionRef<bool(const FBSFriend&)> Is) { for (const FBSFriend& F : Fr->List) { if (Is(F)) { Row(F); } } };
+	Some([](const FBSFriend& F) { return F.State == FBSFriend::Asking; });
+	Some([](const FBSFriend& F) { return F.State == FBSFriend::Friend && F.bOn; });
+	Some([](const FBSFriend& F) { return F.State == FBSFriend::Friend && !F.bOn; });
+	Some([](const FBSFriend& F) { return F.State == FBSFriend::Asked; });
+	if (Fr->Met.Num())
+	{
+		L->AddSlot().AutoHeight()[Small(TEXT("Played with"))];
+		for (const UBSFriends::FMet& M : Fr->Met)
+		{
+			L->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 3.f)
+			[
+				SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x111315, 0.94f)).Padding(FMargin(16.f, 7.f, 12.f, 7.f))
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Say(M.Name, Get(19.f, C6, 20), Ink)]
+					+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Add"), [this, M]() { if (UBSFriends* Q = UBSFriends::Get(Owner.Get())) { FriendWord = Q->Add(M.Code, M.Name); } }, false, 78.f, 36.f)]
+				]
+			];
+		}
+	}
+	FriendBox->SetContent(SNew(SBSRoll).Key(TEXT("friends"))[L]);
+}
+
+/** The conversation with one friend. */
+void SBSMenu::OpenTalk(const FString& Key)
+{
+	UBSFriends* Fr = UBSFriends::Get(Owner.Get());
+	UBSAssets* As = UBSAssets::Get(Owner.Get());
+	if (!Fr || !As || !TalkBox.IsValid()) { return; }
+	const FBSFriend* F = Fr->Find(Key);
+	TalkTo = F && F->State == FBSFriend::Friend ? Key : FString();
+	Fr->Open = TalkTo;
+	Lines_.Reset();
+	if (TalkTo.IsEmpty())
+	{
+		TalkBox->SetContent(SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x0c0d0f, 0.9f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 20.f)[Head(TEXT("Online"), SNew(SSpacer))]
-			+ SVerticalBox::Slot().AutoHeight()[Grid(Two, 2, 16.f)]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Say(TEXT("No friends yet"), Get(32.f, C6, 10), Ink)]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f, 0.f, 0.f)[Say(TEXT("Swap codes, or add somebody you played with."), Get(16.f, B4), Soft)]
+		]);
+		return;
+	}
+	Fr->Read(Key);
+	auto Now = [this, Key]() -> const FBSFriend* { UBSFriends* Q = UBSFriends::Get(Owner.Get()); return Q ? Q->Find(Key) : nullptr; };
+	auto Send = [this, Key]()
+	{
+		UBSFriends* Q = UBSFriends::Get(Owner.Get());
+		if (!Q || !Write.IsValid()) { return; }
+		Q->Say(Key, Write->GetText().ToString());
+		Write->SetText(FText::GetEmpty());
+		bRefocus = true;
+	};
+	const FString Name = F->Name;
+	TalkBox->SetContent(SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x0c0d0f, 0.92f)).Padding(0.f)
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x15181b, 0.96f)).Padding(FMargin(16.f, 11.f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f)
+				[
+					SNew(SBox).HeightOverride(50.f)[SNew(SBSDraw).Do([this, Now](FBSPen& Q)
+					{
+						const FBSFriend* H = Now();
+						UBSAssets* X = UBSAssets::Get(Owner.Get());
+						if (!H || !X) { return; }
+						Q.Box(0.f, 0.f, 50.f, 50.f, BSHex(0x0a0b0c));
+						Q.Next();
+						Q.Pic(X->Face(H->Pic, H->Photo, H->Name), 0.f, 0.f, 50.f, 50.f);
+						Q.Say(H->Name, 64.f, 0.f, Get(26.f, C6, 20), Bright);
+						Q.Say(H->bOn ? (H->Doing.IsEmpty() ? FString(TEXT("Playing")) : H->Doing) : FString(TEXT("Not playing")), 64.f, 31.f, Get(14.f, B4), H->bOn ? BSHex(0x9fd8ae) : BSHex(0x8d8a7e));
+					})]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SBox).Visibility_Lambda([this, Now]() { const FBSFriend* H = Now(); const UBSOnline* On = UBSOnline::Get(Owner.Get()); return H && H->bOn && !H->Lobby.IsEmpty() && On && On->Code != H->Lobby ? EVisibility::Visible : EVisibility::Collapsed; })
+					[Button(TEXT("Join"), [this, Now]() { if (const FBSFriend* H = Now()) { JoinCode(H->Lobby); } }, true, 104.f, 42.f)]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SBox).Visibility_Lambda([this]() { const UBSOnline* On = UBSOnline::Get(Owner.Get()); return On && !On->Code.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+					[Button(TEXT("Invite"), [this, Key]() { if (UBSFriends* Q = UBSFriends::Get(Owner.Get())) { Q->Invite(Key); } }, true, 104.f, 42.f)]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f, 0.f, 0.f)[Button(TEXT("Remove"), [this, Key, Name]() { AskDrop(Key, Name); }, false, 100.f, 42.f)]
+			]
 		]
+		+ SVerticalBox::Slot().FillHeight(1.f).Padding(16.f, 6.f, 6.f, 6.f)[SAssignNew(Lines_, SScrollBox).ScrollBarThickness(FVector2D(5.f, 5.f))]
+		+ SVerticalBox::Slot().AutoHeight().Padding(12.f, 0.f, 12.f, 12.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f)[SNew(SBox).HeightOverride(48.f)[SAssignNew(Write, SEditableTextBox).Style(&Field()).Font(Get(17.f, B4)).HintText(FText::FromString(TEXT("Message ") + Name)).ClearKeyboardFocusOnCommit(false).MaximumLength(240).OnTextCommitted_Lambda([Send](const FText&, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { Send(); } })]]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(6.f, 0.f, 0.f, 0.f)[Button(TEXT("Send"), Send, true, 100.f, 48.f)]
+		]
+	]);
+	FillTalk();
+}
+
+/** The lines themselves; made again whenever one is added, the box under them stays as it is. */
+void SBSMenu::FillTalk()
+{
+	UBSFriends* Fr = UBSFriends::Get(Owner.Get());
+	const FBSFriend* F = Fr ? Fr->Find(TalkTo) : nullptr;
+	if (!F || !Lines_.IsValid()) { return; }
+	const bool bFoot = LinesFor != TalkTo || Lines_->GetScrollOffsetOfEnd() - Lines_->GetScrollOffset() < 60.f;
+	LinesFor = TalkTo;
+	Lines_->ClearChildren();
+	const int64 Zone = int64(FMath::RoundToDouble((FDateTime::Now() - FDateTime::UtcNow()).GetTotalMinutes())) * 60, Now = FDateTime::UtcNow().ToUnixTimestamp();
+	int64 Was = 0;
+	for (int32 I = 0; I < F->Talk.Num(); ++I)
+	{
+		const FBSLine& L = F->Talk[I];
+		if (L.At - Was > 900)
+		{
+			const FDateTime D = FDateTime::FromUnixTimestamp(L.At + Zone), T = FDateTime::FromUnixTimestamp(Now + Zone);
+			const FString Day = D.GetDate() == T.GetDate() ? FString() : D.ToString(TEXT("%d.%m.  "));
+			Lines_->AddSlot().HAlign(HAlign_Center).Padding(0.f, 12.f, 0.f, 6.f)[Say(Day + D.ToString(TEXT("%H:%M")), Get(13.f, B4), BSHex(0x7d7a70))];
+		}
+		Was = L.At;
+		W In = L.Lobby.IsEmpty() ? W(SNew(STextBlock).Text(FText::FromString(L.Text)).Font(Get(17.f, B4)).ColorAndOpacity(L.bMine ? BSHex(0x1a1813) : Ink).WrapTextAt(470.f))
+			: W(SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, L.bMine ? 0.f : 14.f, 0.f)[Say(L.Text, Get(17.f, B5), L.bMine ? BSHex(0x1a1813) : Ink)]
+				+ SHorizontalBox::Slot().AutoWidth()[!L.bMine && Now - L.At < 1800 ? Button(TEXT("Join"), [this, C = L.Lobby]() { JoinCode(C); }, true, 90.f, 36.f) : W(SNew(SSpacer))]);
+		Lines_->AddSlot().HAlign(L.bMine ? HAlign_Right : HAlign_Left).Padding(0.f, 0.f, 10.f, 4.f)
+		[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(L.bMine ? BSFade(Sand, L.bThere ? 1.f : 0.55f) : BSHex(0x24282c)).Padding(FMargin(14.f, 8.f))[In]];
+		if (I == F->Talk.Num() - 1 && L.bMine && !L.bThere)
+		{
+			Lines_->AddSlot().HAlign(HAlign_Right).Padding(0.f, 0.f, 10.f, 4.f)[Say(F->bOn ? FString(TEXT("Sending")) : FString::Printf(TEXT("Arrives when you and %s are both playing"), *F->Name), Get(13.f, B4), BSHex(0x8d8a7e))];
+		}
+	}
+	if (bFoot) { Lines_->ScrollToEnd(); }
+}
+
+void SBSMenu::AskDrop(const FString& Key, const FString& Name)
+{
+	bOver = true;
+	OverT = 0.f;
+	auto Off = [this, Key](bool bBlock) { if (UBSFriends* Q = UBSFriends::Get(Owner.Get())) { Q->Drop(Key, bBlock); } TalkTo.Empty(); Shut(); Go(Online); };
+	Over->SetContent(SNew(SOverlay)
+		+ SOverlay::Slot()[SNew(SBSPress).Base(BSHex(0x050607, 0.8f)).Hot(FLinearColor::Transparent).Do([this]() { Shut(); })[SNew(SSpacer)]]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x0e1012)).Padding(FMargin(36.f, 28.f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Say(FString::Printf(TEXT("Remove %s?"), *Name), Get(32.f, C6, 10), Bright)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 20.f)[Say(TEXT("Your messages with them go too. Blocked, they can't ask again."), Get(16.f, B4), Soft)]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Remove"), [Off]() { Off(false); }, true, 150.f, 50.f)]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Button(TEXT("Remove and block"), [Off]() { Off(true); }, false, 210.f, 50.f)]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Button(TEXT("Keep"), [this]() { Shut(); }, false, 120.f, 50.f)]
+				]
+			]
+		]);
+}
+
+/** Someone wrote, is there, or asks: a line under the bar that opens the conversation. */
+SBSMenu::W SBSMenu::News_()
+{
+	return SNew(SBox).WidthOverride(440.f).HeightOverride(66.f)
+	.Visibility_Lambda([this]() { const UBSFriends* Q = UBSFriends::Get(Owner.Get()); return Q && Q->Toasts.Num() && Tab != Online && !bOver ? EVisibility::Visible : EVisibility::Collapsed; })
+	[
+		SNew(SBSPress).Base(BSHex(0x15181b, 0.97f)).Do([this]() { UBSFriends* Q = UBSFriends::Get(Owner.Get()); if (Q && Q->Toasts.Num()) { Click(TEXT("ui_switch")); const FString K = Q->Toasts.Last().Key; Q->Toasts.Reset(); const FBSFriend* F = Q->Find(K); Q->Open = F && F->State == FBSFriend::Friend ? K : FString(); Case.Empty(); Go(Online); } })
+		.Front([this](FBSPen& P, float Heat)
+		{
+			UBSFriends* Q = UBSFriends::Get(Owner.Get());
+			UBSAssets* X = UBSAssets::Get(Owner.Get());
+			if (!Q || !X || !Q->Toasts.Num()) { return; }
+			const UBSFriends::FToast& T = Q->Toasts.Last();
+			const FBSFriend* F = Q->Find(T.Key);
+			P.Box(0.f, 0.f, 3.f, P.S.Y, Sand);
+			if (F) { P.Pic(X->Face(F->Pic, F->Photo, F->Name), 13.f, 10.f, 46.f, 46.f); }
+			P.Say(T.Head, 72.f, 9.f, Get(20.f, C6, 20), Bright);
+			P.Say(T.Body.Len() > 46 ? T.Body.Left(44) + TEXT("...") : T.Body, 72.f, 36.f, Get(15.f, B4), Ink);
+			P.Frame(0.f, 0.f, P.S.X, P.S.Y, 1.f, BSHex(0xe3dfd3, 0.14f + 0.3f * Heat));
+		})[SNew(SSpacer)]
 	];
+}
+
+// ---------------------------------------------------------------- writing in the middle of a match
+
+namespace
+{
+	/** One line at the lower left: Enter sends, Tab goes to the next friend, Escape closes. */
+	class SBSQuick : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SBSQuick) {}
+			SLATE_ARGUMENT(TWeakObjectPtr<ABSPlayerController>, Owner)
+			SLATE_ARGUMENT(TFunction<void()>, Close)
+		SLATE_END_ARGS()
+		void Construct(const FArguments& A)
+		{
+			Owner = A._Owner; Close = A._Close;
+			UBSFriends* Fr = UBSFriends::Get(Owner.Get());
+			const FBSFriend* F = Fr ? Fr->Find(Fr->LastFrom) : nullptr;
+			if (F && F->State == FBSFriend::Friend) { To = F->Code; } else { Turn(); }
+			ChildSlot.HAlign(HAlign_Left).VAlign(VAlign_Bottom)
+			[
+				SNew(SDPIScaler).DPIScale_Lambda([]() { FVector2D V(1920.f, 1080.f); if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(V); } const float Own = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(FIntPoint(int32(V.X), int32(V.Y))); return float(FMath::Clamp(V.Y / 1080.0, 0.4, 3.0)) / FMath::Max(Own, 0.05f); })
+				[
+					SNew(SBox).Padding(FMargin(26.f, 0.f, 0.f, 150.f))
+					[
+						SNew(SBox).WidthOverride(520.f)
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(5.f * 24.f)[SNew(SBSDraw).Do([this](FBSPen& P)
+							{
+								UBSFriends* Q = UBSFriends::Get(Owner.Get());
+								const FBSFriend* H = Q ? Q->Find(To) : nullptr;
+								if (!H) { return; }
+								const int32 From = FMath::Max(0, H->Talk.Num() - 5);
+								for (int32 I = From; I < H->Talk.Num(); ++I)
+								{
+									const FBSLine& L = H->Talk[I];
+									const float Y = P.S.Y - (H->Talk.Num() - I) * 24.f;
+									const FString Who = L.bMine ? FString(TEXT("You")) : H->Name;
+									P.Box(0.f, Y, P.S.X, 23.f, BSHex(0x08090a, 0.55f));
+									P.Next();
+									P.Say(Who, 10.f, Y + 1.f, Get(16.f, C6, 20), L.bMine ? Soft : SandHot);
+									const float X = 20.f + P.Wide(Who, Get(16.f, C6, 20));
+									P.Say(L.Text.Len() > 58 ? L.Text.Left(56) + TEXT("...") : L.Text, X, Y + 2.f, Get(14.f, B4), Ink);
+								}
+							})]]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().AutoWidth()[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Sand).VAlign(VAlign_Center).Padding(FMargin(13.f, 0.f))[SNew(STextBlock).Font(Get(18.f, C6, 20)).ColorAndOpacity(Night).Text_Lambda([this]() { UBSFriends* Q = UBSFriends::Get(Owner.Get()); const FBSFriend* H = Q ? Q->Find(To) : nullptr; return FText::FromString(H ? H->Name : FString(TEXT("No friends yet"))); })]]
+								+ SHorizontalBox::Slot().FillWidth(1.f)
+								[
+									SNew(SBox).HeightOverride(42.f)
+									[
+										SAssignNew(Text, SEditableTextBox).Style(&Field()).Font(Get(16.f, B4)).MaximumLength(240)
+										.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { if (UBSFriends* Q = UBSFriends::Get(Owner.Get())) { Q->Say(To, T.ToString()); } Close(); } })
+										.OnKeyDownHandler_Lambda([this](const FGeometry&, const FKeyEvent& E) { if (E.GetKey() == EKeys::Escape) { Close(); return FReply::Handled(); } if (E.GetKey() == EKeys::Tab) { Turn(); return FReply::Handled(); } return FReply::Unhandled(); })
+									]
+								]
+							]
+						]
+					]
+				]
+			];
+		}
+		TSharedPtr<SEditableTextBox> Text;
+	private:
+		/** The next friend, those who are there first. */
+		void Turn()
+		{
+			UBSFriends* Fr = UBSFriends::Get(Owner.Get());
+			TArray<FString> L;
+			for (int32 K = 0; Fr && K < 2; ++K) { for (const FBSFriend& F : Fr->List) { if (F.State == FBSFriend::Friend && F.bOn == (K == 0)) { L.Add(F.Code); } } }
+			if (L.Num()) { To = L[(L.Find(To) + 1) % L.Num()]; }
+			if (Fr) { Fr->Read(To); }
+		}
+		TWeakObjectPtr<ABSPlayerController> Owner;
+		TFunction<void()> Close;
+		FString To;
+	};
+}
+
+TSharedRef<SWidget> BSQuickTalk(ABSPlayerController* Pc, TFunction<void()> Close, TSharedPtr<SWidget>& Focus)
+{
+	const TSharedRef<SBSQuick> Q = SNew(SBSQuick).Owner(TWeakObjectPtr<ABSPlayerController>(Pc)).Close(Close);
+	Focus = Q->Text;
+	return Q;
 }
 
 // ---------------------------------------------------------------- loadout
@@ -1580,6 +1953,25 @@ void SBSMenu::Tick(const FGeometry& G, const double Now, const float Dt)
 	if (const UBSProfile* P = UBSProfile::Get(Owner.Get()))
 	{
 		Purse = Purse < 0.f ? float(P->Coins) : FMath::Abs(Purse - P->Coins) < 1.f ? float(P->Coins) : FMath::Lerp(Purse, float(P->Coins), 1.f - FMath::Exp(-D * 7.f));
+	}
+	if (UBSFriends* Fr = UBSFriends::Get(Owner.Get()))
+	{
+		if (Tab != Online) { Fr->Open.Empty(); }
+		else if (Fr->N != FriendSeen)
+		{
+			FriendSeen = Fr->N;
+			FillFriends();
+			// gone from the list, or the first one on it: another conversation; otherwise only its lines
+			const FBSFriend* F = Fr->Find(TalkTo);
+			if (!F || F->State != FBSFriend::Friend)
+			{
+				FString First;
+				for (const FBSFriend& Q : Fr->List) { if (Q.State == FBSFriend::Friend && First.IsEmpty()) { First = Q.Code; } }
+				if (First != TalkTo || F) { OpenTalk(First); }
+			}
+			else { FillTalk(); }
+		}
+		if (bRefocus && Write.IsValid()) { bRefocus = false; FSlateApplication::Get().SetKeyboardFocus(Write); }
 	}
 	if (Tab == Market && Owner.IsValid() && Owner->MarketN != MarketSeen)
 	{
@@ -2307,7 +2699,11 @@ const UBSProfile* P = UBSProfile::Get(Who.Get());
 
 void SBSMenu::Join()
 {
-	const FString Where = Address.IsValid() ? Address->GetText().ToString().TrimStartAndEnd() : FString();
+	JoinCode(Address.IsValid() ? Address->GetText().ToString().TrimStartAndEnd() : FString());
+}
+
+void SBSMenu::JoinCode(const FString& Where)
+{
 	UBSAssets* X = UBSAssets::Get(Owner.Get());
 	if (!X || Where.IsEmpty())
 	{
@@ -2321,6 +2717,7 @@ void SBSMenu::Join()
 		UBSAssets* Y = UBSAssets::Get(Who.Get());
 		if (Y)
 		{
+			if (UBSOnline* Mine = UBSOnline::Get(Who.Get()); Mine && Y->bHosting) { Mine->StopHosting(); }
 			Y->bInMatch = Y->bHosting = false;
 			Y->bLobby = true;
 			Y->MenuTab = Play;

@@ -16,6 +16,8 @@
 #include "eos_common.h"
 #include "eos_connect.h"
 #include "eos_lobby.h"
+#include "eos_p2p.h"
+#include "Misc/SecureHash.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBSOnline, Log, All);
 
@@ -39,6 +41,10 @@ struct UBSOnline::FImpl
 	EOS_HLobby Lobby = nullptr;
 	FString LobbyId;
 	bool bWatching = false;
+	EOS_HP2P P2P = nullptr;
+	EOS_NotificationId Knock = EOS_INVALID_NOTIFICATIONID;
+	bool bBeacon = false, bOpening = false;
+	TMap<FString, EOS_ProductUserId> Known;
 };
 
 namespace
@@ -137,6 +143,7 @@ bool UBSOnline::Start()
 	const EOS_HPlatform H = *Impl->Platform;
 	Impl->Connect = EOS_Platform_GetConnectInterface(H);
 	Impl->Lobby = EOS_Platform_GetLobbyInterface(H);
+	Impl->P2P = EOS_Platform_GetP2PInterface(H);
 	Impl->Utils = MakeShared<FBSSocketUtils, ESPMode::ThreadSafe>();
 	Impl->Sockets = MakeShared<FSocketSubsystemEOS>(Impl->Platform, Impl->Utils);
 	// called through the base class, because the derived ones are not exported
@@ -149,6 +156,16 @@ bool UBSOnline::Start()
 void UBSOnline::Deinitialize()
 {
 	StopHosting();
+	if (Impl.IsValid() && Impl->P2P && Impl->Knock != EOS_INVALID_NOTIFICATIONID) { EOS_P2P_RemoveNotifyPeerConnectionRequest(Impl->P2P, Impl->Knock); }
+	if (Impl.IsValid() && Impl->bBeacon && Impl->Utils->User)
+	{
+		const FTCHARToUTF8 Id(*(TEXT("BSFR-") + FriendCode(MyId())));
+		EOS_Lobby_DestroyLobbyOptions O = {};
+		O.ApiVersion = 1;
+		O.LocalUserId = Impl->Utils->User;
+		O.LobbyId = Id.Get();
+		EOS_Lobby_DestroyLobby(Impl->Lobby, &O, nullptr, [](const EOS_Lobby_DestroyLobbyCallbackInfo*) {});
+	}
 	if (Impl.IsValid() && Impl->Sockets.IsValid())
 	{
 		ISocketSubsystem* Base = Impl->Sockets.Get();
@@ -173,8 +190,12 @@ void UBSOnline::SignIn(TFunction<void(bool)> Then, int32 Try)
 	});
 }
 
-void UBSOnline::SignInOnce(TFunction<void(bool)> Then)
+void UBSOnline::SignInOnce(TFunction<void(bool)> Asked)
 {
+	// one sign-in at a time; whoever asks meanwhile gets the same answer
+	Waiting.Add(Asked);
+	if (Waiting.Num() > 1) { return; }
+	auto Then = [this](bool bOk) { const TArray<TFunction<void(bool)>> L = MoveTemp(Waiting); Waiting.Reset(); for (const TFunction<void(bool)>& F : L) { F(bOk); } };
 	if (!Start())
 	{
 		Then(false);
@@ -364,7 +385,7 @@ void UBSOnline::Join(const FString& Typed, TFunction<void(bool, FString)> Then)
 	});
 }
 
-void UBSOnline::Find(const FString& Id, TFunction<void(bool, FString)> Then)
+void UBSOnline::Find(const FString& Id, TFunction<void(bool, FString)> Then, bool bQuiet)
 {
 	EOS_Lobby_CreateLobbySearchOptions So = {};
 	So.ApiVersion = 1;
@@ -384,7 +405,7 @@ void UBSOnline::Find(const FString& Id, TFunction<void(bool, FString)> Then)
 	Fo.ApiVersion = 1;
 	Fo.LocalUserId = Impl->Utils->User;
 	using FCall = TCall<EOS_LobbySearch_FindCallbackInfo>;
-	FCall* C = new FCall{ this, [this, Search, Then](const EOS_LobbySearch_FindCallbackInfo* D)
+	FCall* C = new FCall{ this, [this, Search, Then, bQuiet](const EOS_LobbySearch_FindCallbackInfo* D)
 	{
 		FString Where;
 		if (D->ResultCode == EOS_EResult::EOS_Success)
@@ -407,13 +428,169 @@ void UBSOnline::Find(const FString& Id, TFunction<void(bool, FString)> Then)
 				EOS_LobbyDetails_Release(Det);
 			}
 		}
-		else
+		else if (!bQuiet)
 		{
 			UE_LOG(LogBSOnline, Warning, TEXT("Search: %s"), *Words(D->ResultCode));
 		}
 		EOS_LobbySearch_Release(Search);
-		Status.Empty();
+		if (!bQuiet) { Status.Empty(); }
 		Then(!Where.IsEmpty(), Where.IsEmpty() ? FString(TEXT("No game with that code.")) : Where);
 	} };
 	EOS_LobbySearch_Find(Search, &Fo, C, &FCall::Run);
+}
+
+// ---------------------------------------------------------------- friends
+
+namespace
+{
+	const char* TalkName = "ScarlineFriends";
+	/** Unreal reads the channel named after its own socket; this one is another. */
+	uint8 TalkChannel() { return uint8(uint8(GetTypeHash(FString(TEXT("GameNetDriver")))) + 97); }
+	EOS_P2P_SocketId TalkSocket() { EOS_P2P_SocketId S = {}; S.ApiVersion = EOS_P2P_SOCKETID_API_LATEST; FCStringAnsi::Strncpy(S.SocketName, TalkName, sizeof(S.SocketName)); return S; }
+	FString IdText(EOS_ProductUserId Id)
+	{
+		char Buf[EOS_PRODUCTUSERID_MAX_LENGTH + 1] = {};
+		int32_t Len = sizeof(Buf);
+		return Id && EOS_ProductUserId_ToString(Id, Buf, &Len) == EOS_EResult::EOS_Success ? FString(UTF8_TO_TCHAR(Buf)) : FString();
+	}
+}
+
+FString UBSOnline::MyId() const { return Impl.IsValid() && Impl->Utils.IsValid() ? IdText(Impl->Utils->User) : FString(); }
+
+FString UBSOnline::FriendCode(const FString& Id)
+{
+	static const TCHAR Letters[] = TEXT("23456789ABCDEFGHJKMNPQRSTUVWXYZ");
+	const FTCHARToUTF8 T(*(TEXT("scarline friend ") + Id.ToLower()));
+	uint8 H[FSHA1::DigestSize];
+	FSHA1::HashBuffer(T.Get(), T.Length(), H);
+	uint64 V = 0;
+	for (int32 I = 0; I < 8; ++I) { V = (V << 8) | H[I]; }
+	FString C;
+	for (int32 I = 0; I < 8; ++I) { C.AppendChar(Letters[V % 31]); V /= 31; }
+	return C;
+}
+
+void UBSOnline::Beacon(TFunction<void(bool)> Then)
+{
+	const FString Was = Status;
+	SignInOnce([this, Then, Was](bool bOk)
+	{
+		if (!bOk) { Status = Was; Then(false); return; }
+		if (Impl->Knock == EOS_INVALID_NOTIFICATIONID)
+		{
+			static const EOS_P2P_SocketId S = TalkSocket();
+			EOS_P2P_AddNotifyPeerConnectionRequestOptions O = {};
+			O.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONREQUEST_API_LATEST;
+			O.LocalUserId = Impl->Utils->User;
+			O.SocketId = &S;
+			Impl->Knock = EOS_P2P_AddNotifyPeerConnectionRequest(Impl->P2P, &O, this, [](const EOS_P2P_OnIncomingConnectionRequestInfo* D)
+			{
+				UBSOnline* Me = static_cast<UBSOnline*>(D->ClientData);
+				if (!IsValid(Me) || !Me->Impl.IsValid() || !D->SocketId || FCStringAnsi::Strcmp(D->SocketId->SocketName, TalkName) != 0) { return; }
+				const FString From = IdText(D->RemoteUserId);
+				if (From.IsEmpty() || (Me->Allow && !Me->Allow(From))) { return; }
+				const EOS_P2P_SocketId Sk = TalkSocket();
+				EOS_P2P_AcceptConnectionOptions A = {};
+				A.ApiVersion = EOS_P2P_ACCEPTCONNECTION_API_LATEST;
+				A.LocalUserId = D->LocalUserId;
+				A.RemoteUserId = D->RemoteUserId;
+				A.SocketId = &Sk;
+				EOS_P2P_AcceptConnection(Me->Impl->P2P, &A);
+			});
+		}
+		OpenBeacon();
+		Then(true);
+	});
+}
+
+/** An empty room under the friend code. Nobody goes in; it only says who the code belongs to. */
+void UBSOnline::OpenBeacon()
+{
+	if (Impl->bBeacon || Impl->bOpening) { return; }
+	Impl->bOpening = true;
+	const FTCHARToUTF8 Id(*(TEXT("BSFR-") + FriendCode(MyId())));
+	EOS_Lobby_CreateLobbyOptions O = {};
+	O.ApiVersion = 10;
+	O.LocalUserId = Impl->Utils->User;
+	O.MaxLobbyMembers = 2;
+	O.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED;
+	O.bPresenceEnabled = EOS_FALSE;
+	O.bAllowInvites = EOS_FALSE;
+	O.BucketId = "Friends";
+	O.bDisableHostMigration = EOS_TRUE;
+	O.bEnableRTCRoom = EOS_FALSE;
+	O.LobbyId = Id.Get();
+	O.bEnableJoinById = EOS_TRUE;
+	using FCall = TCall<EOS_Lobby_CreateLobbyCallbackInfo>;
+	FCall* C = new FCall{ this, [this](const EOS_Lobby_CreateLobbyCallbackInfo* D)
+	{
+		if (!Impl.IsValid()) { return; }
+		Impl->bOpening = false;
+		Impl->bBeacon = D->ResultCode == EOS_EResult::EOS_Success;
+		UE_LOG(LogBSOnline, Display, TEXT("Friend code: %s"), *Words(D->ResultCode));
+		if (!Impl->bBeacon)
+		{
+			// the room of a game that crashed stays for a while
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) { if (Impl.IsValid() && Impl->Utils->User) { OpenBeacon(); } return false; }), 60.f);
+		}
+	} };
+	EOS_Lobby_CreateLobby(Impl->Lobby, &O, C, &FCall::Run);
+}
+
+void UBSOnline::Lookup(const FString& Friend, TFunction<void(FString)> Then)
+{
+	if (MyId().IsEmpty()) { Then(FString()); return; }
+	Find(TEXT("BSFR-") + Friend, [Friend, Then](bool bOk, FString Where)
+	{
+		// "[EOS:0002...]"; whoever holds the room must be the one the code was made from
+		FString Id = bOk ? Where.Mid(5).LeftChop(1) : FString();
+		if (!Id.IsEmpty() && FriendCode(Id) != Friend) { Id.Empty(); }
+		Then(Id);
+	}, true);
+}
+
+bool UBSOnline::Send(const FString& To, const TArray<uint8>& B, bool bSure)
+{
+	if (!Impl.IsValid() || !Impl->P2P || !Impl->Utils->User || !B.Num() || B.Num() > EOS_P2P_MAX_PACKET_SIZE) { return false; }
+	EOS_ProductUserId& Him = Impl->Known.FindOrAdd(To, nullptr);
+	if (!Him) { Him = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*To)); }
+	if (!EOS_ProductUserId_IsValid(Him)) { return false; }
+	const EOS_P2P_SocketId Sk = TalkSocket();
+	EOS_P2P_SendPacketOptions O = {};
+	O.ApiVersion = EOS_P2P_SENDPACKET_API_LATEST;
+	O.LocalUserId = Impl->Utils->User;
+	O.RemoteUserId = Him;
+	O.SocketId = &Sk;
+	O.Channel = TalkChannel();
+	O.DataLengthBytes = uint32(B.Num());
+	O.Data = B.GetData();
+	O.bAllowDelayedDelivery = EOS_TRUE;
+	O.Reliability = bSure ? EOS_EPacketReliability::EOS_PR_ReliableOrdered : EOS_EPacketReliability::EOS_PR_UnreliableUnordered;
+	O.bDisableAutoAcceptConnection = EOS_FALSE;
+	return EOS_P2P_SendPacket(Impl->P2P, &O) == EOS_EResult::EOS_Success;
+}
+
+void UBSOnline::Pump(TFunctionRef<void(const FString&, const TArray<uint8>&)> Do)
+{
+	if (!Impl.IsValid() || !Impl->P2P || !Impl->Utils->User) { return; }
+	const uint8 Ch = TalkChannel();
+	for (int32 I = 0; I < 40; ++I)
+	{
+		TArray<uint8> B;
+		B.SetNumUninitialized(EOS_P2P_MAX_PACKET_SIZE);
+		EOS_P2P_ReceivePacketOptions O = {};
+		O.ApiVersion = EOS_P2P_RECEIVEPACKET_API_LATEST;
+		O.LocalUserId = Impl->Utils->User;
+		O.MaxDataSizeBytes = uint32(B.Num());
+		O.RequestedChannel = &Ch;
+		EOS_ProductUserId From = nullptr;
+		EOS_P2P_SocketId Sk = {};
+		uint8_t C = 0;
+		uint32_t N = 0;
+		if (EOS_P2P_ReceivePacket(Impl->P2P, &O, &From, &Sk, &C, B.GetData(), &N) != EOS_EResult::EOS_Success) { break; }
+		if (FCStringAnsi::Strcmp(Sk.SocketName, TalkName) != 0) { continue; }
+		B.SetNum(int32(N));
+		Do(IdText(From), B);
+		if (!Impl.IsValid()) { break; }
+	}
 }

@@ -96,6 +96,19 @@ private:
 
 	void Start(bool bHost);
 	void Join();
+	/** Into the lobby with this code, out of whatever is open here. */
+	void JoinCode(const FString& Where);
+	void FillFriends();
+	void OpenTalk(const FString& Key);
+	void FillTalk();
+	void AskDrop(const FString& Key, const FString& Name);
+	W News_();
+	TSharedPtr<SBox> FriendBox, TalkBox;
+	TSharedPtr<class SScrollBox> Lines_;
+	TSharedPtr<SEditableTextBox> Write, FriendCode_;
+	FString TalkTo, LinesFor, FriendWord;
+	int32 FriendSeen = 0;
+	bool bRefocus = false;
 	void FindMyAddress();
 	void OpenCase(const FString& Pretend = FString());
 
@@ -126,3 +139,6 @@ private:
 	int32 Climb = -1, WonRank = 0;
 	int32 Cue = 0;
 };
+
+/** The line for writing to a friend in the middle of a match. */
+TSharedRef<SWidget> BSQuickTalk(class ABSPlayerController* Pc, TFunction<void()> Close, TSharedPtr<SWidget>& Focus);

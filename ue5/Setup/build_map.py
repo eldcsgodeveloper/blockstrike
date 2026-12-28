@@ -523,6 +523,30 @@ def near():
     for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
     note('near guns %d' % n)
 
+@stage('lens')
+def lens():
+    """scope glass: dark, with the green and violet of its coating, drawn from both sides. The rear one faces forward in the model and used to be skipped, so the painted tube showed through"""
+    P = unreal.MaterialProperty; O = unreal.CustomMaterialOutputType; path = '/Game/BS/Materials/M_Lens'
+    if EAL.does_asset_exist(path): m = EAL.load_asset(path); MEL.delete_all_material_expressions(m)
+    else: m = TOOLS.create_asset('M_Lens', '/Game/BS/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property('two_sided', True)
+    N = MEL.create_material_expression(m, unreal.MaterialExpressionPixelNormalWS, -900, 0); V = MEL.create_material_expression(m, unreal.MaterialExpressionCameraVectorWS, -900, 150)
+    c = MEL.create_material_expression(m, unreal.MaterialExpressionCustom, -500, 0); c.set_editor_property('output_type', O.CMOT_FLOAT3); L = []
+    for nm in ('N', 'V'): q = unreal.CustomInput(); q.set_editor_property('input_name', nm); L.append(q)
+    c.set_editor_property('inputs', L); c.set_editor_property('code', 'float k = saturate(abs(dot(normalize(N), V))); return lerp(lerp(float3(.13, .04, .20), float3(.018, .075, .075), smoothstep(.2, .65, k)), float3(.006, .016, .026), smoothstep(.65, .95, k));')
+    MEL.connect_material_expressions(N, '', c, 'N'); MEL.connect_material_expressions(V, '', c, 'V'); MEL.connect_material_property(c, '', P.MP_BASE_COLOR)
+    for v, p in ((.75, P.MP_METALLIC), (.05, P.MP_ROUGHNESS)): e = MEL.create_material_expression(m, unreal.MaterialExpressionConstant, -300, 200); e.set_editor_property('r', v); MEL.connect_material_property(e, '', p)
+    MEL.recompile_material(m); EAL.save_loaded_asset(m, False); n = 0
+    for p in EAL.list_assets('/Game/BS/Mesh', False, False):
+        k = p.split('/')[-1].split('.')[0]
+        if not k.startswith(('FP_awp', 'FP_r700', 'TP_awp', 'TP_r700')): continue
+        x = EAL.load_asset(p); L = x.get_editor_property('static_materials'); hit = False
+        for i, sl in enumerate(L):
+            q = sl.get_editor_property('material_interface'); q = q.get_name() if q else ''
+            if q.endswith(('V_awp_7', 'V_r700_7')) or q == 'M_Lens': x.set_material(i, m); hit = True; n += 1
+        if hit: EAL.save_loaded_asset(x, False)
+    note('scope lenses %d' % n)
+
 @stage('stickers')
 def stickers():
     """stickers for guns: one material that knows foil and hologram, one instance for each design, and the patches that lie on the guns"""
@@ -943,6 +967,7 @@ if 'near' in only: near()
 if 'cases' in only: cases()
 if 'crate' in only: crate()
 if 'stickers' in only: stickers()
+if 'lens' in only: lens()
 if 'tools' in only: tools()
 if 'mocap' in only: mocap()
 if 'soldiers' in only: soldiers()

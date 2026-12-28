@@ -335,6 +335,9 @@ public:
 	void TestMenu() const;
 	void TickPages();
 	bool bMenu = false, bScores = false;
+	/** Writing to a friend while the match goes on. */
+	TSharedPtr<SWidget> Quick;
+	void QuickTalk(bool bOpen);
 	/** In the picture tour: 1 the scoreboard, 2 the equipment list, 3 the end of a match. */
 	int32 Pretend = 0;
 	/** Mouse speed as in the browser game (1 = 0.126 degrees a count), and how much of it is left in a scope. */
