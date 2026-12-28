@@ -136,6 +136,26 @@ def karambit():
         for u, v in ((45, 1), (92, 2)):
             tag(ring([[0, 6.0], [.5, 6.0], [.9, 5.5]] if s > 0 else [[-.9, 5.5], [-.5, 6.0], [0, 6.0]], v, s*12.1, 40, 'x', u), 'bright'); torx(u, v, s, 4.2, s*12.3, 'steel', '', 1.1)
         bo = plate([[118.6, 17.6], [125.4, 18.2], ['q', 127, 0, 125.4, -19.2], [118.6, -19]], 9.2, s*7.0, 8); bevel(bo, 1.8, 4); [cut(bo, box(u, u+.7, -30, 30, .7, s*11.6)) for u in (120.6, 122.8)]; tag(bo, 'worn')
+def kestrel():
+    """a talon held with the blade towards the floor: hooked like a claw, three windows, a waisted handle and a spike for a pommel"""
+    sp = outline([[126, 13.5], [150, 15], [176, 16.5], ['q', 285, 19, 342, -39]], 40); ed = outline([[126, -13.5], [143, -14], ['q', 149, -21, 162, -21], ['q', 268, -6, 342, -39]], 40)
+    us = list(np.linspace(136, 164, 18))+list(np.linspace(166, 262, 40))+list(np.linspace(264, 341.4, 50)); b, e = blade(us, sp, ed, 6.0, .55, (160, 176), lambda u: 7*smooth((u-226)/34), bev=2.3, taper=26)
+    for u0, u1, v, h in ((170, 187, 7.2, 6.4), (193, 207, 8.0, 5.4), (212.6, 224, 8.2, 4.4)): # windows, leaning with the blade
+        w = plate([[u0+2, v-h/2], [u1-3.4, v-h/2], ['q', u1-1, v-h/2+.2, u1, v+h/2], [u0+3.4, v+h/2], ['q', u0-1.2, v+h/2, u0+2, v-h/2]], 20); cut(b, bevel(w, .3, 1))
+    cut(b, *[box(u, u+1.1, sp(u)-1.5, sp(u)+4, 12) for u in np.arange(142, 166, 2.6)]); cut(b, *[slot(150, 158, -3, 3.2, 2, s*3.4) for s in (-1, 1)])
+    engrave(b, 'KESTREL', 178, -4.4, 3.4, 1, 3.0, .3); engrave(b, 'KESTREL', 178, -4.4, 3.4, -1, 3.0, .3); tag(b, 'satin', 'skin', GRIND); tag(e, 'edge', 'x', 24)
+    # the guard: two swept beaks round the blade's root
+    g = plate([[125, -15], ['q', 127, -24, 139, -30], ['q', 137, -21, 141, -13], [141, 13], ['q', 138, 19, 142, 26], ['q', 129, 22, 125, 15]], 15); bevel(g, 2.6, 4, 40); cut(g, *[box(u, u+.9, -40, 40, 1.6, s*7.6) for u in (128.6, 131.6) for s in (-1, 1)]); tag(g, 'worn')
+    H = [[4, -13], ['q', 14, -18, 26, -13.4], ['q', 40, -11.2, 54, -14.8], ['q', 72, -18.4, 90, -14], ['q', 104, -11, 125.4, -15.6], [125.4, 15.6], ['q', 104, 12.6, 88, 15.6], ['q', 62, 18.6, 36, 15], ['q', 20, 12.6, 4, 14]]
+    t = plate(H, 5.0, 0, 16); bevel(t, .7, 2); cut(t, *[box(u, u+1.2, 11, 30, 9) for u in np.arange(98, 122, 2.8)]); tag(t, 'bright')
+    for s in (-1, 1): # contoured scales, milled in slanting scales like feathers
+        o = plate(H, 8.6, s*6.9, 16); bevel(o, 4.4, 8, 45); T = slot(8.4, 120.3, .13, 2.0, 1.9, s*11.31)
+        for i, u in enumerate(np.arange(16.3, 112, 7.05)): # all the grooves melted into one tool first: cut one by one they leave holes
+            for d in (-1, 1): add(T, move(box(u-.6, u+.6, -.2 if d > 0 else -30, 30 if d > 0 else .2, 2.2, s*(11.2+.004*i+.002*d)), rot=(d*34, 0, 0), at=(u, 0, 0)))
+        cut(o, T); tag(o, 'g10', '', 34)
+        for u in (28, 64, 100): tag(ring([[0, 4.9], [.5, 4.9], [.9, 4.4]] if s > 0 else [[-.9, 4.4], [-.5, 4.9], [0, 4.9]], 0, s*11.0, 36, 'x', u), 'brass'); torx(u, 0, s, 3.4, s*11.2, 'steel', '', 1.0)
+    p = plate([[5.4, -14], ['q', -2, -16, -8, -12], ['q', -18, -8, -31, 3], ['q', -16, 7, -10, 13], ['q', -3, 16.6, 5.4, 15]], 15.4, 0, 14); bevel(p, 3.4, 4, 40); cut(p, rod(-20, 20, 4.4, 0, 0, 36, 'x', -5.4, .4)); cut(p, *[box(u, u+.9, -40, 40, 1.6, s*7.7) for u in (1.2, 3.4) for s in (-1, 1)]); tag(p, 'worn')
+    both(lambda s: tag(ring([[0, 6.6], [.6, 6.6], [1.2, 5.4], [.6, 4.5], [0, 4.5]] if s > 0 else [[0, 4.5], [-.6, 4.5], [-1.2, 5.4], [-.6, 6.6], [0, 6.6]], 0, s*7.4, 36, 'x', -5.4), 'brass'))
 if __name__ == '__main__':
     COL.update(satin=(.5, .51, .52), edge=(.8, .81, .82), g10=(.03, .03, .033), leather=(.2, .085, .035), leatherb=(.13, .055, .025), horn=(.16, .07, .03))
     W0, W1 = '/tmp/guns', '/tmp/knv/out'; os.makedirs(W0, exist_ok=True); mode, names = sys.argv[1], sys.argv[2:]

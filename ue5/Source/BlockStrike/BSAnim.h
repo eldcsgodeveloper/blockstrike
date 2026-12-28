@@ -6,6 +6,8 @@
 #include "BSAnim.generated.h"
 
 class UAnimSequence;
+/** Where a knife lies in a soldier's right hand. Guns lie the way they were made. */
+FTransform BSInHand(int32 Item);
 class UBSAssets;
 
 /** What a soldier is doing right now. Speeds in cm a second, angles in degrees. */

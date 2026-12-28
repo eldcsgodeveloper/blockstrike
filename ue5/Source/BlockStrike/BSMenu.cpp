@@ -247,23 +247,23 @@ namespace
 	}
 
 	struct FSlotRow { const TCHAR* Key; const TCHAR* Name; };
-	const FSlotRow Slots[] = { { TEXT("ak"), TEXT("AK-47") }, { TEXT("m4"), TEXT("M4A1-S") }, { TEXT("awp"), TEXT("AWP") }, { TEXT("deagle"), TEXT("Desert Eagle") }, { TEXT("karambit"), TEXT("Karambit") }, { TEXT("m9"), TEXT("M9 Bayonet") }, { TEXT("butterfly"), TEXT("Butterfly Knife") }, { TEXT("flip"), TEXT("Flip Knife") }, { TEXT("stiletto"), TEXT("Stiletto") }, { TEXT("bowie"), TEXT("Bowie Knife") }, { TEXT("glove"), TEXT("Gloves") } };
+	const FSlotRow Slots[] = { { TEXT("ak"), TEXT("AK-47") }, { TEXT("m4"), TEXT("M4A1-S") }, { TEXT("awp"), TEXT("AWP") }, { TEXT("deagle"), TEXT("Desert Eagle") }, { TEXT("karambit"), TEXT("Karambit") }, { TEXT("m9"), TEXT("M9 Bayonet") }, { TEXT("butterfly"), TEXT("Butterfly Knife") }, { TEXT("flip"), TEXT("Flip Knife") }, { TEXT("stiletto"), TEXT("Stiletto") }, { TEXT("bowie"), TEXT("Bowie Knife") }, { TEXT("kestrel"), TEXT("Kestrel") }, { TEXT("glove"), TEXT("Gloves") } };
 	/** The names of a weapon key: "ak" gives "AK-47". */
 	FString Title(const FString& Key) { if (Key == TEXT("sticker")) { return TEXT("Sticker"); } for (const FSlotRow& R : Slots) { if (Key == R.Key) { return R.Name; } } return Key; }
 
 	struct FShelf { const TCHAR* Name; TArray<const TCHAR*> Cases; };
-	const TArray<FShelf>& Shelves() { static const TArray<FShelf> L = { { TEXT("New"), { TEXT("stickers1"), TEXT("masters"), TEXT("eclipse") } }, { TEXT("Moving"), { TEXT("apex"), TEXT("kinetic"), TEXT("genesis") } }, { TEXT("Places"), { TEXT("dunes"), TEXT("frontier"), TEXT("metro") } }, { TEXT("Night and metal"), { TEXT("neon"), TEXT("phantom"), TEXT("forge") } }, { TEXT("Hands"), { TEXT("gloves") } } }; return L; }
+	const TArray<FShelf>& Shelves() { static const TArray<FShelf> L = { { TEXT("New"), { TEXT("lucid"), TEXT("stickers1"), TEXT("masters") } }, { TEXT("Moving"), { TEXT("apex"), TEXT("kinetic"), TEXT("genesis") } }, { TEXT("Places"), { TEXT("dunes"), TEXT("frontier"), TEXT("metro") } }, { TEXT("Night and metal"), { TEXT("neon"), TEXT("phantom"), TEXT("forge") } }, { TEXT("More"), { TEXT("eclipse"), TEXT("gloves") } } }; return L; }
 	/** The second colour of a case, and what is said about it. */
 	FLinearColor Under(const FString& Id)
 	{
-		static const TMap<FString, uint32> M = { { TEXT("stickers1"), 0x6a2410 }, { TEXT("masters"), 0x3a3226 }, { TEXT("dunes"), 0xc2410c }, { TEXT("neon"), 0x7a2cff }, { TEXT("metro"), 0x1f3c88 }, { TEXT("frontier"), 0x2d5e8c }, { TEXT("forge"), 0x5b5f66 }, { TEXT("phantom"), 0xb14bff }, { TEXT("kinetic"), 0x7a2cff }, { TEXT("genesis"), 0xc99a3a }, { TEXT("eclipse"), 0x1d2238 }, { TEXT("apex"), 0x1c5a3a }, { TEXT("gloves"), 0x5d4c34 } };
+		static const TMap<FString, uint32> M = { { TEXT("lucid"), 0x12708a }, { TEXT("stickers1"), 0x6a2410 }, { TEXT("masters"), 0x3a3226 }, { TEXT("dunes"), 0xc2410c }, { TEXT("neon"), 0x7a2cff }, { TEXT("metro"), 0x1f3c88 }, { TEXT("frontier"), 0x2d5e8c }, { TEXT("forge"), 0x5b5f66 }, { TEXT("phantom"), 0xb14bff }, { TEXT("kinetic"), 0x7a2cff }, { TEXT("genesis"), 0xc99a3a }, { TEXT("eclipse"), 0x1d2238 }, { TEXT("apex"), 0x1c5a3a }, { TEXT("gloves"), 0x5d4c34 } };
 		const uint32* C = M.Find(Id);
 		return BSHex(C ? *C : 0x222426);
 	}
 	FString Box_(const FBSCase& C) { return C.Id.StartsWith(TEXT("stickers")) ? C.Name : C.Name + TEXT(" Case"); }
 	FString Blurb(const FString& Id)
 	{
-		static const TMap<FString, const TCHAR*> M = { { TEXT("stickers1"), TEXT("Four places on every gun. Take one off and it is yours again.") }, { TEXT("masters"), TEXT("Steel, stone, glass and gold, made by hand.") }, { TEXT("genesis"), TEXT("Every copy grows its own pattern, numbered 1 to 999.") }, { TEXT("kinetic"), TEXT("Every finish moves.") }, { TEXT("eclipse"), TEXT("Awakening cracks open brighter with every kill.") }, { TEXT("gloves"), TEXT("Worn with every gun and knife.") } };
+		static const TMap<FString, const TCHAR*> M = { { TEXT("lucid"), TEXT("Thirteen small worlds, and the first Kestrel.") }, { TEXT("stickers1"), TEXT("Four places on every gun. Take one off and it is yours again.") }, { TEXT("masters"), TEXT("Steel, stone, glass and gold, made by hand.") }, { TEXT("genesis"), TEXT("Every copy grows its own pattern, numbered 1 to 999.") }, { TEXT("kinetic"), TEXT("Every finish moves.") }, { TEXT("eclipse"), TEXT("Awakening cracks open brighter with every kill.") }, { TEXT("gloves"), TEXT("Worn with every gun and knife.") } };
 		const TCHAR* const* T = M.Find(Id);
 		return T ? *T : TEXT("");
 	}
@@ -1431,7 +1431,7 @@ SBSMenu::W SBSMenu::PageLoadout()
 	for (const FSlotRow& R : Slots)
 	{
 		const FString Key = R.Key;
-		if (Key == TEXT("m9") || Key == TEXT("butterfly") || Key == TEXT("flip") || Key == TEXT("stiletto") || Key == TEXT("bowie") || Key == TEXT("karambit"))
+		if (Key == TEXT("m9") || Key == TEXT("butterfly") || Key == TEXT("flip") || Key == TEXT("stiletto") || Key == TEXT("bowie") || Key == TEXT("kestrel") || Key == TEXT("karambit"))
 		{
 			// one chip for the knife in hand
 			if (UBSProfile::WeaponKey(Pc->Knives[KnifeSide]) != Key) { continue; }

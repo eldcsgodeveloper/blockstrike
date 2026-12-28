@@ -13,6 +13,7 @@
 namespace
 {
 #include "BSHolds.inc"
+#include "BSKnives.inc"
 
 #include "BSMoves.inc"
 
@@ -661,6 +662,17 @@ bool FBSAnimProxy::Evaluate(FPoseContext& Output)
 			}
 		}
 	}
+	// ---- a knife is held in a closed fist
+	if (const int32 Kn = Item - BSGuns::Karambit; Kn >= 0 && Kn < int32(UE_ARRAY_COUNT(Fists)))
+	{
+		static TArray<FName> Fn = []() { TArray<FName> X; for (const TCHAR* T : KnifeFingers) { X.Add(FName(T)); } return X; }();
+		for (int32 I = 0; I < Fn.Num(); ++I)
+		{
+			const FCompactPoseBoneIndex X = B.Get(Fn[I]);
+			const float* V = Fists[Kn].Fingers[I];
+			if (X.IsValid()) { Output.Pose[X].SetRotation(FQuat(V[0], V[1], V[2], V[3]).GetNormalized()); }
+		}
+	}
 	if (Daze > 0.01f)
 	{
 		// blinded: the free arm goes up across the eyes, palm to the face
@@ -682,4 +694,12 @@ bool FBSAnimProxy::Evaluate(FPoseContext& Output)
 		}
 	}
 	return true;
+}
+
+FTransform BSInHand(int32 Item)
+{
+	const int32 K = Item - BSGuns::Karambit;
+	if (K < 0 || K >= int32(UE_ARRAY_COUNT(Fists))) { return FTransform::Identity; }
+	const FBSFist& F = Fists[K];
+	return FTransform(FQuat(F.Turn[0], F.Turn[1], F.Turn[2], F.Turn[3]).GetNormalized(), FVector(F.At[0], F.At[1], F.At[2]));
 }

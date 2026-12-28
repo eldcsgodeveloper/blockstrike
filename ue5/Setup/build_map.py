@@ -490,9 +490,9 @@ def guns():
     for f in ['Guns_%s.glb' % k for k in ONE] if ONE else VM['files'] if 'arms' not in only else []:
         d = '/Game/BS/Mesh/Raw_' + f[:-4]; glb(IMP + 'Meshes/' + f, d, False)
         for m in assets(d, unreal.StaticMesh):
-            name = m.get_name(); dress(m); to = '/Game/BS/Mesh/' + name
+            name = m.get_name(); name = name if name.startswith(('FP_', 'TP_')) else 'FP_%s_0' % f[5:-4]; dress(m); to = '/Game/BS/Mesh/' + name # a file with one mesh in it: Unreal names the mesh after the file
             if EAL.does_asset_exist(to): EAL.delete_asset(to)
-            EAL.save_loaded_asset(m, False); EAL.rename_asset(d + '/' + name, to); n += 1
+            EAL.save_loaded_asset(m, False); EAL.rename_asset(m.get_path_name().split('.')[0], to); n += 1
         for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
     note('gun parts %d' % n)
     for f in VM['arms'] if not ONE else []:
@@ -514,13 +514,16 @@ def near():
     SMS = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem); n = 0
     d = '/Game/BS/Mesh/Raw_Near'; [glb(IMP + 'Meshes/' + f, d, False) for f in (['Near_%s.glb' % k for k in ONE] or json.load(open(IMP + 'near.json')))]
     for m in assets(d, unreal.StaticMesh):
-        name = m.get_name(); dress(m); to = '/Game/BS/Mesh/' + name; o = unreal.StaticMeshReductionOptions(); L = []
+        name = m.get_name(); name = name if name.startswith('TP_') else 'TP_' + name.replace('Near_', ''); dress(m); to = '/Game/BS/Mesh/' + name; o = unreal.StaticMeshReductionOptions(); L = []
         for pct, size in ((1.0, 1.0), (0.4, 0.3), (0.13, 0.12), (0.05, 0.04)): L.append(unreal.StaticMeshReductionSettings(percent_triangles=pct, screen_size=size))
         o.set_editor_property('reduction_settings', L); o.set_editor_property('auto_compute_lod_screen_size', False); SMS.set_lods(m, o)
         if EAL.does_asset_exist(to): EAL.delete_asset(to)
-        EAL.save_loaded_asset(m, False); EAL.rename_asset(d + '/' + name, to); n += 1
+        EAL.save_loaded_asset(m, False); EAL.rename_asset(m.get_path_name().split('.')[0], to); n += 1
         if n < 3: REP['notes'].append('%s steps: %s' % (name, [SMS.get_number_verts(m, i) for i in range(SMS.get_lod_count(m))]))
     for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
+    for k in ('awp', 'r700', 'kestrel', 'm4'): # left behind by an older version of this stage
+        for q in ('Near_', 'Guns_'):
+            if EAL.does_asset_exist('/Game/BS/Mesh/' + q + k): note('gone %s%s %s' % (q, k, EAL.delete_asset('/Game/BS/Mesh/' + q + k)))
     note('near guns %d' % n)
 
 @stage('lens')
@@ -805,9 +808,11 @@ def moving():
 @stage('masterworks')
 def lux():
     """finishes made for this engine (Setup/lux.json, written by tools/lux.py): depth under glass, weaves, engraving, metal that answers the eye"""
-    P = unreal.MaterialProperty; O = unreal.CustomMaterialOutputType
+    P = unreal.MaterialProperty; O = unreal.CustomMaterialOutputType; import hashlib; rec = ROOT + 'Saved/lux_done.json'; done = json.load(open(rec)) if os.path.exists(rec) else {}; made = 0
     for k, code in json.load(open(ROOT + 'Setup/lux.json')).items():
-        path = '/Game/BS/Materials/M_Move_lx_' + k
+        path = '/Game/BS/Materials/M_Move_lx_' + k; h = hashlib.md5(code.encode()).hexdigest()
+        if EAL.does_asset_exist(path) and done.get(k, h) == h: done[k] = h; continue # only what is new or changed
+        done[k] = h; made += 1
         if EAL.does_asset_exist(path): m = EAL.load_asset(path); MEL.delete_all_material_expressions(m)
         else: m = TOOLS.create_asset('M_Move_lx_' + k, '/Game/BS/Materials', unreal.Material, unreal.MaterialFactoryNew())
         m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_CLEAR_COAT); m.set_editor_property('tangent_space_normal', False)
@@ -832,6 +837,7 @@ def lux():
         g = E(unreal.MaterialExpressionMultiply, -200, 300); MEL.connect_material_expressions(n, 'Emi', g, 'A'); MEL.connect_material_expressions(E(unreal.MaterialExpressionEyeAdaptationInverse, -400, 400), '', g, 'B'); MEL.connect_material_property(g, '', P.MP_EMISSIVE_COLOR)
         MEL.connect_material_property(n, 'Nn', P.MP_NORMAL); MEL.connect_material_property(n, 'Ct', P.MP_CUSTOM_DATA0); MEL.connect_material_property(E(unreal.MaterialExpressionConstant, -200, 1000, r=0.06), '', P.MP_CUSTOM_DATA1)
         MEL.recompile_material(m); EAL.save_loaded_asset(m, False)
+    json.dump(done, open(rec, 'w')); note('lux made %d' % made)
 
 @stage('gloves')
 def gloves():

@@ -166,3 +166,10 @@ Notes from the first builds:
 - `FTSTicker` hands over the length of the last frame, not the time since the last call: measure it yourself.
 - Don't take a screen picture of the PC while a test runs: it hides the game's windows and the test's own pictures are missing.
 - Scope glass: stage `lens` (`M_Lens`, two-sided). `tools/hd.py` cuts the painted end faces off the scope tubes, which lay in front of the glass.
+
+## The Kestrel and the Lucid Case (1.13.0)
+- A knife without a browser version: recipe `kestrel()` in `dev/knives/knives.py`, `python3 bake2.py k_kestrel` in `dev/guns`, then `tools/newknife.py kestrel` (it lies where the M9 lies; in other people's hands it is turned round). `tools/anim/kestrel.py grip` closes the hand, `kestrel_moves.py` holds the moves, `kestrel.py pics <clip>` draws them, `kestrel.py bake` writes `VM/kestrel.bin`. A new knife also needs: `BSGuns.h`, sounds in `Cues[]`, `Slots` and the chips in `BSMenu.cpp`, `RandHelper` for bots, the clamp in `BSGame.cpp`, an outline `ic_<key>.png`.
+- How others hold a knife: `tools/anim/tphold.py` carries the first-person grip over to the soldiers (`BSKnives.inc`, read by `BSInHand` and the fist in `BSAnim.cpp`). `python3 tphold.py out.jpg` draws all of them. Run it for a new knife.
+- A glb with one mesh in it: Unreal names the mesh after the file. The stages `guns` and `near` put that right.
+- Lucid finishes: `tools/lux3.py`. `node luxview.mjs lu_` draws them flat, `python3 gunview.py out.jpg <id>...` lays that on the weapon's own outline: check sizes there before an import. A weapon is only about 3 units long and 1 high in `p`. Parallax deeper than about .1 slides the picture off the weapon.
+- Stage `lux` only remakes designs whose code changed (`Saved/lux_done.json`).

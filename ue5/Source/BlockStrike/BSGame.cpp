@@ -830,7 +830,7 @@ void ABSGameMode::RestartPlayer(AController* NewPlayer)
 			const int32 Pick = FMath::RandHelper(100);
 			const int32 Gun = Pick < 12 ? (Pick < 5 ? int32(BSGuns::R700) : int32(BSGuns::AWP)) : Team == 0 ? (Pick < 35 ? int32(BSGuns::G3) : int32(BSGuns::AK)) : (Pick < 35 ? int32(BSGuns::G36) : int32(BSGuns::M4));
 			C->Rifle = B->Rival >= 0 ? FBSRivals::Gun(B->Rival, Team) : Gun;
-			C->Knife = B->Rival >= 0 ? FBSRivals::Knife(B->Rival) : BSGuns::Karambit + FMath::RandHelper(6);
+			C->Knife = B->Rival >= 0 ? FBSRivals::Knife(B->Rival) : BSGuns::Karambit + FMath::RandHelper(7);
 			C->Equip(C->Rifle);
 			B->Brief(FMath::RandHelper(100));
 		}
@@ -1916,7 +1916,7 @@ void ABSPlayerController::LoadMouse()
 		As->SetVolume(FMath::Clamp(V, 0.f, 1.f));
 	}
 	Rifle = FMath::Clamp(Rifle, 0, int32(BSGuns::R700));
-	for (int32& Kn : Knives) { Kn = FMath::Clamp(Kn, int32(BSGuns::Karambit), int32(BSGuns::Bowie)); }
+	for (int32& Kn : Knives) { Kn = FMath::Clamp(Kn, int32(BSGuns::Karambit), int32(BSGuns::Kestrel)); }
 	Sens = FMath::Clamp(Sens, 0.05f, 5.f);
 	ScopeSens = FMath::Clamp(ScopeSens, 0.1f, 2.f);
 	UE_LOG(LogTemp, Display, TEXT("Block Strike: mouse %.2f, scope %.2f, engine scale %.3f"), Sens, ScopeSens, PlayerInput ? PlayerInput->GetMouseSensitivityX() : -1.f);
@@ -2889,7 +2889,7 @@ void ABSPlayerController::TickPages()
 		}
 		return;
 	}
-	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("ranked"), TEXT("rivals"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:8"), TEXT("faces"), TEXT("place:ak"), TEXT("place:deagle"), TEXT("store:stickers1"), TEXT("look:st_young"), TEXT("look:rk_silver"), TEXT("look:rk_gold"), TEXT("look:rk_diamond"), TEXT("look:rk_elite"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:ak_fire"), TEXT("look:ak_synth"), TEXT("look:ak_circuit"), TEXT("look:ak_night"), TEXT("look:ak_rust"), TEXT("look:ak_dock"), TEXT("look:ak_vine"), TEXT("look:ak_tube"), TEXT("look:ak_frost"), TEXT("look:m4_hazard"), TEXT("look:m4_riviera"), TEXT("look:m4_glitch"), TEXT("look:m4_casehard"), TEXT("look:m4_vapor"), TEXT("look:awp_sakura"), TEXT("look:awp_storm"), TEXT("look:awp_aurora"), TEXT("look:awp_summit"), TEXT("look:awp_ink"), TEXT("look:awp_express"), TEXT("look:awp_overdrive"), TEXT("look:de_blaze"), TEXT("look:de_lemon"), TEXT("look:de_pixel"), TEXT("look:deagle_kintsugi"), TEXT("look:deagle_oil"), TEXT("look:kar_fade"), TEXT("look:kar_doppler"), TEXT("look:kar_tiger"), TEXT("look:m9_web"), TEXT("look:bf_slaughter"), TEXT("look:flip_marblef"), TEXT("look:stil_phantom"), TEXT("look:bowie_ink"), TEXT("case:st_ace"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3")};
+	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("ranked"), TEXT("rivals"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:8"), TEXT("faces"), TEXT("place:ak"), TEXT("place:deagle"), TEXT("store:stickers1"), TEXT("look:st_young"), TEXT("store:lucid"), TEXT("look:lu_ak_deep"), TEXT("look:lu_awp_eyes"), TEXT("look:lu_m4_clock"), TEXT("look:lu_ke_eyes"), TEXT("look:lu_dg_mirror"), TEXT("look:lu_ak_home"), TEXT("look:lu_m4_coin"), TEXT("look:lu_awp_globe"), TEXT("look:lu_awp_trails"), TEXT("look:lu_ke_ferro"), TEXT("look:rk_silver"), TEXT("look:rk_gold"), TEXT("look:rk_diamond"), TEXT("look:rk_elite"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:ak_fire"), TEXT("look:ak_synth"), TEXT("look:ak_circuit"), TEXT("look:ak_night"), TEXT("look:ak_rust"), TEXT("look:ak_dock"), TEXT("look:ak_vine"), TEXT("look:ak_tube"), TEXT("look:ak_frost"), TEXT("look:m4_hazard"), TEXT("look:m4_riviera"), TEXT("look:m4_glitch"), TEXT("look:m4_casehard"), TEXT("look:m4_vapor"), TEXT("look:awp_sakura"), TEXT("look:awp_storm"), TEXT("look:awp_aurora"), TEXT("look:awp_summit"), TEXT("look:awp_ink"), TEXT("look:awp_express"), TEXT("look:awp_overdrive"), TEXT("look:de_blaze"), TEXT("look:de_lemon"), TEXT("look:de_pixel"), TEXT("look:deagle_kintsugi"), TEXT("look:deagle_oil"), TEXT("look:kar_fade"), TEXT("look:kar_doppler"), TEXT("look:kar_tiger"), TEXT("look:m9_web"), TEXT("look:bf_slaughter"), TEXT("look:flip_marblef"), TEXT("look:stil_phantom"), TEXT("look:bowie_ink"), TEXT("case:st_ace"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3")};
 	const float Each = 1.7f, At = ShotT - 8.f;
 	const int32 K = FMath::FloorToInt32(At / Each);
 	if (At < 0.f || !Menu.IsValid())
@@ -3185,7 +3185,7 @@ void ABSPlayerController::TickCards(float Dt)
 			for (int32 I = 0; I < BSGuns::HE; ++I) { if (W == BSGuns::List[I].Key) { L.Add({ Id, Id }); It.Add(I); } }
 		}
 		for (const FBSCase& C : UBSProfile::Cases()) { L.Add({ FString(TEXT("case_")) + C.Id, C.Id }); It.Add(-1); }
-		if (GOnly >= 0) { for (int32 I = L.Num() - 1; I >= 0; --I) { if (GOnly == 104 ? !L[I].Key.StartsWith(TEXT("rk_")) : It[I] != GOnly) { L.RemoveAt(I); It.RemoveAt(I); } } }
+		if (GOnly >= 0) { for (int32 I = L.Num() - 1; I >= 0; --I) { if (GOnly == 104 ? !(L[I].Key.StartsWith(TEXT("lu_")) || L[I].Key == TEXT("def_kestrel") || L[I].Key == TEXT("case_lucid")) : It[I] != GOnly) { L.RemoveAt(I); It.RemoveAt(I); } } }
 		S->Put(It[0], L[0].Value); S->Sit(); Wait = 0.f;
 	}
 	S->Look();
@@ -3218,6 +3218,8 @@ void ABSPlayerController::TickFilm(float Dt)
 		{ BSGuns::Butterfly, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("draw"), 0.42f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("inspect"), 1.56f, 0, false, TEXT("") }, { BSGuns::Butterfly, TEXT("inspect"), 2.20f, 0, false, TEXT("") },
 		{ BSGuns::Flip, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("draw"), 0.25f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("inspect"), 1.00f, 0, false, TEXT("") }, { BSGuns::Flip, TEXT("inspect"), 3.30f, 0, false, TEXT("") },
 		{ BSGuns::Stiletto, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("draw"), 0.25f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("inspect"), 1.00f, 0, false, TEXT("") }, { BSGuns::Stiletto, TEXT("inspect"), 2.20f, 0, false, TEXT("") },
+		{ BSGuns::Kestrel, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("draw"), 0.10f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("draw"), 0.27f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("draw"), 0.40f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("draw"), 0.52f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("draw"), 0.63f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("draw"), 0.85f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("slash"), 0.17f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("stab"), 0.21f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("inspect"), 1.00f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("inspect"), 1.95f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("inspect"), 2.90f, 0, false, TEXT("") }, { BSGuns::Kestrel, TEXT("inspect"), 3.60f, 0, false, TEXT("") },
+		{ BSGuns::Kestrel, TEXT("inspect"), 1.00f, 0, false, TEXT("lu_ke_eyes") }, { BSGuns::Kestrel, TEXT("idle"), 1.00f, 0, false, TEXT("lu_ke_clock") }, { BSGuns::Kestrel, TEXT("inspect"), 1.00f, 0, false, TEXT("lu_ke_ferro") }, { BSGuns::Kestrel, TEXT("idle"), 1.00f, 0, false, TEXT("lu_ke_lamp") }, { BSGuns::Kestrel, TEXT("inspect"), 1.00f, 0, false, TEXT("lu_ke_mirror") },
 		{ BSGuns::Bowie, TEXT("idle"), 0.50f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("draw"), 0.25f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("slash"), 0.24f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("stab"), 0.33f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("inspect"), 1.00f, 0, false, TEXT("") }, { BSGuns::Bowie, TEXT("inspect"), 3.50f, 0, false, TEXT("") },
 		{ BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_digital") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_tiger") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_splinter") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_flecktarn") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_hazard") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_web") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_viper") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_kintsugi") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_cham") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_lava") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_gas") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_royal") }, { BSGuns::M9, TEXT("idle"), 0.8f, 0, false, TEXT("gl_awake") }, { BSGuns::M9, TEXT("inspect"), 0.8f, 0, false, TEXT("gl_plasma") },
 		{ BSGuns::Karambit, TEXT("idle"), 0.5f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("draw"), 0.4f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("slash"), 0.17f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("stab"), 0.2f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 0.95f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 2.4f, 0, false, TEXT("kar_fade") }, { BSGuns::Karambit, TEXT("inspect"), 3.5f, 0, false, TEXT("kar_fade") } };
@@ -3230,7 +3232,7 @@ void ABSPlayerController::TickFilm(float Dt)
 	if (ShotT < 0.f || Dt <= 0.f) { ShotT = 0.f; K = Stage = 0; Wall = 0.f; for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (*It != Me) { It->SetActorTickEnabled(false); It->SetActorLocation(FVector(0.f, 0.f, -3000.f)); } } }
 	Wall += float(FApp::GetDeltaTime());
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (GOnly >= 0 && Stage == 0 && (K > 0 || Wall >= 14.f)) { auto Off = [](const FShot& Q) { const bool bGl = FString(Q.Skin).StartsWith(TEXT("gl_")); return GOnly == 103 ? !(Q.Item < BSGuns::Karambit && (FString(Q.Do) == TEXT("fire") || FString(Q.Do) == TEXT("idle") || FString(Q.Do) == TEXT("reload"))) && !(Q.Item == BSGuns::M9 && !bGl && FString(Q.Do) == TEXT("draw")) : GOnly == 102 ? Q.Item < BSGuns::HE || FString(Q.Do) != TEXT("idle") : GOnly == 101 ? !bGl : bGl || (GOnly == 100 ? Q.Item < BSGuns::Karambit || Q.Item > BSGuns::Bowie : Q.Item != GOnly); };
+	if (GOnly >= 0 && Stage == 0 && (K > 0 || Wall >= 14.f)) { auto Off = [](const FShot& Q) { const bool bGl = FString(Q.Skin).StartsWith(TEXT("gl_")); return GOnly == 103 ? !(Q.Item < BSGuns::Karambit && (FString(Q.Do) == TEXT("fire") || FString(Q.Do) == TEXT("idle") || FString(Q.Do) == TEXT("reload"))) && !(Q.Item == BSGuns::M9 && !bGl && FString(Q.Do) == TEXT("draw")) : GOnly == 102 ? Q.Item < BSGuns::HE || FString(Q.Do) != TEXT("idle") : GOnly == 101 ? !bGl : bGl || (GOnly == 100 ? Q.Item < BSGuns::Karambit || Q.Item > BSGuns::Kestrel : Q.Item != GOnly); };
 		while (K < UE_ARRAY_COUNT(L) && Off(L[K])) { ++K; } }
 	if (K >= UE_ARRAY_COUNT(L)) { K = Stage = 0; Wall = 0.f; UGameplayStatics::SetGlobalTimeDilation(this, 1.f); NextOnTour(); return; }
 	const FShot& S = L[K];
@@ -3911,19 +3913,19 @@ void ABSPlayerController::TickShots(float Dt)
 					Held = nullptr;
 					for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 					{
-						if (*It != Me && !It->bDead && It->IsCT() == (N < 4)) { Held = *It; break; }
+						if (*It != Me && !It->bDead && It->IsCT() == (N < 4)) { Held = *It; if (N == 0) { if (AController* Co = It->GetController()) { Co->SetActorTickEnabled(false); } It->Knife = BSGuns::Kestrel; It->Equip(BSGuns::Kestrel); } break; }
 					}
 				}
 				if (Held.IsValid())
 				{
 					ABSCharacter* Who = Held.Get();
-					Who->CustomTimeDilation = 0.001f;
+					Who->CustomTimeDilation = N == 0 ? 1.f : 0.001f; // on the first he still changes to the knife
 					if (!Lens) { Lens = GetWorld()->SpawnActor<ACameraActor>(); Lens->GetCameraComponent()->bConstrainAspectRatio = false; }
 					Lens->GetCameraComponent()->SetFieldOfView(50.f);
 					const FVector Head = Who->GetMesh()->GetBoneLocation(TEXT("Head"));
 					const float Far[4] = { 260.f, 260.f, 120.f, 62.f };
-					const FVector At = N % 4 < 2 ? Who->GetActorLocation() : Head + FVector(0.f, 0.f, N % 4 == 2 ? -22.f : 6.f);
-					const FRotator Turn(0.f, Who->GetActorRotation().Yaw + (N % 4 == 1 ? 205.f : 25.f), 0.f);
+					const FVector At = N == 2 || N == 3 ? Who->GetMesh()->GetSocketLocation(TEXT("RightHand")) : N % 4 < 2 ? Who->GetActorLocation() : Head + FVector(0.f, 0.f, N % 4 == 2 ? -22.f : 6.f);
+					const FRotator Turn(0.f, Who->GetActorRotation().Yaw + (N % 4 == 1 ? 205.f : N == 3 ? -70.f : 25.f), 0.f);
 					const FVector Eye = At + Turn.Vector() * Far[N % 4] + FVector(0.f, 0.f, 8.f);
 					Lens->SetActorLocationAndRotation(Eye, (At - Eye).Rotation());
 					SetViewTarget(Lens);
