@@ -309,11 +309,11 @@ void ABSShow::BeginPlay()
 	Pic->DrawAs = ESlateBrushDrawType::Image;
 }
 
-void ABSShow::Put(int32 Item, const FString& Finish)
+void ABSShow::Put(int32 Item, const FString& Finish, const TArray<FString>& Four)
 {
 	CrateAway();
 	UBSAssets* As = UBSAssets::Get(this);
-	if (!As || (Item == Item_ && Finish == Finish_) || Item < 0 || Item >= BSGuns::Num)
+	if (!As || (Item == Item_ && Finish == Finish_ && Four == Four_) || Item < 0 || Item >= BSGuns::Num)
 	{
 		return;
 	}
@@ -329,6 +329,9 @@ void ABSShow::Put(int32 Item, const FString& Finish)
 	Finish_ = Finish;
 	Idle = 9.f;
 	As->Paint(Mesh, Finish, BSGuns::List[Item].Key);
+	Four_ = Four;
+	As->Stick(Mesh, Four);
+	for (USceneComponent* K : Mesh->GetAttachChildren()) { if (UStaticMeshComponent* Q = Cast<UStaticMeshComponent>(K)) { Camera->ShowOnlyComponents.AddUnique(Q); Q->LightingChannels = Mesh->LightingChannels; Q->MarkRenderStateDirty(); } }
 	if (Mesh->GetStaticMesh())
 	{
 		// the models lie the way a hand holds them; this turns each one side on

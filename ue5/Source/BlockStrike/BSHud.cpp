@@ -122,6 +122,25 @@ void ABSHUD::Dot(float X, float Y, float R, const FLinearColor& C)
 }
 
 /** A small man: how many are still standing. */
+void ABSHUD::Show_(const FSlateBrush* B, float X, float Y, float W, float H, const FLinearColor& C)
+{
+	UTexture2D* T = B ? Cast<UTexture2D>(B->GetResourceObject()) : nullptr;
+	if (!T || !T->GetResource()) { return; }
+	FCanvasTileItem Q(FVector2D(X, Y), T->GetResource(), FVector2D(W, H), C);
+	Q.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Q);
+}
+
+void ABSHUD::Portrait(const ABSPlayerState* S, float X, float Y, float Size, float Alpha)
+{
+	UBSAssets* As = UBSAssets::Get(this);
+	DrawRect(Hx(0x14161a, 0.86f * FMath::Max(Alpha, 0.55f)), X, Y, Size, Size);
+	if (!As || !S) { return; }
+	const bool bPhoto = S->Finish(TEXT("pic")) == TEXT("photo") && S->Photo().Num();
+	const float In = bPhoto ? 0.f : Size * 0.06f;
+	Show_(As->FaceOf(S), X + In, Y + In, Size - In * 2.f, Size - In * 2.f, FLinearColor(1.f, 1.f, 1.f, Alpha));
+}
+
 void ABSHUD::Man(float X, float Y, float H, const FLinearColor& C)
 {
 	const float R = H * 0.2f, W = H * 0.3f;
@@ -343,7 +362,8 @@ void ABSHUD::DrawHUD()
 			FString Much, What;
 			if (N.Key.StartsWith(TEXT("+")) && N.Key.Split(TEXT("  "), &Much, &What))
 			{
-				Text(Much, Cx + 52.f * U, Y, A_(Hx(0xe6d69c), A), Get(27.f * U, C6, 20));
+				if (UBSAssets* Pa = UBSAssets::Get(this)) { Show_(Pa->Picture(TEXT("cinder_s")), Cx + 22.f * U, Y + 3.f * U, 27.f * U, 27.f * U, FLinearColor(1.f, 1.f, 1.f, A)); }
+				Text(Much, Cx + 52.f * U, Y, A_(Hx(0xffc27a), A), Get(27.f * U, C6, 20));
 				Text(What, Cx + 52.f * U, Y + 30.f * U, A_(Hx(0xd3cfc3), A), Get(15.f * U, C5, 80));
 				Y -= 58.f * U;
 			}
@@ -383,7 +403,7 @@ void ABSHUD::Body(const ABSPlayerController* Pc, const ABSGameState* Gs, const A
 	DrawRect(Hc, X, Ht - 28.f * U, 200.f * U * HpShown / 100.f, 3.5f * U);
 	if (const UBSProfile* P = UBSProfile::Get(this); P && !bOther)
 	{
-		Dot(X + 8.f * U, Ht - 104.f * U, 6.5f * U, Hx(0xd2b56a));
+		if (UBSAssets* Pa = UBSAssets::Get(this)) { Show_(Pa->Picture(TEXT("cinder_s")), X - 3.f * U, Ht - 116.f * U, 24.f * U, 24.f * U, FLinearColor::White); }
 		Say(FString::FromInt(P->Coins), X + 23.f * U, Ht - 116.f * U, Hx(0xd3cfc3), 20.f);
 	}
 
@@ -633,18 +653,6 @@ void ABSHUD::Top(const ABSGameState* Gs)
 	{
 		return;
 	}
-	int32 Up[2] = { 0, 0 }, All[2] = { 0, 0 };
-	for (const APlayerState* P : Gs->PlayerArray)
-	{
-		if (const ABSPlayerState* S = Cast<ABSPlayerState>(P))
-		{
-			if (S->Team < 2)
-			{
-				++All[S->Team];
-				Up[S->Team] += S->bAlive ? 1 : 0;
-			}
-		}
-	}
 	const APlayerController* Pc = GetOwningPlayerController();
 	const ABSPlayerState* Own = Pc ? Pc->GetPlayerState<ABSPlayerState>() : nullptr;
 	for (int32 T = 0; T < 2; ++T)
@@ -653,10 +661,18 @@ void ABSHUD::Top(const ABSGameState* Gs)
 		Back(X - 28.f * U, 56.f * U);
 		DrawRect(Side(T), X - 28.f * U, Y + H, 56.f * U, 2.f * U);
 		Text(FString::FromInt(T ? Gs->ScoreCT : Gs->ScoreT), X, Y + 2.f * U, Ink, Get(32.f * U, C6), 1);
-		for (int32 I = 0; I < All[T]; ++I)
+		// who is still up: the same order all match, the nearest to the score first
+		TArray<const ABSPlayerState*> L;
+		for (const APlayerState* P : Gs->PlayerArray) { const ABSPlayerState* S = Cast<ABSPlayerState>(P); if (S && S->Team == T) { L.Add(S); } }
+		L.Sort([](const ABSPlayerState& A, const ABSPlayerState& B) { return A.GetPlayerId() < B.GetPlayerId(); });
+		const float Sz = 38.f * U, Step = 43.f * U;
+		for (int32 I = 0; I < L.Num(); ++I)
 		{
-			const bool bOn = I < Up[T], bOwn = Own && Own->Team == T && Own->bAlive && I == 0;
-			Man(Cx + D * (132.f + I * 23.f) * U, Y + 8.f * U, 30.f * U, bOwn ? FLinearColor::White : bOn ? Side(T) : Hx(0x8b887e, 0.28f));
+			const float Px = Cx + D * 121.f * U + D * I * Step - (D > 0.f ? 0.f : Sz), Py = Y + 3.f * U;
+			const bool bOn = L[I]->bAlive;
+			Portrait(L[I], Px, Py, Sz, bOn ? 1.f : 0.20f);
+			DrawRect(bOn ? L[I] == Own ? FLinearColor::White : Side(T) : Hx(0x6a675e, 0.5f), Px, Py + Sz, Sz, 3.f * U);
+			if (!bOn) { DrawLine(Px + Sz * 0.24f, Py + Sz * 0.24f, Px + Sz * 0.76f, Py + Sz * 0.76f, Hx(0xe0503f, 0.85f), 2.4f * U); DrawLine(Px + Sz * 0.76f, Py + Sz * 0.24f, Px + Sz * 0.24f, Py + Sz * 0.76f, Hx(0xe0503f, 0.85f), 2.4f * U); }
 		}
 	}
 }
@@ -821,7 +837,7 @@ void ABSHUD::Scores(float Top_, float Al)
 		Y += 40.f * U;
 		const float K0 = X + Wb - 260.f * U, K1 = X + Wb - 150.f * U, K2 = X + Wb - 24.f * U;
 		const FSlateFontInfo Hf = Get(14.f * U, C5, 130);
-		Text(TEXT("PLAYER"), X + 27.f * U, Y + 3.f * U, A_(Dim, Al), Hf);
+		Text(TEXT("PLAYER"), X + 20.f * U + Row, Y + 3.f * U, A_(Dim, Al), Hf);
 		Text(TEXT("KILLS"), K0, Y + 3.f * U, A_(Dim, Al), Hf, 2);
 		Text(TEXT("DEATHS"), K1, Y + 3.f * U, A_(Dim, Al), Hf, 2);
 		Text(TEXT("PING"), K2, Y + 3.f * U, A_(Dim, Al), Hf, 2);
@@ -833,7 +849,8 @@ void ABSHUD::Scores(float Top_, float Al)
 			if (bMe) { DrawRect(A_(Gold, 0.13f * Al), X, Y, Wb, Row); }
 			DrawRect(Hx(0xe3dfd3, 0.07f * Al), X, Y, Wb, 1.f);
 			const FSlateFontInfo F = Get(20.f * U, C5, 30);
-			Text(S->GetPlayerName(), X + 27.f * U, Y + 5.f * U, Cc, F);
+			Portrait(S, X + 10.f * U, Y + 3.f * U, Row - 6.f * U, (bUp ? 1.f : 0.35f) * Al);
+			Text(S->GetPlayerName(), X + 20.f * U + Row, Y + 5.f * U, Cc, F);
 			Text(FString::FromInt(S->Kills), K0, Y + 5.f * U, Cc, F, 2);
 			Text(FString::FromInt(S->Deaths), K1, Y + 5.f * U, Cc, F, 2);
 			Text(S->IsABot() ? TEXT("Bot") : FString::FromInt(FMath::RoundToInt(S->GetPingInMilliseconds())), K2, Y + 6.f * U, A_(Dim, Al), Get(17.f * U, C5, 30), 2);

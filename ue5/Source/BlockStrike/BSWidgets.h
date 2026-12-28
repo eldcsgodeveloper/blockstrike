@@ -32,8 +32,10 @@ struct FBSPen
 	void Pic(const FSlateBrush* B, float X, float Y, float W, float H, const FLinearColor& C = FLinearColor::White) { if (B && W > 0.f && H > 0.f && C.A > 0.f) { FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(FVector2f(W, H), FSlateLayoutTransform(FVector2f(X, Y))), B, ESlateDrawEffect::None, BSFade(C, Alpha)); } }
 	/** As much of the picture as fits, without stretching it. */
 	/** Pictures of things are twice as wide as high, medals are square; the textures themselves don't always say. */
-	void Fit(const FSlateBrush* B, float X, float Y, float W, float H, const FLinearColor& C = FLinearColor::White, float Shape = 2.f)
+	void Fit(const FSlateBrush* B, float X, float Y, float W, float H, const FLinearColor& C = FLinearColor::White, float Shape = 0.f)
 	{
+		// weapons are twice as wide as high; stickers and faces are square and marked so
+		if (Shape <= 0.f) { Shape = B && B->ImageSize.X == 1.f ? 1.f : 2.f; }
 		const float Iw = FMath::Min(W, H * Shape), Ih = Iw / Shape;
 		Pic(B, X + (W - Iw) * 0.5f, Y + (H - Ih) * 0.5f, Iw, Ih, C);
 	}

@@ -53,7 +53,18 @@ public:
 	static const FBSSkin* Find(const FString& Id);
 	static FLinearColor RarityColour(const FString& R);
 	static FString RarityName(const FString& R);
-	static int32 RarityRank(const FString& R); // 0 blue .. 4 gold, 5 challenge
+	static int32 RarityRank(const FString& R); // 0 blue .. 4 gold, 5 challenge, 6 ranked, 7 the makers' own
+	/** What a case costs. */
+	static int32 Price(const FString& Case);
+	/** How good ranked bots are for this rating, 0 easy, 1 normal, 2 hard and on to 3; and what to call it. */
+	static float BotSkill(int32 Mmr);
+	static FString BotWord(int32 Mmr);
+	/** What reaching a rank gives, from Iron up, and what a number of ranked wins gives. */
+	struct FStep { const TCHAR* Rank; int32 At; const TCHAR* Skin; };
+	struct FWins { int32 At, Pays; };
+	static TArrayView<const FStep> Steps();
+	static TArrayView<const FWins> WinSteps();
+	void Reward();
 	static int32 SellPrice(const FString& Id);
 	static FString WeaponKey(int32 Item);
 	/** "Gold II", its colour, and how far through it. */
@@ -73,6 +84,19 @@ public:
 	void Unequip(const FString& Weapon);
 	FString Worn(const FString& Weapon) const { const FString* S = Equipped.Find(Weapon); return S ? *S : FString(); }
 	int32 CountOf(const FString& Skin) const;
+	/** Stickers: which copy is on which place of which gun ("ak:0"). A copy is in one place at a time and can be taken off again. */
+	TMap<FString, FString> Stuck;
+	FString StuckAt(const FString& Weapon, int32 Place) const;
+	/** Copies not on any gun. */
+	int32 Loose(const FString& Sticker) const;
+	bool StickOn(const FString& Weapon, int32 Place, const FString& Sticker);
+	void StickOff(const FString& Weapon, int32 Place);
+	/** The picture beside his name: "photo", a sticker's id, or empty. */
+	FString Pic;
+	TArray<uint8> Photo;
+	void SetPhoto(const TArray<uint8>& Jpeg);
+	/** A code that opens something, once. */
+	bool Redeem(const FString& Code);
 	void Count(const FString& Challenge, int32 N = 1);
 	int32 Done(const FBSChallenge& C) const;
 	void EndMatch(bool bWon, int32 Theirs, float Margin, bool bRanked);

@@ -62,6 +62,14 @@ public:
 	uint8 WantTeam = 255;
 	/** The finishes he wears, as "weapon=finish". */
 	UPROPERTY(ReplicatedUsing = OnRep_Worn) TArray<FString> Worn;
+	/** His own picture, a small jpeg, packed. */
+	UPROPERTY(ReplicatedUsing = OnRep_Face) TArray<uint32> Face;
+	UFUNCTION() void OnRep_Face();
+	const TArray<uint8>& Photo() const;
+	/** The stickers on this gun, four places. */
+	TArray<FString> Sticks(const FString& Weapon) const;
+	mutable TArray<uint8> Bytes;
+	mutable bool bUnpacked = false;
 	UFUNCTION() void OnRep_Worn();
 	FString Finish(const FString& Weapon) const;
 };
@@ -356,6 +364,9 @@ public:
 	UFUNCTION(Client, Reliable) void ClientResult(bool bWon, bool bMatch, int32 Theirs, float Margin);
 	/** Planted (pl), defused (df), or cleared a Kill House wave (khw, with its number). */
 	UFUNCTION(Client, Reliable) void ClientDeed(const FString& What, int32 N);
+	UFUNCTION(Server, Reliable) void ServerFace(const TArray<uint32>& P);
+	/** The picture this server has already been sent. */
+	uint32 FaceSent = 0;
 	UFUNCTION(Server, Reliable) void ServerWear(const TArray<FString>& List, const FString& Name);
 	/** Tells the host which finishes are equipped. */
 	void SendWorn();
@@ -441,6 +452,10 @@ private:
 	void Ramp(float X, float Y, float W, float H, const FLinearColor& A, const FLinearColor& B, bool bAcross);
 	void Dot(float X, float Y, float R, const FLinearColor& C);
 	void Man(float X, float Y, float H, const FLinearColor& C);
+	/** Somebody's picture on a dark plate. */
+	void Portrait(const ABSPlayerState* S, float X, float Y, float Size, float Alpha);
+	/** A picture as it is, without a shadow. */
+	void Show_(const struct FSlateBrush* B, float X, float Y, float W, float H, const FLinearColor& C);
 	void Body(const class ABSPlayerController* Pc, const class ABSGameState* Gs, const ABSCharacter* Me, bool bOther);
 	void Glass(float Spread);
 	void Stars(const ABSCharacter* Me);

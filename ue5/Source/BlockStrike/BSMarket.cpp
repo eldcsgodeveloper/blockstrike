@@ -79,7 +79,7 @@ void FBSMarket::Save() const
 void FBSMarket::Sell(const FString& Who, const FString& Name, const FString& Skin, int32 Price)
 {
 	const FBSSkin* S = UBSProfile::Find(Skin);
-	if (Who.IsEmpty() || !S || S->Rarity == TEXT("ch"))
+	if (Who.IsEmpty() || !S || UBSProfile::SellPrice(Skin) <= 0)
 	{
 		return;
 	}

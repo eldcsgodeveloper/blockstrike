@@ -181,6 +181,10 @@ void ABSCharacter::Repaint()
 	const FString Id = Wears(Held);
 	As->Paint(BodyGun, Id, Def().Key);
 	Rig->Paint(Id);
+	// a gun found on the ground brings its finish, not the stickers of whoever holds it
+	const TArray<FString> Four = S && Held != FoundGun ? S->Sticks(UBSProfile::WeaponKey(Held)) : TArray<FString>();
+	As->Stick(BodyGun, Four, 2600.f);
+	Rig->Stick(Four);
 	Rig->Glove(S ? S->Finish(TEXT("glove")) : FString());
 }
 
@@ -1131,7 +1135,7 @@ void ABSCharacter::OnRep_Dead()
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Rig->Show(false);
-	BodyGun->SetVisibility(false);
+	BodyGun->SetVisibility(false, true);
 	if (UBSAssets* As = UBSAssets::Get(this))
 	{
 		As->Play(this, TEXT("body_die"), GetActorLocation(), 0.9f, false, 3000.f);
@@ -1307,7 +1311,7 @@ void ABSCharacter::Tick(float Dt)
 		{
 			bFogged = bFog;
 			GetMesh()->SetHiddenInGame(bFog);
-			BodyGun->SetHiddenInGame(bFog);
+			BodyGun->SetHiddenInGame(bFog, true);
 			Charge->SetHiddenInGame(bFog);
 		}
 	}
@@ -1505,6 +1509,7 @@ void ABSCharacter::TickView(float Dt)
 		{
 			C->SetFirstPersonPrimitiveType(bSeen ? EFirstPersonPrimitiveType::WorldSpaceRepresentation : EFirstPersonPrimitiveType::None);
 		}
+		for (USceneComponent* K : BodyGun->GetAttachChildren()) { if (UStaticMeshComponent* Q = Cast<UStaticMeshComponent>(K)) { Q->SetFirstPersonPrimitiveType(BodyGun->FirstPersonPrimitiveType); } }
 	}
 	if (!bSeen)
 	{

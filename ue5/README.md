@@ -148,3 +148,12 @@ Notes from the first builds:
 - `BSRivals` also keeps when people arrive, where their grenades land, where bots die and kill, and which plans worked (`PickPlan`). Long habits fade slowly, the last few rounds count three times. `Habits.json` for everyone, `Rivals.json` for the four.
 - `BotClimb`: the share of the real spray a bot fails to hold down.
 - Tour stop `<map>:duel+` plays today's bots against the ones before (`bOld`); the `guard` line in the log ends with kills and rounds of each. `duel1` the same at normal.
+
+## Profile pictures, ranked ladder, stickers, Cinders (1.11.0)
+- `BSFace`: a picture from the PC becomes a 128 x 128 jpeg of at most 7600 bytes (`Make`), saved as `Picture.jpg` beside the profile, sent once per server (`ServerFace`) and passed on through `ABSPlayerState::Face`. Whatever arrives is checked by `Decode`. Lists that replicate may hold 2048 entries, hence `Pack`. `UBSAssets::FaceOf` gives the picture of anyone; without one he gets a badge picked by his name.
+- `Worn` carries more than finishes: `pic=<photo or st_id>` and `s:<gun>=a,b,c,d` for the four stickers.
+- Ranked: `UBSProfile::BotSkill` turns a rating into bot skill 0 to 3; `Steps` and `WinSteps` are the rewards, handed out once by `Reward` (receipts `rk_<rank>`, `rkwins:<n>`). Their finishes have rarity `rank`, which can't be sold or found in a case.
+- Stickers are entries of `skins.json` with weapon `sticker` (case `stickers1`); rarity `dev` belongs to the makers and is opened by a code. The game holds only a hash of each code: never write a code down in this repo.
+- Drawing them: `tools/stick/patch.py` lays a grid on the real surface of every gun at four places (`ST_<mesh>_<place>`), `UBSAssets::Stick` hangs them on a gun, `M_Sticker` makes foil and hologram out of the `_e` mask. Art: `tools/stick/art.py`, the pack `pack.py`, the ember `cinder2.py`.
+- Money is called Cinders; the profile file still says `coins`. In a button's text `~` becomes the ember.
+- Changed files must be newer than the last build on the PC, or the compiler skips them: `touch` them before sending.

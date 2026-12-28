@@ -22,7 +22,8 @@ public:
 	static ABSShow* Get(const UObject* Context);
 	virtual void Tick(float Dt) override;
 	/** Item is a number from BSGuns; an empty finish shows it as issued. */
-	void Put(int32 Item, const FString& Finish);
+	void Put(int32 Item, const FString& Finish, const TArray<FString>& Four = TArray<FString>());
+	TArray<FString> Four_;
 	void Turn(const FVector2D& By);
 	/** At: where the mouse is, -1 to 1 from the left and from the top. */
 	void Zoom(float By, const FVector2D& At = FVector2D::ZeroVector);

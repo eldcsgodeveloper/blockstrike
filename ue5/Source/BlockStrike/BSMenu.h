@@ -31,7 +31,7 @@ public:
 	void Redo() { Go(Tab); }
 
 private:
-	enum ETab { Play, Loadout, Store, Challenges, Profile, Settings, Market, Online };
+	enum ETab { Play, Loadout, Store, Challenges, Profile, Settings, Market, Online, Ranked };
 	typedef TSharedRef<SWidget> W;
 	/** What stands on a card. */
 	struct FItem
@@ -55,6 +55,17 @@ private:
 	W PageStore();
 	W PageChallenges();
 	W PageProfile();
+	W PageRanked();
+	/** Choosing the picture beside your name. */
+	void Pictures();
+	void Upload();
+	FString FaceWord;
+	const FSlateBrush* MyFace() const;
+	/** Four places for stickers on the chosen gun, and the one being filled, or -1. */
+	W Places();
+	int32 Place = -1;
+	/** A price or a sum with the ember beside it. */
+	W Money(const FString& Before, int32 Sum, float Size = 20.f);
 	W PageSettings();
 	W PageMarket();
 	W SetControls();

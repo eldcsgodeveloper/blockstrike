@@ -65,10 +65,15 @@ void ABSPuppet::Set(const FBSMan& M, const FVector& V, float Dt, bool bEyes)
 		Held = M.Held;
 		Gun->SetStaticMesh(As->Mesh(FString(TEXT("TP_")) + G.Key));
 		As->Paint(Gun, M.Finish, G.Key);
+		const ABSCharacter* Who_ = M.Who.Get();
+		const ABSPlayerState* Ps = Who_ ? Who_->GetPlayerState<ABSPlayerState>() : nullptr;
+		const TArray<FString> Four = Ps && !M.Finish.IsEmpty() == !Ps->Finish(UBSProfile::WeaponKey(Held)).IsEmpty() ? Ps->Sticks(UBSProfile::WeaponKey(Held)) : TArray<FString>();
+		As->Stick(Gun, Four);
 		if (bEyes)
 		{
 			Rig->Hold(Held, M.Team == 1);
 			Rig->Paint(M.Finish);
+			Rig->Stick(Four);
 		}
 	}
 	Eye = FMath::FInterpTo(Eye, M.bCrouch ? 118.f : 172.f, Dt, 12.f);

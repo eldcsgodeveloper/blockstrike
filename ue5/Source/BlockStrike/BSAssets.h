@@ -56,6 +56,11 @@ public:
 	UMaterialInterface* Material(const FString& Name);
 	/** Puts a finish on every paintable part of a weapon; an empty id takes it off. Gun is the model's own key. */
 	void Paint(class UStaticMeshComponent* C, const FString& Skin, const FString& Gun);
+	/** Up to four stickers on a gun, by the places on its model; empty ones come off. */
+	void Stick(class UStaticMeshComponent* C, const TArray<FString>& Four, float Far = 0.f);
+	/** The picture of a player: his photo, or one of the badges. */
+	const struct FSlateBrush* FaceOf(const class ABSPlayerState* S);
+	const struct FSlateBrush* Face(const FString& Pic, const TArray<uint8>& Photo, const FString& Name);
 	/** Whether a weapon can be drawn in this finish right now. A finish that still compiles would make it vanish: until then it is shown in its plain one. */
 	bool Ready(UStaticMesh* M, const FString& Skin, const FString& Gun, bool bFull);
 	/** Goes up when a finish lands late, so whoever set its numbers sets them again. */
@@ -132,6 +137,8 @@ private:
 	UPROPERTY(Transient) TMap<int32, TObjectPtr<USoundAttenuation>> Falloff;
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<class UMaterialInstanceDynamic>> Paints;
 	TMap<FString, TSharedPtr<struct FSlateBrush>> Pictures;
+	UPROPERTY(Transient) TMap<uint32, TObjectPtr<UTexture2D>> Photos;
+	TMap<uint32, TSharedPtr<struct FSlateBrush>> PhotoBrush;
 	TMap<FString, int32> Takes;
 	void OnNetError(UWorld* World, class UNetDriver* Driver, ENetworkFailure::Type Type, const FString& Text);
 };

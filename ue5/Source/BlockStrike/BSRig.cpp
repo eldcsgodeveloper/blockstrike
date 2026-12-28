@@ -326,6 +326,13 @@ void UBSRig::Paint(const FString& Finish)
 	}
 }
 
+void UBSRig::Stick(const TArray<FString>& Four)
+{
+	Stuck = Four;
+	UBSAssets* As = UBSAssets::Get(this);
+	for (UStaticMeshComponent* C : Parts) { if (As && C) { As->Stick(C, C->GetStaticMesh() && Item >= 0 && Item != Work ? Stuck : TArray<FString>()); } }
+}
+
 void UBSRig::Count(int32 Kills)
 {
 	const UBSAssets* As = UBSAssets::Get(this);
@@ -530,7 +537,7 @@ void UBSRig::Pose(const FClip& C, float Frame, float Mix)
 		const bool bSee = bShown && C.PVis[A * Np + I] != 0;
 		if (Parts[I]->IsVisible() != bSee)
 		{
-			Parts[I]->SetVisibility(bSee);
+			Parts[I]->SetVisibility(bSee, true);
 		}
 	}
 }

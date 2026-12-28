@@ -1,5 +1,6 @@
 #include "BSGame.h"
 #include "BSSense.h"
+#include "BSFace.h"
 #include "BSIntro.h"
 #include "ImageUtils.h"
 #include "GameFramework/HUD.h"
@@ -68,6 +69,27 @@ void ABSPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ABSPlayerState, bReady);
 	DOREPLIFETIME(ABSPlayerState, bHost);
 	DOREPLIFETIME(ABSPlayerState, Worn);
+	DOREPLIFETIME(ABSPlayerState, Face);
+}
+
+void ABSPlayerState::OnRep_Face()
+{
+	bUnpacked = false;
+	UE_LOG(LogTemp, Display, TEXT("Scarline: the picture of %s is here, %d bytes, good %d"), *GetPlayerName(), Photo().Num(), BSFace::Decode(Photo()) ? 1 : 0);
+}
+
+const TArray<uint8>& ABSPlayerState::Photo() const
+{
+	if (!bUnpacked) { Bytes = BSFace::Unpack(Face); bUnpacked = true; }
+	return Bytes;
+}
+
+TArray<FString> ABSPlayerState::Sticks(const FString& Weapon) const
+{
+	TArray<FString> L;
+	const FString All = Finish(TEXT("s:") + Weapon);
+	if (!All.IsEmpty()) { All.ParseIntoArray(L, TEXT(","), false); }
+	return L;
 }
 
 void ABSPlayerState::OnRep_Worn()
@@ -291,8 +313,8 @@ void ABSGameMode::SetUp(const FString& Options)
 	if (bRanked)
 	{
 		// the bots grow with whoever hosts: easy at 750, normal at 1050, hard at 1350 and a little past it
-		Rating = FMath::Clamp(FCString::Atoi(*Rk), 700, 1450);
-		Skill = FMath::Clamp((Rating - 750) / 300.f, 0.f, 2.3f);
+		Rating = FMath::Clamp(FCString::Atoi(*Rk), 500, 2200);
+		Skill = UBSProfile::BotSkill(Rating);
 		Level = FMath::Clamp(FMath::RoundToInt32(Skill), 0, 2);
 	}
 	const FBSMap::FEntry* E = FBSMap::Find(MapId);
@@ -606,14 +628,23 @@ ABSBot* ABSGameMode::SpawnBot(uint8 Team, int32 N)
 			TMap<FString, TArray<FString>> By;
 			for (const auto& P : UBSProfile::Skins())
 			{
-				if (P.Value.Rarity != TEXT("ch"))
+				if (UBSProfile::SellPrice(P.Key) > 0)
 				{
 					By.FindOrAdd(P.Value.Weapon).Add(P.Key);
 				}
 			}
 			for (const auto& P : By)
 			{
-				if (FMath::FRand() < 0.5f)
+				if (P.Key == TEXT("sticker"))
+				{
+					for (const TCHAR* W : { TEXT("ak"), TEXT("m4"), TEXT("awp"), TEXT("deagle") })
+					{
+						FString Four;
+						for (int32 I = 0; I < 4; ++I) { Four += (I ? TEXT(",") : TEXT("")) + (FMath::FRand() < 0.4f ? P.Value[FMath::RandHelper(P.Value.Num())] : FString()); }
+						S->Worn.Add(FString::Printf(TEXT("s:%s=%s"), W, *Four));
+					}
+				}
+				else if (FMath::FRand() < 0.5f)
 				{
 					S->Worn.Add(P.Key + TEXT("=") + P.Value[FMath::RandHelper(P.Value.Num())]);
 				}
@@ -1735,6 +1766,7 @@ static FString TourStop(UBSAssets* As)
 {
 	FString M, How;
 	As->bDuel = false;
+	GOnly = -1;
 	if (!As->MapId.Split(TEXT(":"), &M, &How)) { return TEXT("bsmap=") + As->MapId; }
 	As->MapId = M;
 	GTaps = How == TEXT("tap");
@@ -1746,6 +1778,7 @@ static FString TourStop(UBSAssets* As)
 	if (How == TEXT("gloves")) { GOnly = 101; }
 	if (How == TEXT("nades")) { GOnly = 102; }
 	if (How == TEXT("shots")) { GOnly = 103; }
+	if (How == TEXT("new")) { GOnly = 104; }
 	return TEXT("bsmap=") + M + (GTaps ? TEXT("?bsmode=dm") : How == TEXT("dm") ? TEXT("?bsmode=dm") : How == TEXT("rank") ? TEXT("?bsrank=1050") : TEXT("?bslevel=2"));
 }
 
@@ -1792,7 +1825,15 @@ void ABSPlayerController::BeginPlay()
 				}
 				return;
 			}
-			ServerWear({ NetRole_ == 1 ? TEXT("ak=ak_fire") : TEXT("ak=ch_ak_bull"), TEXT("karambit=kar_fade") }, NetRole_ == 1 ? TEXT("Host") : TEXT("Friend"));
+			ServerWear({ NetRole_ == 1 ? TEXT("ak=ak_fire") : TEXT("ak=ch_ak_bull"), TEXT("karambit=kar_fade"), TEXT("pic=photo"), TEXT("s:ak=st_young,,st_ace,") }, NetRole_ == 1 ? TEXT("Host") : TEXT("Friend"));
+			{
+				// each sends a picture of his own
+				TArray<uint8> Jpeg;
+				FString Why;
+				const bool bMade = BSFace::Make(FPaths::ProjectDir() / (NetRole_ == 1 ? TEXT("Import/UI/map_dunes.png") : TEXT("Import/UI/map_hanok.png")), Jpeg, Why);
+				UE_LOG(LogTemp, Display, TEXT("Scarline: picture made %d, %d bytes %s"), bMade ? 1 : 0, Jpeg.Num(), *Why);
+				if (bMade) { ServerFace(BSFace::Pack(Jpeg)); }
+			}
 			return;
 		}
 		if (bShots && As)
@@ -2040,7 +2081,17 @@ void ABSPlayerController::SendWorn()
 		{
 			L.Add(E.Key + TEXT("=") + E.Value);
 		}
+		for (const TCHAR* W : { TEXT("ak"), TEXT("m4"), TEXT("awp"), TEXT("deagle") })
+		{
+			FString Four[4];
+			bool bAny = false;
+			for (int32 I = 0; I < 4; ++I) { Four[I] = P->StuckAt(W, I); bAny = bAny || !Four[I].IsEmpty(); }
+			if (bAny) { L.Add(FString::Printf(TEXT("s:%s=%s,%s,%s,%s"), W, *Four[0], *Four[1], *Four[2], *Four[3])); }
+		}
+		if (!P->Pic.IsEmpty()) { L.Add(TEXT("pic=") + P->Pic); }
 		ServerWear(L, P->Name);
+		const uint32 Sum_ = P->Pic == TEXT("photo") && P->Photo.Num() ? FCrc::MemCrc32(P->Photo.GetData(), P->Photo.Num()) : 0;
+		if (Sum_ && Sum_ != FaceSent) { FaceSent = Sum_; ServerFace(BSFace::Pack(P->Photo)); }
 		ServerMarket(P->Pid);
 	}
 }
@@ -2113,14 +2164,22 @@ void ABSPlayerController::ClientReceipt_Implementation(const FString& Host, int3
 	}
 }
 
+void ABSPlayerController::ServerFace_Implementation(const TArray<uint32>& P)
+{
+	// only what unpacks to a small jpeg is passed on
+	const TArray<uint8> B = BSFace::Unpack(P);
+	ABSPlayerState* S = GetPlayerState<ABSPlayerState>();
+	if (S && B.Num() > 100 && B[0] == 0xFF && B[1] == 0xD8) { S->Face = P; S->OnRep_Face(); }
+}
+
 void ABSPlayerController::ServerWear_Implementation(const TArray<FString>& List, const FString& Name)
 {
 	if (ABSPlayerState* S = GetPlayerState<ABSPlayerState>())
 	{
 		S->Worn.Reset();
-		for (int32 I = 0; I < FMath::Min(List.Num(), 16); ++I)
+		for (int32 I = 0; I < FMath::Min(List.Num(), 28); ++I)
 		{
-			S->Worn.Add(List[I].Left(60));
+			S->Worn.Add(List[I].Left(80));
 		}
 		const FString N = Name.TrimStartAndEnd().Left(16);
 		if (!N.IsEmpty())
@@ -2806,7 +2865,7 @@ void ABSPlayerController::TickPages()
 		}
 		return;
 	}
-	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("ranked"), TEXT("rivals"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:ak_fire"), TEXT("look:ak_synth"), TEXT("look:ak_circuit"), TEXT("look:ak_night"), TEXT("look:ak_rust"), TEXT("look:ak_dock"), TEXT("look:ak_vine"), TEXT("look:ak_tube"), TEXT("look:ak_frost"), TEXT("look:m4_hazard"), TEXT("look:m4_riviera"), TEXT("look:m4_glitch"), TEXT("look:m4_casehard"), TEXT("look:m4_vapor"), TEXT("look:awp_sakura"), TEXT("look:awp_storm"), TEXT("look:awp_aurora"), TEXT("look:awp_summit"), TEXT("look:awp_ink"), TEXT("look:awp_express"), TEXT("look:awp_overdrive"), TEXT("look:de_blaze"), TEXT("look:de_lemon"), TEXT("look:de_pixel"), TEXT("look:deagle_kintsugi"), TEXT("look:deagle_oil"), TEXT("look:kar_fade"), TEXT("look:kar_doppler"), TEXT("look:kar_tiger"), TEXT("look:m9_web"), TEXT("look:bf_slaughter"), TEXT("look:flip_marblef"), TEXT("look:stil_phantom"), TEXT("look:bowie_ink"), TEXT("case:kar_fade"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3")};
+	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("ranked"), TEXT("rivals"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:8"), TEXT("faces"), TEXT("place:ak"), TEXT("place:deagle"), TEXT("store:stickers1"), TEXT("look:st_young"), TEXT("look:rk_silver"), TEXT("look:rk_gold"), TEXT("look:rk_diamond"), TEXT("look:rk_elite"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:ak_fire"), TEXT("look:ak_synth"), TEXT("look:ak_circuit"), TEXT("look:ak_night"), TEXT("look:ak_rust"), TEXT("look:ak_dock"), TEXT("look:ak_vine"), TEXT("look:ak_tube"), TEXT("look:ak_frost"), TEXT("look:m4_hazard"), TEXT("look:m4_riviera"), TEXT("look:m4_glitch"), TEXT("look:m4_casehard"), TEXT("look:m4_vapor"), TEXT("look:awp_sakura"), TEXT("look:awp_storm"), TEXT("look:awp_aurora"), TEXT("look:awp_summit"), TEXT("look:awp_ink"), TEXT("look:awp_express"), TEXT("look:awp_overdrive"), TEXT("look:de_blaze"), TEXT("look:de_lemon"), TEXT("look:de_pixel"), TEXT("look:deagle_kintsugi"), TEXT("look:deagle_oil"), TEXT("look:kar_fade"), TEXT("look:kar_doppler"), TEXT("look:kar_tiger"), TEXT("look:m9_web"), TEXT("look:bf_slaughter"), TEXT("look:flip_marblef"), TEXT("look:stil_phantom"), TEXT("look:bowie_ink"), TEXT("case:st_ace"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3")};
 	const float Each = 1.7f, At = ShotT - 8.f;
 	const int32 K = FMath::FloorToInt32(At / Each);
 	if (At < 0.f || !Menu.IsValid())
@@ -2822,7 +2881,7 @@ void ABSPlayerController::TickPages()
 	{
 		ShotN = K * 2 + 1;
 		if (K == 0) { TestMenu(); }
-		if (UBSProfile* P = UBSProfile::Get(this); P && !P->bPretend)
+		if (UBSProfile* P = UBSProfile::Get(this); P && K == 0)
 		{
 			// things to look at; never saved
 			P->bPretend = true;
@@ -2835,6 +2894,10 @@ void ABSPlayerController::TickPages()
 			P->Runs.Add({ 9, 71, TEXT("Alone"), T - 7000 });
 			int32 N = 0;
 			for (const TCHAR* I : { TEXT("ak_fire"), TEXT("ak_vine"), TEXT("ak_neon"), TEXT("ak_neon"), TEXT("ak_gem#417"), TEXT("m4_reactor"), TEXT("awp_dragon"), TEXT("deagle_kintsugi"), TEXT("kar_fade"), TEXT("gl_lava"), TEXT("bf_glacier"), TEXT("m9_agate") }) { if (UBSProfile::Find(I)) { P->Items.Add({ FString::Printf(TEXT("t%d"), ++N), I }); } }
+			for (const FString& I : UBSProfile::Order()) { if (I.StartsWith(TEXT("st_"))) { P->Items.Add({ I + TEXT("t"), I }); } }
+			P->Name = TEXT("Youngpugger"); P->Pic = TEXT("st_young");
+			P->Stuck.Reset();
+			P->Stuck.Add(TEXT("ak:0"), TEXT("st_youngt")); P->Stuck.Add(TEXT("ak:1"), TEXT("st_acet")); P->Stuck.Add(TEXT("ak:2"), TEXT("st_scarlinet")); P->Stuck.Add(TEXT("ak:3"), TEXT("st_skullt")); P->Stuck.Add(TEXT("deagle:0"), TEXT("st_gouldt")); P->Stuck.Add(TEXT("deagle:1"), TEXT("st_clawt"));
 			P->Equipped.Reset();
 			P->Equipped.Add(TEXT("ak"), TEXT("ak_neon")); P->Equipped.Add(TEXT("awp"), TEXT("awp_dragon")); P->Equipped.Add(TEXT("karambit"), TEXT("kar_fade")); P->Equipped.Add(TEXT("glove"), TEXT("gl_lava"));
 		}
@@ -3098,7 +3161,7 @@ void ABSPlayerController::TickCards(float Dt)
 			for (int32 I = 0; I < BSGuns::HE; ++I) { if (W == BSGuns::List[I].Key) { L.Add({ Id, Id }); It.Add(I); } }
 		}
 		for (const FBSCase& C : UBSProfile::Cases()) { L.Add({ FString(TEXT("case_")) + C.Id, C.Id }); It.Add(-1); }
-		if (GOnly >= 0) { for (int32 I = L.Num() - 1; I >= 0; --I) { if (It[I] != GOnly) { L.RemoveAt(I); It.RemoveAt(I); } } }
+		if (GOnly >= 0) { for (int32 I = L.Num() - 1; I >= 0; --I) { if (GOnly == 104 ? !L[I].Key.StartsWith(TEXT("rk_")) : It[I] != GOnly) { L.RemoveAt(I); It.RemoveAt(I); } } }
 		S->Put(It[0], L[0].Value); S->Sit(); Wait = 0.f;
 	}
 	S->Look();
@@ -3155,7 +3218,7 @@ void ABSPlayerController::TickFilm(float Dt)
 	{
 		if (K == 0 && Wall < 14.f) { return; }
 		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
-		if (ABSPlayerState* Ps = GetPlayerState<ABSPlayerState>()) { const FBSSkin* Sk = UBSProfile::Find(S.Skin); Ps->Worn.Reset(); if (Sk) { Ps->Worn.Add(Sk->Weapon + TEXT("=") + Sk->Id); } }
+		if (ABSPlayerState* Ps = GetPlayerState<ABSPlayerState>()) { const FBSSkin* Sk = UBSProfile::Find(S.Skin); Ps->Worn.Reset(); if (Sk) { Ps->Worn.Add(Sk->Weapon + TEXT("=") + Sk->Id); } for (const TCHAR* W : { TEXT("ak"), TEXT("m4"), TEXT("awp"), TEXT("deagle") }) { Ps->Worn.Add(FString::Printf(TEXT("s:%s=st_young,st_ace,st_scarline,st_skull"), W)); } }
 		if (S.bOut)
 		{
 			if (!Lens) { Lens = GetWorld()->SpawnActor<ACameraActor>(); Lens->GetCameraComponent()->bConstrainAspectRatio = false; }

@@ -1,4 +1,6 @@
 #include "BSProfile.h"
+#include "BSFace.h"
+#include "Misc/SecureHash.h"
 #include "BSGuns.h"
 #include "Dom/JsonObject.h"
 #include "Engine/GameInstance.h"
@@ -18,11 +20,11 @@
 
 namespace
 {
-	const TCHAR* Rar[] = { TEXT("blue"), TEXT("purple"), TEXT("pink"), TEXT("red"), TEXT("gold"), TEXT("ch") };
-	const TCHAR* RarName[] = { TEXT("Mil-Spec"), TEXT("Restricted"), TEXT("Classified"), TEXT("Covert"), TEXT("Rare Special"), TEXT("Challenge") };
-	const TCHAR* RarHex[] = { TEXT("4b69ff"), TEXT("8847ff"), TEXT("d32ce6"), TEXT("eb4b4b"), TEXT("e4ae39"), TEXT("f2ead2") };
-	const float RarOdds[] = { 70.f, 20.f, 7.f, 2.4f, 0.6f, 0.f };
-	const int32 RarSell[] = { 15, 40, 100, 250, 800, 0 };
+	const TCHAR* Rar[] = { TEXT("blue"), TEXT("purple"), TEXT("pink"), TEXT("red"), TEXT("gold"), TEXT("ch"), TEXT("rank"), TEXT("dev") };
+	const TCHAR* RarName[] = { TEXT("Mil-Spec"), TEXT("Restricted"), TEXT("Classified"), TEXT("Covert"), TEXT("Rare Special"), TEXT("Challenge"), TEXT("Ranked"), TEXT("Developer") };
+	const TCHAR* RarHex[] = { TEXT("4b69ff"), TEXT("8847ff"), TEXT("d32ce6"), TEXT("eb4b4b"), TEXT("e4ae39"), TEXT("f2ead2"), TEXT("ffb54a"), TEXT("ff7a1f") };
+	const float RarOdds[] = { 70.f, 20.f, 7.f, 2.4f, 0.6f, 0.f, 0.f, 0.f };
+	const int32 RarSell[] = { 15, 40, 100, 250, 800, 0, 0, 0 };
 	constexpr int32 CasePrice = 100;
 
 	struct FBook { TMap<FString, FBSSkin> Skins; TArray<FString> Order; TArray<FBSCase> Cases; TArray<FBSChallenge> Challenges; };
@@ -162,7 +164,118 @@ FString UBSProfile::RarityName(const FString& R) { return RarName[RarityRank(R)]
 int32 UBSProfile::SellPrice(const FString& Id)
 {
 	const FBSSkin* S = Find(Id);
-	return S ? RarSell[RarityRank(S->Rarity)] : 0;
+	return S ? RarSell[RarityRank(S->Rarity)] * (S->Weapon == TEXT("sticker") ? 6 : 10) / 10 : 0;
+}
+
+int32 UBSProfile::Price(const FString& Case) { return Case == TEXT("stickers1") ? 60 : CasePrice; }
+
+float UBSProfile::BotSkill(int32 M)
+{
+	// every rank meets its own bots: gentle in Iron, normal by Gold, hard in Platinum, and past hard after that
+	static const float At[][2] = { { 500.f, 0.f }, { 800.f, 0.3f }, { 950.f, 0.62f }, { 1100.f, 1.f }, { 1250.f, 1.4f }, { 1400.f, 1.8f }, { 1600.f, 2.2f }, { 1800.f, 2.55f }, { 2200.f, 3.f } };
+	for (int32 I = 1; I < UE_ARRAY_COUNT(At); ++I) { if (M < At[I][0]) { return FMath::Lerp(At[I - 1][1], At[I][1], FMath::Clamp((M - At[I - 1][0]) / (At[I][0] - At[I - 1][0]), 0.f, 1.f)); } }
+	return 3.f;
+}
+
+FString UBSProfile::BotWord(int32 M)
+{
+	const float S = BotSkill(M);
+	return S < 0.35f ? TEXT("Recruits") : S < 0.8f ? TEXT("Regulars") : S < 1.3f ? TEXT("Veterans") : S < 1.75f ? TEXT("Specialists") : S < 2.2f ? TEXT("Elite units") : TEXT("The best there are");
+}
+
+TArrayView<const UBSProfile::FStep> UBSProfile::Steps()
+{
+	static const FStep L[] = { { TEXT("Iron"), 0, TEXT("rk_iron") }, { TEXT("Bronze"), 800, TEXT("rk_bronze") }, { TEXT("Silver"), 950, TEXT("rk_silver") }, { TEXT("Gold"), 1100, TEXT("rk_gold") }, { TEXT("Platinum"), 1250, TEXT("rk_plat") }, { TEXT("Diamond"), 1400, TEXT("rk_diamond") }, { TEXT("Master"), 1600, TEXT("rk_master") }, { TEXT("Elite"), 1800, TEXT("rk_elite") } };
+	return MakeArrayView(L);
+}
+
+TArrayView<const UBSProfile::FWins> UBSProfile::WinSteps()
+{
+	static const FWins L[] = { { 5, 100 }, { 10, 150 }, { 25, 300 }, { 50, 500 }, { 100, 1000 } };
+	return MakeArrayView(L);
+}
+
+/** Everything his rank and his wins have earned and he has not had yet. */
+void UBSProfile::Reward()
+{
+	for (const FStep& R : Steps())
+	{
+		const FString Uid = FString(TEXT("rk_")) + FString(R.Rank).ToLower();
+		const FBSSkin* S = Find(R.Skin);
+		if (!S || !Placed() || Peak < R.At || Receipts.Contains(Uid)) { continue; }
+		Receipts.Add(Uid);
+		Items.Add({ Uid, R.Skin });
+		Notes.Add({ FString::Printf(TEXT("%s reward  %s"), R.Rank, *S->Name), 7.f });
+		bDirty = true;
+	}
+	for (const FWins& R : WinSteps())
+	{
+		const FString Mark = FString::Printf(TEXT("rkwins:%d"), R.At);
+		if (Wins < R.At || Receipts.Contains(Mark)) { continue; }
+		Receipts.Add(Mark);
+		AddCoins(R.Pays, FString::Printf(TEXT("%d ranked wins"), R.At));
+	}
+}
+
+FString UBSProfile::StuckAt(const FString& Weapon, int32 Place) const
+{
+	const FString* Uid = Stuck.Find(FString::Printf(TEXT("%s:%d"), *Weapon, Place));
+	const FBSOwned* O = Uid ? Items.FindByPredicate([Uid](const FBSOwned& Q) { return Q.Uid == *Uid; }) : nullptr;
+	return O ? O->Skin : FString();
+}
+
+int32 UBSProfile::Loose(const FString& Id) const
+{
+	const FBSSkin* S = Find(Id);
+	int32 N = 0;
+	for (const FBSOwned& O : Items)
+	{
+		if (O.Skin != Id) { continue; }
+		if (S && S->Rarity == TEXT("dev")) { return 99; } // a signature goes on as often as its owner likes
+		bool bUsed = false;
+		for (const auto& Q : Stuck) { bUsed = bUsed || Q.Value == O.Uid; }
+		N += bUsed ? 0 : 1;
+	}
+	return N;
+}
+
+bool UBSProfile::StickOn(const FString& Weapon, int32 Place, const FString& Id)
+{
+	const FBSSkin* S = Find(Id);
+	if (!S || S->Weapon != TEXT("sticker") || Place < 0 || Place > 3) { return false; }
+	const bool bDev = S->Rarity == TEXT("dev");
+	for (const FBSOwned& O : Items)
+	{
+		bool bUsed = false;
+		for (const auto& Q : Stuck) { bUsed = bUsed || (!bDev && Q.Value == O.Uid); }
+		if (O.Skin == Id && !bUsed) { Stuck.Add(FString::Printf(TEXT("%s:%d"), *Weapon, Place), O.Uid); Save(); return true; }
+	}
+	return false;
+}
+
+void UBSProfile::StickOff(const FString& Weapon, int32 Place) { Stuck.Remove(FString::Printf(TEXT("%s:%d"), *Weapon, Place)); Save(); }
+
+void UBSProfile::SetPhoto(const TArray<uint8>& Jpeg)
+{
+	Photo = Jpeg;
+	Pic = TEXT("photo");
+	if (!BSSave::IsTest()) { FFileHelper::SaveArrayToFile(Photo, *BSFace::File()); }
+	Save();
+}
+
+bool UBSProfile::Redeem(const FString& Code)
+{
+	// only what a code turns into is in the game, never the code
+	static const TCHAR* Known[] = { TEXT("4EBD2EBAAED368CB21E648C141F19FE4DD8EFDBC"), TEXT("42D6A7D87B5536DF3F9212AC3F705C337CE82381") };
+	const FTCHARToUTF8 T(*(TEXT("scarline:") + Code.TrimStartAndEnd().ToUpper()));
+	uint8 H[FSHA1::DigestSize];
+	FSHA1::HashBuffer(T.Get(), T.Length(), H);
+	const FString Got = BytesToHex(H, FSHA1::DigestSize);
+	if (Got != Known[0] && Got != Known[1]) { return false; }
+	for (const TCHAR* Id : { TEXT("st_young"), TEXT("st_gould") }) { if (!CountOf(Id)) { Items.Add({ FString(TEXT("dev_")) + Id, Id }); } }
+	Notes.Add({ TEXT("Developer stickers"), 6.f });
+	Save();
+	return true;
 }
 
 /** Second models share their finishes with the gun they stand for. */
@@ -232,6 +345,8 @@ void UBSProfile::Initialize(FSubsystemCollectionBase& Collection)
 	if (FParse::Param(FCommandLine::Get(), TEXT("BSShots"))) { TestDisk(); }
 	if (!BSSave::IsTest()) { Gift(TEXT("gift:2026-12-26"), 3000, TEXT("A gift for everyone")); }
 	if (BSSave::IsTest()) { bPretend = true; Pid = FGuid::NewGuid().ToString(); }
+	FFileHelper::LoadFileToArray(Photo, *BSFace::File(), FILEREAD_Silent);
+	if (!BSSave::IsTest()) { Reward(); }
 	Tick_ = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float) { Flush(false); return true; }), 0.5f);
 }
 
@@ -365,6 +480,7 @@ bool UBSProfile::Read(const FString& Path, bool bMore)
 	Num(TEXT("totalwins"), TotalWins);
 	J->TryGetStringField(TEXT("name"), Name);
 	J->TryGetStringField(TEXT("pid"), Pid);
+	J->TryGetStringField(TEXT("pic"), Pic);
 	TArray<FString> Got;
 	J->TryGetStringArrayField(TEXT("receipts"), Got);
 	Receipts.Append(Got);
@@ -402,6 +518,7 @@ bool UBSProfile::Read(const FString& Path, bool bMore)
 			Equipped.Add(FString(P.Key), P.Value->AsString());
 		}
 	}
+	if (J->TryGetObjectField(TEXT("stuck"), O)) { for (const auto& P : (*O)->Values) { Stuck.Add(FString(P.Key), P.Value->AsString()); } }
 	if (J->TryGetObjectField(TEXT("counts"), O))
 	{
 		for (const auto& P : (*O)->Values)
@@ -427,6 +544,7 @@ FString UBSProfile::Text() const
 	J->SetNumberField(TEXT("totalwins"), TotalWins);
 	J->SetStringField(TEXT("name"), Name);
 	J->SetStringField(TEXT("pid"), Pid);
+	J->SetStringField(TEXT("pic"), Pic);
 	TArray<TSharedPtr<FJsonValue>> Rc;
 	for (const FString& R : Receipts)
 	{
@@ -479,6 +597,9 @@ FString UBSProfile::Text() const
 	{
 		C->SetNumberField(P.Key, P.Value);
 	}
+	const TSharedRef<FJsonObject> Sk = MakeShared<FJsonObject>();
+	for (const auto& P : Stuck) { Sk->SetStringField(P.Key, P.Value); }
+	J->SetObjectField(TEXT("stuck"), Sk);
 	J->SetObjectField(TEXT("equip"), E);
 	J->SetObjectField(TEXT("counts"), C);
 	FString Out;
@@ -529,7 +650,8 @@ int32 UBSProfile::CountOf(const FString& Skin) const
 
 FString UBSProfile::Open(const FString& Case)
 {
-	if (Coins < CasePrice)
+	const int32 Cost = Price(Case);
+	if (Coins < Cost)
 	{
 		return FString();
 	}
@@ -565,7 +687,7 @@ FString UBSProfile::Open(const FString& Case)
 	{
 		Won += FString::Printf(TEXT("#%d"), FMath::RandRange(1, 999));
 	}
-	Coins -= CasePrice;
+	Coins -= Cost;
 	Items.Add({ FGuid::NewGuid().ToString().Left(12), Won });
 	Save();
 	return Won;
@@ -593,7 +715,7 @@ int32 UBSProfile::Sell(const FString& Uid)
 
 void UBSProfile::Equip(const FString& Skin)
 {
-	if (const FBSSkin* S = Find(Skin))
+	if (const FBSSkin* S = Find(Skin); S && S->Weapon != TEXT("sticker"))
 	{
 		Equipped.Add(S->Weapon, Skin);
 		Save();
@@ -670,11 +792,13 @@ void UBSProfile::EndMatch(bool bWon, int32 Theirs, float Margin, bool bRanked)
 	Peak = FMath::Max(Peak, Mmr);
 	LastChange = D;
 	++Played;
+	if (Played == 5) { Peak = Mmr; } // the highest counts from the end of placement on
 	Wins += bWon ? 1 : 0;
 	Notes.Add({ FString::Printf(TEXT("%s%d MMR"), D > 0 ? TEXT("+") : TEXT(""), D), 8.f });
 	if (bWon)
 	{
 		Count(TEXT("rw"));
 	}
+	Reward();
 	AddCoins(bWon ? 40 : 10, bWon ? TEXT("Match won") : TEXT("Match played"));
 }

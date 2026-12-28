@@ -523,6 +523,49 @@ def near():
     for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
     note('near guns %d' % n)
 
+@stage('stickers')
+def stickers():
+    """stickers for guns: one material that knows foil and hologram, one instance for each design, and the patches that lie on the guns"""
+    d = IMP + 'Stickers/'; new = [f for f in sorted(os.listdir(d)) if f.endswith('.png')]; simple_import([d + f for f in new], '/Game/BS/Tex')
+    for f in new:
+        t = EAL.load_asset('/Game/BS/Tex/' + f[:-4])
+        if f.endswith('_e.png'): t.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_MASKS); t.set_editor_property('srgb', False)
+        else: t.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7)
+        EAL.save_loaded_asset(t, False)
+    P = unreal.MaterialProperty; O = unreal.CustomMaterialOutputType; path = '/Game/BS/Materials/M_Sticker'
+    if EAL.does_asset_exist(path): m = EAL.load_asset(path); MEL.delete_all_material_expressions(m)
+    else: m = TOOLS.create_asset('M_Sticker', '/Game/BS/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_MASKED); m.set_editor_property('opacity_mask_clip_value', 0.45); m.set_editor_property('tangent_space_normal', False)
+    def E(c, x, y, **k):
+        e = MEL.create_material_expression(m, c, x, y)
+        for a, v in k.items(): e.set_editor_property(a, v)
+        return e
+    def custom(code, ins, x, y, out):
+        c = E(unreal.MaterialExpressionCustom, x, y, code=code, output_type=out); L = []
+        for nm, _ in ins: q = unreal.CustomInput(); q.set_editor_property('input_name', nm); L.append(q)
+        c.set_editor_property('inputs', L)
+        for nm, e in ins: MEL.connect_material_expressions(e[0], e[1], c, nm)
+        return c
+    uv = E(unreal.MaterialExpressionTextureCoordinate, -1400, 0); a = E(unreal.MaterialExpressionTextureSampleParameter2D, -1100, 0, parameter_name='Art', texture=EAL.load_asset('/Game/BS/Tex/st_ace')); b = E(unreal.MaterialExpressionTextureSampleParameter2D, -1100, 300, parameter_name='Foil', texture=EAL.load_asset('/Game/BS/Tex/st_ace_e'), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    N = E(unreal.MaterialExpressionVertexNormalWS, -1100, 600); V = E(unreal.MaterialExpressionCameraVectorWS, -1100, 700)
+    # the colours of a hologram run with the angle it is seen from, over a fine pressed pattern
+    holo = custom('float3 n = normalize(N); float g = abs(frac((U.x * .7 + U.y) * 22) - .5) * 2, k = dot(V, normalize(float3(.31, .52, .79))) * 2.2 + dot(n, V) * 1.6 + (U.x + U.y * .6) * 1.1 + g * .09; float3 h = saturate(abs(frac(k + float3(0, .667, .333)) * 6 - 3) - 1); return lerp(C, lerp(C, h * (.35 + .65 * dot(C, .333)) + C * .45, .42), M.r);', [('C', (a, 'RGB')), ('M', (b, 'RGB')), ('U', (uv, '')), ('N', (N, '')), ('V', (V, ''))], -600, 0, O.CMOT_FLOAT3)
+    MEL.connect_material_property(holo, '', P.MP_BASE_COLOR); MEL.connect_material_property(a, 'A', P.MP_OPACITY_MASK)
+    MEL.connect_material_property(custom('return saturate(M.r * .30 + M.g * .62);', [('M', (b, 'RGB'))], -600, 250, O.CMOT_FLOAT1), '', P.MP_METALLIC); MEL.connect_material_property(custom('return lerp(.5, .33, saturate(M.r + M.g));', [('M', (b, 'RGB'))], -600, 350, O.CMOT_FLOAT1), '', P.MP_ROUGHNESS); MEL.connect_material_property(N, '', P.MP_NORMAL)
+    MEL.recompile_material(m); EAL.save_loaded_asset(m, False)
+    for f in new:
+        k = f[:-4]
+        if k.endswith('_e'): continue
+        q = '/Game/BS/Materials/MI_' + k; mi = EAL.load_asset(q) if EAL.does_asset_exist(q) else TOOLS.create_asset('MI_' + k, '/Game/BS/Materials', unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        MEL.set_material_instance_parent(mi, m); MEL.set_material_instance_texture_parameter_value(mi, 'Art', EAL.load_asset('/Game/BS/Tex/' + k)); MEL.set_material_instance_texture_parameter_value(mi, 'Foil', EAL.load_asset('/Game/BS/Tex/' + k + '_e')); MEL.update_material_instance(mi); EAL.save_loaded_asset(mi, False)
+    d = '/Game/BS/Mesh/Raw_St'; glb(IMP + 'Meshes/Stickers_0.glb', d, False); n = 0
+    for x in assets(d, unreal.StaticMesh):
+        name = x.get_name(); x.set_material(0, m); to = '/Game/BS/Mesh/' + name
+        if EAL.does_asset_exist(to): EAL.delete_asset(to)
+        EAL.save_loaded_asset(x, False); EAL.rename_asset(d + '/' + name, to); n += 1
+    for p in EAL.list_assets(d, True, False): EAL.delete_asset(p)
+    note('sticker patches %d' % n)
+
 @stage('crate')
 def crate():
     """the case that is opened in the store, and the light that comes out of it"""
@@ -650,7 +693,9 @@ def ui():
         for f in new[i:i + 40]:
             t = EAL.load_asset('/Game/BS/UI/' + f[:-4])
             if not t: REP['errors'].append('no picture ' + f); continue
-            t.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7); t.set_editor_property('srgb', True); t.set_editor_property('lod_group', unreal.TextureGroup.TEXTUREGROUP_UI); t.set_editor_property('never_stream', True); EAL.save_loaded_asset(t, False)
+            t.set_editor_property('compression_settings', unreal.TextureCompressionSettings.TC_BC7); t.set_editor_property('srgb', True); t.set_editor_property('lod_group', unreal.TextureGroup.TEXTUREGROUP_UI); t.set_editor_property('never_stream', True)
+            if f.startswith(('st_', 'rank_', 'cinder')): t.set_editor_property('mip_gen_settings', unreal.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE); t.set_editor_property('filter', unreal.TextureFilter.TF_TRILINEAR)
+            EAL.save_loaded_asset(t, False)
         unreal.SystemLibrary.collect_garbage()
 
 @stage('finishes')
@@ -897,6 +942,7 @@ if 'guns' in only or 'arms' in only: guns()
 if 'near' in only: near()
 if 'cases' in only: cases()
 if 'crate' in only: crate()
+if 'stickers' in only: stickers()
 if 'tools' in only: tools()
 if 'mocap' in only: mocap()
 if 'soldiers' in only: soldiers()

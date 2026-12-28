@@ -1,4 +1,6 @@
 #include "BSAssets.h"
+#include "BSFace.h"
+#include "BSGame.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -119,8 +121,8 @@ void UBSAssets::Warm()
 	{
 		const FString N = A.AssetName.ToString(), P = A.PackagePath.ToString();
 		const bool bMesh = P.EndsWith(TEXT("/Mesh")), bMat = P.EndsWith(TEXT("/Materials")), bUi = P.EndsWith(TEXT("/UI"));
-		if (bMesh ? N.StartsWith(TEXT("TP_")) || N.StartsWith(TEXT("FP_")) || N.StartsWith(TEXT("VM_")) || N.StartsWith(TEXT("Case_")) || N == TEXT("P_smoke") || N == TEXT("P_he") || N == TEXT("P_flash") || N == TEXT("P_charge")
-			: bUi ? N.StartsWith(TEXT("ic_")) : bMat ? N.StartsWith(TEXT("MI_Mark")) || N == TEXT("M_Flash") || N == TEXT("M_Fx") || N == TEXT("M_Brass") || N == TEXT("M_Cloud") || N == TEXT("M_Crack") || N == TEXT("M_Finish") : P == TEXT("/Game/BS/Sounds") || P.StartsWith(TEXT("/Game/BS/Soldiers/")))
+		if (bMesh ? N.StartsWith(TEXT("TP_")) || N.StartsWith(TEXT("FP_")) || N.StartsWith(TEXT("VM_")) || N.StartsWith(TEXT("Case_")) || N.StartsWith(TEXT("ST_")) || N == TEXT("P_smoke") || N == TEXT("P_he") || N == TEXT("P_flash") || N == TEXT("P_charge")
+			: bUi ? N.StartsWith(TEXT("ic_")) || N.StartsWith(TEXT("st_")) || N == TEXT("cinder_s") : bMat ? N.StartsWith(TEXT("MI_Mark")) || N.StartsWith(TEXT("MI_st_")) || N == TEXT("M_Flash") || N == TEXT("M_Fx") || N == TEXT("M_Brass") || N == TEXT("M_Cloud") || N == TEXT("M_Crack") || N == TEXT("M_Finish") : P == TEXT("/Game/BS/Sounds") || P.StartsWith(TEXT("/Game/BS/Soldiers/")))
 		{
 			Paths.Add(A.PackageName.ToString());
 		}
@@ -480,6 +482,62 @@ void UBSAssets::Deinitialize()
 	Super::Deinitialize();
 }
 
+void UBSAssets::Stick(UStaticMeshComponent* C, const TArray<FString>& Four, float Far)
+{
+	if (!C || !C->GetOwner()) { return; }
+	const TArray<USceneComponent*> Kids = C->GetAttachChildren();
+	for (int32 J = 0; J < 4; ++J)
+	{
+		const FName Tag(*FString::Printf(TEXT("st%d"), J));
+		UStaticMeshComponent* K = nullptr;
+		for (USceneComponent* Q : Kids) { if (Q && Q->ComponentHasTag(Tag)) { K = Cast<UStaticMeshComponent>(Q); } }
+		const FString Id = Four.IsValidIndex(J) ? Four[J] : FString(), Name = C->GetStaticMesh() && !Id.IsEmpty() ? FString::Printf(TEXT("ST_%s_%d"), *C->GetStaticMesh()->GetName(), J) : FString();
+		UStaticMesh* M = Name.IsEmpty() || !FPackageName::DoesPackageExist(TEXT("/Game/BS/Mesh/") + Name) ? nullptr : Mesh(Name);
+		UMaterialInterface* Paint_ = M && UBSProfile::Find(Id) ? Material(TEXT("MI_") + Id) : nullptr;
+		if (!Paint_) { if (K) { K->SetStaticMesh(nullptr); } continue; }
+		if (!K)
+		{
+			K = NewObject<UStaticMeshComponent>(C->GetOwner());
+			K->ComponentTags.Add(Tag);
+			K->SetupAttachment(C);
+			K->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			K->SetCastShadow(false);
+			K->FirstPersonPrimitiveType = C->FirstPersonPrimitiveType;
+			K->SetOwnerNoSee(C->bOwnerNoSee);
+			if (Far > 0.f) { K->SetCullDistance(Far); }
+			K->RegisterComponent();
+		}
+		K->SetStaticMesh(M);
+		K->SetMaterial(0, Paint_);
+		K->SetVisibility(C->GetVisibleFlag());
+		K->SetHiddenInGame(C->bHiddenInGame);
+	}
+}
+
+const FSlateBrush* UBSAssets::Face(const FString& Pic, const TArray<uint8>& Photo, const FString& Name)
+{
+	if (Pic == TEXT("photo") && Photo.Num())
+	{
+		const uint32 Key = FCrc::MemCrc32(Photo.GetData(), Photo.Num());
+		if (!PhotoBrush.Contains(Key))
+		{
+			// a picture that can't be read is remembered as such, so it is tried once
+			UTexture2D* T = BSFace::Decode(Photo);
+			TSharedPtr<FSlateBrush> B;
+			if (T) { Photos.Add(Key, T); B = MakeShared<FSlateBrush>(); B->SetResourceObject(T); B->ImageSize = FVector2D(1.f, 1.f); B->DrawAs = ESlateBrushDrawType::Image; }
+			PhotoBrush.Add(Key, B);
+		}
+		if (const FSlateBrush* B = PhotoBrush[Key].Get()) { return B; }
+	}
+	static const TCHAR* Badges[] = { TEXT("st_cinder"), TEXT("st_foundry"), TEXT("st_harbor"), TEXT("st_dunes"), TEXT("st_hanok"), TEXT("st_tram"), TEXT("st_eye"), TEXT("st_onetap"), TEXT("st_claw"), TEXT("st_smoke"), TEXT("st_defused"), TEXT("st_ace"), TEXT("st_skull") };
+	return Picture(Pic.StartsWith(TEXT("st_")) && UBSProfile::Find(Pic) ? Pic : FString(Badges[FCrc::StrCrc32(*Name) % UE_ARRAY_COUNT(Badges)]));
+}
+
+const FSlateBrush* UBSAssets::FaceOf(const ABSPlayerState* S)
+{
+	return S ? Face(S->Finish(TEXT("pic")), S->Photo(), S->GetPlayerName()) : nullptr;
+}
+
 const FSlateBrush* UBSAssets::Picture(const FString& Name)
 {
 	if (const TSharedPtr<FSlateBrush>* P = Pictures.Find(Name))
@@ -493,7 +551,7 @@ const FSlateBrush* UBSAssets::Picture(const FString& Name)
 	{
 		B = MakeShared<FSlateBrush>();
 		B->SetResourceObject(T);
-		B->ImageSize = FVector2D(T->GetSizeX(), T->GetSizeY());
+		B->ImageSize = Name.StartsWith(TEXT("st_")) ? FVector2D(1.f, 1.f) : FVector2D(T->GetSizeX(), T->GetSizeY());
 		B->DrawAs = ESlateBrushDrawType::Image;
 	}
 	Pictures.Add(Name, B);

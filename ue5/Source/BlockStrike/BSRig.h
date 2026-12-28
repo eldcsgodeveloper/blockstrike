@@ -28,6 +28,8 @@ public:
 	void Step(float Dt);
 	void Show(bool bOn);
 	void Paint(const FString& Finish);
+	void Stick(const TArray<FString>& Four);
+	TArray<FString> Stuck;
 	void Glove(const FString& Finish);
 	/** Some finishes grow with the kills their owner has in this match. */
 	void Count(int32 Kills);
