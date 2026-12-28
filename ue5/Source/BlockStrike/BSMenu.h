@@ -58,6 +58,8 @@ private:
 	W PageRanked();
 	/** Choosing the picture beside your name. */
 	void Pictures();
+	/** How a match went: where people died, the rounds, and how it ran for everybody. */
+	void Report(const struct FBSReport& R);
 	void Upload();
 	FString FaceWord;
 	const FSlateBrush* MyFace() const;
@@ -141,4 +143,4 @@ private:
 };
 
 /** The line for writing to a friend in the middle of a match. */
-TSharedRef<SWidget> BSQuickTalk(class ABSPlayerController* Pc, TFunction<void()> Close, TSharedPtr<SWidget>& Focus);
+TSharedRef<SWidget> BSQuickTalk(class ABSPlayerController* Pc, TFunction<void()> Close, TSharedPtr<SWidget>& Focus, bool bTeam = false);

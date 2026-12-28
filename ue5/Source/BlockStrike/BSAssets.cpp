@@ -56,6 +56,12 @@ void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Mode"), PlayMode, BSSave::Ini());
 	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Level"), Level, BSSave::Ini());
 	PlayMode = FMath::Clamp(PlayMode, 0, 4);
+	FString When;
+	if (!BSSave::IsTest() && GConfig->GetString(TEXT("BlockStrike"), TEXT("BackAt"), When, BSSave::Ini()) && FDateTime::UtcNow().ToUnixTimestamp() - FCString::Atoi64(*When) < 50 * 60)
+	{
+		GConfig->GetString(TEXT("BlockStrike"), TEXT("Back"), BackTo, BSSave::Ini());
+		GConfig->GetString(TEXT("BlockStrike"), TEXT("BackMap"), BackMap, BSSave::Ini());
+	}
 	if (!FBSMap::Find(MapId) || FBSMap::Find(MapId)->Team == 2)
 	{
 		MapId = TEXT("dunes");
@@ -163,6 +169,31 @@ void UBSAssets::OnNetError(UWorld* World, UNetDriver* Driver, ENetworkFailure::T
 	LastProblem = Type == ENetworkFailure::OutdatedClient || Type == ENetworkFailure::OutdatedServer ? FString(TEXT("You and the host have different versions. Update both games.")) : Text.IsEmpty() ? FString(TEXT("Lost the connection.")) : Text;
 	bInMatch = bLobby = bHosting = false;
 	bHosting = false;
+}
+
+void UBSAssets::WayBack(const FString& Where, const FString& Map_)
+{
+	BackTo = Where;
+	BackMap = Map_;
+	if (BSSave::IsTest()) { return; }
+	GConfig->SetString(TEXT("BlockStrike"), TEXT("Back"), *BackTo, BSSave::Ini());
+	GConfig->SetString(TEXT("BlockStrike"), TEXT("BackMap"), *BackMap, BSSave::Ini());
+	GConfig->SetString(TEXT("BlockStrike"), TEXT("BackAt"), *LexToString(FDateTime::UtcNow().ToUnixTimestamp()), BSSave::Ini());
+	GConfig->Flush(false, BSSave::Ini());
+}
+
+FString UBSAssets::MySeat()
+{
+	if (BSSave::IsTest()) { return TEXT("test"); }
+	FString S;
+	GConfig->GetString(TEXT("BlockStrike"), TEXT("Seat"), S, BSSave::Ini());
+	if (S.Len() != 32)
+	{
+		S = FGuid::NewGuid().ToString();
+		GConfig->SetString(TEXT("BlockStrike"), TEXT("Seat"), *S, BSSave::Ini());
+		GConfig->Flush(false, BSSave::Ini());
+	}
+	return S;
 }
 
 UObject* UBSAssets::Load(const FString& Path)

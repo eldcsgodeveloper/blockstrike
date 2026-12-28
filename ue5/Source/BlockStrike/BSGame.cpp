@@ -29,6 +29,8 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
@@ -394,8 +396,191 @@ void ABSGameMode::BeginPlay()
 
 void ABSGameMode::PostLogin(APlayerController* New)
 {
+	ABSPlayerController* Pc = Cast<ABSPlayerController>(New);
+	if (Pc && !Pc->Seat.IsEmpty() && IsMatch())
+	{
+		// his old connection may not know yet that it is dead
+		for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It)
+		{
+			if (*It == Pc || It->Seat != Pc->Seat || It->IsLocalController()) { continue; }
+			Keep(*It);
+			if (UNetConnection* C = Cast<UNetConnection>(It->Player)) { C->Close(); }
+		}
+		Pc->bBack = Seats.Contains(Pc->Seat);
+	}
 	Super::PostLogin(New);
 	if (ABSPlayerState* S = New ? New->GetPlayerState<ABSPlayerState>() : nullptr) { S->bHost = New->IsLocalController(); }
+}
+
+FString ABSGameMode::InitNewPlayer(APlayerController* New, const FUniqueNetIdRepl& Id, const FString& Options, const FString& Portal)
+{
+	if (ABSPlayerController* Pc = Cast<ABSPlayerController>(New)) { Pc->Seat = UGameplayStatics::ParseOption(Options, TEXT("bsseat")).Left(40); }
+	return Super::InitNewPlayer(New, Id, Options, Portal);
+}
+
+/** A match is going on that somebody can leave and come back to. */
+bool ABSGameMode::IsMatch() const
+{
+	const ABSGameState* S = Gs();
+	return S && bOpen && !bEmpty && S->Phase != EBSPhase::Lobby && !GetWorld()->bIsTearingDown;
+}
+
+void ABSGameMode::Keep(ABSPlayerController* Who)
+{
+	ABSPlayerState* S = Who ? Who->GetPlayerState<ABSPlayerState>() : nullptr;
+	if (!S || Who->bKept || Who->IsLocalController() || !IsMatch() || S->Team > 1) { return; }
+	Who->bKept = true;
+	FSeat Sit;
+	Sit.Name = S->GetPlayerName(); Sit.Team = S->Team; Sit.Kills = S->Kills; Sit.Deaths = S->Deaths;
+	FBSReport::FMan& M = Rep.Man(Who->Seat.IsEmpty() ? Sit.Name : Who->Seat);
+	M.Name = Sit.Name; M.Team = Sit.Team; M.Kills = Sit.Kills; M.Deaths = Sit.Deaths;
+	if (Gs()->Phase != EBSPhase::Done)
+	{
+		++M.Drops;
+		Say(FString(), 255, Sit.Name + TEXT(" has dropped out"), true, false);
+	}
+	ABSCharacter* Body = Cast<ABSCharacter>(Who->GetPawn());
+	if (Mode != EBSMode::Free && Gs()->Phase != EBSPhase::Done)
+	{
+		if (ABSBot* Bot = SpawnBot(Sit.Team, Count(Sit.Team, false)))
+		{
+			Sit.Bot = Bot;
+			if (Body && !Body->bDead)
+			{
+				// the same man goes on, with somebody else inside
+				const FRotator Look = Who->GetControlRotation();
+				Body->WantFire(false);
+				Body->bWantUse = false;
+				Body->BotSpread = 0.f;
+				Who->UnPossess();
+				Body->SetAutonomousProxy(false);
+				Bot->Possess(Body);
+				Bot->SetControlRotation(Look);
+				Bot->Brief(FMath::RandHelper(PerSide > 0 ? PerSide : 4));
+				Bot->Onward();
+			}
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("Scarline: seat kept for %s, team %d, %d-%d, bot %d, body %d"), *Sit.Name, Sit.Team, Sit.Kills, Sit.Deaths, Sit.Bot.IsValid() ? 1 : 0, Body && !Body->bDead ? 1 : 0);
+	if (!Who->Seat.IsEmpty()) { Seats.Add(Who->Seat, Sit); }
+}
+
+bool ABSGameMode::TakeSeat(ABSPlayerController* Who)
+{
+	ABSPlayerState* S = Who->GetPlayerState<ABSPlayerState>();
+	FSeat Sit;
+	if (!S || !Seats.RemoveAndCopyValue(Who->Seat, Sit)) { return false; }
+	S->Kills = Sit.Kills;
+	S->Deaths = Sit.Deaths;
+	Say(FString(), 255, Sit.Name + TEXT(" is back"), true, false);
+	ABSBot* Bot = Sit.Bot.Get();
+	const ABSPlayerState* Bs = Bot ? Bot->GetPlayerState<ABSPlayerState>() : nullptr;
+	ABSCharacter* Body = Bot ? Cast<ABSCharacter>(Bot->GetPawn()) : nullptr;
+	UE_LOG(LogTemp, Display, TEXT("Scarline: seat given back to %s, team %d, %d-%d, bot %d, body %d"), *Sit.Name, Bs ? Bs->Team : Sit.Team, Sit.Kills, Sit.Deaths, Bs ? 1 : 0, Body && !Body->bDead ? 1 : 0);
+	if (!Bs)
+	{
+		// his bot has made room for somebody else, or there was none
+		GiveTeam(S, Mode == EBSMode::Free ? -1 : int32(Sit.Team));
+		return Mode != EBSMode::Free && Gs()->Phase != EBSPhase::Freeze;
+	}
+	S->Team = Bs->Team;
+	if (Body && !Body->bDead)
+	{
+		const FRotator Look = Bot->GetControlRotation();
+		Bot->UnPossess();
+		Body->WantFire(false);
+		Body->bWantUse = false;
+		Body->BotSpread = 0.f;
+		Who->Possess(Body);
+		Who->ClientSetRotation(Look, true);
+		Who->SetControlRotation(Look);
+		Bot->Destroy();
+		return true;
+	}
+	Bot->Destroy();
+	return Gs()->Phase != EBSPhase::Freeze;
+}
+
+void ABSGameMode::Say(const FString& Who, uint8 Team, const FString& Text, bool bAll, bool bDead)
+{
+	for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It)
+	{
+		const ABSPlayerState* P = It->GetPlayerState<ABSPlayerState>();
+		if (P && !It->bKept && (bAll || P->Team == Team)) { It->ClientHear(Who, Team, Text, bAll, bDead); }
+	}
+}
+
+void ABSGameMode::Point(ABSPlayerController* Who, uint8 Kind, const FVector& At)
+{
+	const ABSPlayerState* S = Who->GetPlayerState<ABSPlayerState>();
+	const ABSGameState* G = Gs();
+	if (!S || S->Team > 1 || Mode == EBSMode::Free || !IsMatch()) { return; }
+	for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It)
+	{
+		const ABSPlayerState* P = It->GetPlayerState<ABSPlayerState>();
+		if (P && P->Team == S->Team) { It->ClientPing(S->GetPlayerName(), Kind, At); }
+	}
+	if (Kind == BSPoint::Enemy) { CallAt[S->Team] = At; CallT[S->Team] = GetWorld()->GetTimeSeconds(); }
+	if (Kind != BSPoint::Go && Kind != BSPoint::Wait && Kind != BSPoint::Help) { return; }
+	TArray<ABSBot*> L;
+	for (TActorIterator<ABSBot> It(GetWorld()); It; ++It)
+	{
+		const ABSCharacter* C = Cast<ABSCharacter>(It->GetPawn());
+		if (C && !C->bDead && C->Team == S->Team) { L.Add(*It); }
+	}
+	const FVector To = Kind == BSPoint::Wait ? FVector(Who->GetPawn() ? Who->GetPawn()->GetActorLocation() : At) : At;
+	L.Sort([To](const ABSBot& A, const ABSBot& B) { return FVector::DistSquared(A.GetPawn()->GetActorLocation(), To) < FVector::DistSquared(B.GetPawn()->GetActorLocation(), To); });
+	// attackers all go to a site they are sent to; otherwise the two who are nearest
+	const bool bAllGo = Kind == BSPoint::Wait || (Kind == BSPoint::Go && S->Team == 0 && G->SiteAt(At, 1200.f) >= 0);
+	int32 N = 0;
+	FString First;
+	for (ABSBot* B : L)
+	{
+		if (N >= (bAllGo ? 9 : 2)) { break; }
+		if (!B->Asked(Kind, At, To)) { continue; }
+		if (!N++ && B->PlayerState) { First = B->PlayerState->GetPlayerName(); }
+	}
+	UE_LOG(LogTemp, Display, TEXT("Scarline: %s points, kind %d, %d bots answer"), *S->GetPlayerName(), Kind, N);
+	if (N)
+	{
+		const int32 Si = G->SiteAt(At, 1200.f);
+		Say(First, S->Team, Kind == BSPoint::Wait ? FString(TEXT("Waiting")) : Kind == BSPoint::Help ? FString(TEXT("Coming")) : Si < 0 ? FString(TEXT("On my way")) : FString(TEXT("Going ")) + (Si ? TEXT("B") : TEXT("A")), false, false);
+	}
+}
+
+/** The match is over, or the host closes it: written down here and sent to everybody. */
+void ABSGameMode::Report(bool bWhole)
+{
+	const ABSGameState* S = Gs();
+	if (Rep.Map.IsEmpty() || !S || Mode == EBSMode::Kill || (!bWhole && !Rep.Rounds.Num())) { return; }
+	Rep.At = FDateTime::UtcNow().ToUnixTimestamp();
+	Rep.Secs = S->Clock() - RepFrom;
+	Rep.T = S->ScoreT; Rep.CT = S->ScoreCT;
+	Rep.bWhole = bWhole;
+	for (const APlayerState* P : S->PlayerArray)
+	{
+		const ABSPlayerState* B = Cast<ABSPlayerState>(P);
+		if (!B || B->Team > 1) { continue; }
+		const ABSPlayerController* Pc = Cast<ABSPlayerController>(B->GetOwningController());
+		if (Pc && Pc->bKept) { continue; }
+		FBSReport::FMan& M = Rep.Man(Pc && !Pc->Seat.IsEmpty() ? Pc->Seat : B->GetPlayerName());
+		M.Name = B->GetPlayerName(); M.Team = B->Team; M.bBot = B->IsABot(); M.Kills = B->Kills; M.Deaths = B->Deaths;
+	}
+	UE_LOG(LogTemp, Display, TEXT("Scarline: report\n%s"), *Rep.Words());
+	if (UBSReports* R = UBSReports::Get(this)) { R->Keep(Rep); }
+	if (bWhole)
+	{
+		const TArray<uint32> P = Rep.Pack();
+		UE_LOG(LogTemp, Display, TEXT("Scarline: report packed, %d numbers"), P.Num());
+		for (TActorIterator<ABSPlayerController> It(GetWorld()); It && P.Num(); ++It) { if (!It->IsLocalController() && !It->bKept) { It->ClientReport(P); } }
+	}
+	Rep = FBSReport();
+}
+
+void ABSGameMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Report(false);
+	Super::EndPlay(Reason);
 }
 
 void ABSGameMode::Plan(const FString& InMap, int32 InMode, int32 InLevel)
@@ -516,7 +701,7 @@ int32 ABSGameMode::Alive(uint8 Team) const
 	return N;
 }
 
-void ABSGameMode::GiveTeam(ABSPlayerState* S)
+void ABSGameMode::GiveTeam(ABSPlayerState* S, int32 Want)
 {
 	if (Mode == EBSMode::Kill)
 	{
@@ -539,6 +724,7 @@ void ABSGameMode::GiveTeam(ABSPlayerState* S)
 	}
 	const int32 A = Count(0, false) - Count(0, true), B = Count(1, false) - Count(1, true);
 	S->Team = bRivals ? Home : B < A ? 1 : A < B ? 0 : uint8(FMath::RandRange(0, 1)); // against the rivals everybody is on one side
+	if (Want >= 0 && Count(uint8(Want), false) - Count(uint8(Want), true) < PerSide) { S->Team = uint8(Want); }
 	if (Count(S->Team, false) <= PerSide)
 	{
 		return;
@@ -569,6 +755,7 @@ void ABSGameMode::GiveTeam(ABSPlayerState* S)
 
 void ABSGameMode::Logout(AController* Exiting)
 {
+	Keep(Cast<ABSPlayerController>(Exiting));
 	if (const ABSCharacter* Pw = Exiting ? Cast<ABSCharacter>(Exiting->GetPawn()) : nullptr)
 	{
 		if (Pw->bHasBomb && !GetWorld()->bIsTearingDown)
@@ -796,7 +983,9 @@ void ABSGameMode::RestartPlayer(AController* NewPlayer)
 		{
 			S->SetPlayerName(Short.Left(16));
 		}
-		GiveTeam(S);
+		ABSPlayerController* Own = Cast<ABSPlayerController>(NewPlayer);
+		if (Own && Own->bBack) { Own->bBack = false; if (TakeSeat(Own)) { return; } }
+		if (S->Team == 255) { GiveTeam(S); }
 	}
 	// people who arrive in the middle of a round watch until the next one
 	if (!bOpen || (bNew && Mode == EBSMode::Bomb && Gs()->Phase != EBSPhase::Freeze))
@@ -912,6 +1101,15 @@ void ABSGameMode::StartRound()
 	}
 	FillBots();
 	++S->Round;
+	if (S->Round == 1)
+	{
+		Rep = FBSReport();
+		RepFrom = S->Clock();
+		Rep.Map = MapId;
+		Rep.Kind = bRanked ? TEXT("Ranked") : bRivals ? TEXT("Rivals") : TEXT("Casual");
+		GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Rep.Version, GGameIni);
+	}
+	PlantedAt = 0.f;
 	S->Phase = EBSPhase::Freeze;
 	const bool bToss = S->Round == 1 && !Soak();
 	S->CoinAt = bToss ? S->Clock() : 0.f;
@@ -1106,6 +1304,11 @@ void ABSGameMode::EndRound(uint8 Winner, const FString& Why)
 	if (const UBSAssets* Tst = UBSAssets::Get(this)) { if (Tst->bDuel) { S->ScoreT = S->ScoreCT = 0; } }
 	uint8& Sc = Winner == 1 ? S->ScoreCT : S->ScoreT;
 	++Sc;
+	{
+		FBSReport::FRound& R = Rep.Rounds.AddDefaulted_GetRef();
+		R.Won = Winner; R.Why = Why; R.Secs = S->Clock() - LiveAt; R.Planted = PlantedAt;
+		R.Site = S->Bomb && PlantedAt > 0.f ? S->SiteAt(S->Bomb->GetActorLocation(), 1200.f) : -1;
+	}
 	S->Phase = EBSPhase::Over;
 	S->EndsAt = S->Clock() + AfterT;
 	S->MultiSay(Winner == 1 ? TEXT("Counter-Terrorists win") : TEXT("Terrorists win"), Why, Winner == 1 ? 2 : 1, FString());
@@ -1197,6 +1400,7 @@ void ABSGameMode::TickUse(float Dt)
 				if (S->Bomb)
 				{
 					S->Phase = EBSPhase::Planted;
+					PlantedAt = Now - LiveAt;
 					UE_LOG(LogTemp, Display, TEXT("Block Strike: planted %.0f s in"), Now - LiveAt);
 					S->EndsAt = Now + FuseT;
 					S->Bomb->bPlanted = true;
@@ -1291,6 +1495,20 @@ void ABSGameMode::Tick(float Dt)
 	}
 	if (Soak()) { Guard(Dt); }
 	const float Now = S->Clock();
+	if (Rep.Map.Len() && (NextPing -= Dt) <= 0.f)
+	{
+		NextPing = 1.f;
+		for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It)
+		{
+			if (It->IsLocalController() || !It->PlayerState || It->bKept) { continue; }
+			FBSReport::FMan& M = Rep.Man(It->Seat.IsEmpty() ? It->PlayerState->GetPlayerName() : It->Seat);
+			const float Ms = It->PlayerState->GetPingInMilliseconds();
+			if (Ms <= 0.f || Ms > 5000.f) { continue; }
+			M.Ping = (M.Ping * M.PingN + Ms) / (M.PingN + 1);
+			++M.PingN;
+			M.PingMax = FMath::Max(M.PingMax, Ms);
+		}
+	}
 	for (APlayerState* P : S->PlayerArray)
 	{
 		if (ABSPlayerState* B = Cast<ABSPlayerState>(P))
@@ -1449,6 +1667,7 @@ void ABSGameMode::Tick(float Dt)
 			S->MultiSay(Won ? TEXT("Counter-Terrorists win the match") : TEXT("Terrorists win the match"), FString::Printf(TEXT("%d : %d"), FMath::Max(S->ScoreT, S->ScoreCT), FMath::Min(S->ScoreT, S->ScoreCT)), Won ? 2 : 1, FString());
 			S->MultiEnd(Won);
 			Results(Won, true);
+			Report(true);
 			if (bRivals)
 			{
 				++(Won == Home ? Rivals.Won : Rivals.Lost);
@@ -1539,6 +1758,7 @@ void ABSGameMode::SwapSides()
 	ABSGameState* S = Gs();
 	Swap(S->ScoreT, S->ScoreCT);
 	Home ^= 1;
+	for (auto& Q : Seats) { Q.Value.Team ^= 1; }
 	for (APlayerState* P : S->PlayerArray)
 	{
 		if (ABSPlayerState* B = Cast<ABSPlayerState>(P))
@@ -1554,6 +1774,7 @@ void ABSGameMode::ResetScores()
 {
 	ABSGameState* S = Gs();
 	S->ScoreT = S->ScoreCT = 0;
+	Seats.Reset();
 	for (APlayerState* P : S->PlayerArray)
 	{
 		if (ABSPlayerState* B = Cast<ABSPlayerState>(P))
@@ -1577,6 +1798,13 @@ void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead, int
 	{
 		if (IsStudied(By)) { Rivals.SawKill(*Map, By->Team, By->GetActorLocation()); if (Cast<ABSBot>(Vc)) { Rivals.SawFell(*Map, Victim->Team, Victim->GetActorLocation()); } }
 		if (IsStudied(Victim) && Cast<ABSBot>(By->GetController())) { Rivals.SawDid(*Map, By->Team, By->GetActorLocation()); }
+	}
+	if (Rep.Map.Len() && By && By != Victim && Rep.Deaths.Num() < 600)
+	{
+		FBSReport::FDeath& D = Rep.Deaths.AddDefaulted_GetRef();
+		D.X = float(Victim->GetActorLocation().X); D.Y = float(Victim->GetActorLocation().Y); D.Kx = float(By->GetActorLocation().X); D.Ky = float(By->GetActorLocation().Y);
+		D.Team = Victim->Team; D.Gun = uint8(Gun); D.Round = Gs()->Round; D.T = Gs()->Clock() - LiveAt;
+		D.Bits = uint8((bHead ? 1 : 0) | (Cast<ABSPlayerController>(Vc) ? 2 : 0) | (Cast<ABSPlayerController>(By->GetController()) ? 4 : 0));
 	}
 	if (const ABSBot* Kb = By ? Cast<ABSBot>(By->GetController()) : nullptr) { ++Duel[Kb->bOld ? 1 : 0]; }
 	if (Ks && Ks != Vs)
@@ -1869,6 +2097,7 @@ void ABSPlayerController::BeginPlay()
 			}
 		}
 		ToggleMenu(!(As && As->bInMatch));
+		if (UBSReports* R = UBSReports::Get(this)) { R->Doing(As && As->bInMatch ? TEXT("alone, ") + As->MapId : FString(TEXT("menu"))); }
 		if (As && !As->bInMatch && !As->bLobby && (!bShots || (As->bOpening && As->Tour >= 0))) { BSIntro::Begin(this); }
 		UBSOnline* On = UBSOnline::Get(this);
 		if (As && As->bHosting && On)
@@ -1958,7 +2187,155 @@ void ABSPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void ABSPlayerController::QuickTalk(bool bOpen)
+void ABSPlayerController::PawnLeavingGame()
+{
+	if (ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>()) { Gm->Keep(this); }
+	ABSCharacter* C = Cast<ABSCharacter>(GetPawn());
+	if (C && C->bDead) { UnPossess(); return; } // the body stays where it fell
+	Super::PawnLeavingGame();
+}
+
+void ABSPlayerController::ServerSay_Implementation(const FString& Text, bool bAll)
+{
+	ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>();
+	const ABSPlayerState* S = GetPlayerState<ABSPlayerState>();
+	const float Now = GetWorld()->GetTimeSeconds();
+	SayLeft = FMath::Min(5.f, SayLeft + (Now - SayT) * 0.7f);
+	SayT = Now;
+	FString T;
+	for (const TCHAR C : Text.Left(120)) { T.AppendChar(C < 32 ? TEXT(' ') : C); }
+	T.TrimStartAndEndInline();
+	if (!Gm || !S || T.IsEmpty() || SayLeft < 1.f) { return; }
+	SayLeft -= 1.f;
+	Gm->Say(S->GetPlayerName(), S->Team, T, bAll || Gm->Mode == EBSMode::Free, !S->bAlive && Gm->Mode == EBSMode::Bomb);
+}
+
+void ABSPlayerController::ClientHear_Implementation(const FString& Who, uint8 Team, const FString& Text, bool bAll, bool bDead)
+{
+	Heard.Add({ Who.Left(24), Text.Left(120), Team, bAll, bDead, float(GetWorld()->GetTimeSeconds()) });
+	if (Heard.Num() > 8) { Heard.RemoveAt(0); }
+	if (NetRole_) { UE_LOG(LogTemp, Display, TEXT("Scarline: heard %s: %s"), *Who, *Text); }
+	if (UBSAssets* As = UBSAssets::Get(this)) { As->Play(this, TEXT("ui_click"), FVector::ZeroVector, 0.35f, true); }
+}
+
+void ABSPlayerController::ServerPing_Implementation(uint8 Kind, FVector_NetQuantize At)
+{
+	ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>();
+	const float Now = GetWorld()->GetTimeSeconds();
+	PingLeft = FMath::Min(6.f, PingLeft + (Now - PingT) * 0.8f);
+	PingT = Now;
+	if (!Gm || Kind >= BSPoint::Num || PingLeft < 1.f || FVector(At).ContainsNaN()) { return; }
+	PingLeft -= 1.f;
+	Gm->Point(this, Kind, At);
+}
+
+void ABSPlayerController::ClientPing_Implementation(const FString& Who, uint8 Kind, FVector_NetQuantize At)
+{
+	Marks.RemoveAll([&](const FPoint& P) { return P.Who == Who; }); // one for each man
+	Marks.Add({ Who.Left(24), Kind, At, float(GetWorld()->GetTimeSeconds()) });
+	if (NetRole_) { UE_LOG(LogTemp, Display, TEXT("Scarline: %s points, kind %d at %s"), *Who, Kind, *FVector(At).ToCompactString()); }
+	if (UBSAssets* As = UBSAssets::Get(this)) { As->Play(this, Kind == BSPoint::Enemy ? TEXT("ui_equip") : TEXT("ui_switch"), FVector::ZeroVector, 0.7f, true); }
+}
+
+void ABSPlayerController::ServerHow_Implementation(const FBSHow& How)
+{
+	ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>();
+	if (!Gm || Gm->Rep.Map.IsEmpty() || !PlayerState) { return; }
+	FBSReport::FMan& M = Gm->Rep.Man(Seat.IsEmpty() ? PlayerState->GetPlayerName() : Seat);
+	M.Pc = How.Pc.Left(80); M.Fps = How.Fps; M.Low = How.Low; M.Worst = How.Worst; M.Hitches = How.Hitches; M.Stalls = How.Stalls; M.Crashes = How.Crashes;
+}
+
+void ABSPlayerController::ClientReport_Implementation(const TArray<uint32>& P)
+{
+	FBSReport R;
+	const bool bGood = R.Unpack(P);
+	if (NetRole_) { UE_LOG(LogTemp, Display, TEXT("Scarline: report came, %d: %s, %d rounds, %d deaths, %d men"), bGood ? 1 : 0, *R.Map, R.Rounds.Num(), R.Deaths.Num(), R.Men.Num()); }
+	R.At = FDateTime::UtcNow().ToUnixTimestamp();
+	if (UBSReports* K = bGood ? UBSReports::Get(this) : nullptr) { K->Keep(R); }
+}
+
+/** How this PC gets on with the match, and whether the host is still there. */
+void ABSPlayerController::TickHow(float Dt)
+{
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	UBSReports* R = UBSReports::Get(this);
+	const UNetDriver* D = GetNetMode() == NM_Client ? GetWorld()->GetNetDriver() : nullptr;
+	Quiet = D && D->ServerConnection ? float(FPlatformTime::Seconds() - D->ServerConnection->LastReceiveRealtime) : 0.f;
+	if (!Gs || !R) { return; }
+	const bool bOn = Gs->Phase == EBSPhase::Live || Gs->Phase == EBSPhase::Planted;
+	if (bOn && Curtain < 0.f) { R->Frame(float(FApp::GetDeltaTime())); }
+	if (Quiet > 1.f && !bStall) { ++R->Stalls; }
+	bStall = Quiet > 1.f;
+	if (uint8(Gs->Phase) == HowPhase) { return; }
+	HowPhase = uint8(Gs->Phase);
+	if (Gs->Phase == EBSPhase::Freeze && Gs->Round <= 1) { R->Fresh(); }
+	if (Gs->Phase == EBSPhase::Over) { ServerHow(R->How()); }
+}
+
+uint8 ABSPlayerController::Aimed(FVector& At) const
+{
+	FVector Eye;
+	FRotator Look_;
+	GetPlayerViewPoint(Eye, Look_);
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const ABSPlayerState* S = GetPlayerState<ABSPlayerState>();
+	const FVector Dir = Look_.Vector();
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(BSPoint), true);
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { Q.AddIgnoredActor(*It); }
+	FHitResult H;
+	At = GetWorld()->LineTraceSingleByChannel(H, Eye, Eye + Dir * 20000.f, ECC_Visibility, Q) ? FVector(H.ImpactPoint) : Eye + Dir * 20000.f;
+	const float Far = float(FVector::Dist(Eye, At));
+	// an enemy in the sights, and really to be seen: not one behind smoke
+	float Best = 0.03f;
+	uint8 Kind = BSPoint::Look;
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->bDead || !S || It->Team == S->Team) { continue; }
+		const FVector To = It->GetActorLocation() + FVector(0.f, 0.f, 40.f) - Eye;
+		const float D = float(To.Size()), Off = float((To - Dir * (To | Dir)).Size()) / FMath::Max(1.f, D);
+		if ((To | Dir) > 0.f && D < Far + 120.f && Off < FMath::Max(Best, 60.f / FMath::Max(D, 1.f)) && !ABSSmoke::Hides(GetWorld(), Eye, Eye + To)) { Best = Off; Kind = BSPoint::Enemy; At = It->GetActorLocation(); }
+	}
+	if (Kind == BSPoint::Look && Gs && Gs->Bomb && FVector::Dist(Gs->Bomb->GetActorLocation(), At) < 160.f) { Kind = BSPoint::TheBomb; At = Gs->Bomb->GetActorLocation(); }
+	return Kind;
+}
+
+/** The middle mouse button: a tap points at what is in the sights, a second tap says enemy, holding it opens the wheel. */
+void ABSPlayerController::TickPing()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	if (bMenu || Quick.IsValid() || !Gs || Gs->Mode == EBSMode::Free) { bWheel = false; PressT = -9.f; return; }
+	if (WasInputKeyJustPressed(EKeys::MiddleMouseButton)) { PressT = Now; PressKind = Aimed(PressAt); WheelAt = FVector2D::ZeroVector; }
+	if (PressT < 0.f) { return; }
+	if (IsInputKeyDown(EKeys::MiddleMouseButton))
+	{
+		if (Now - PressT > 0.18f)
+		{
+			bWheel = true;
+			float Dx = 0.f, Dy = 0.f;
+			GetInputMouseDelta(Dx, Dy);
+			WheelAt += FVector2D(Dx, Dy);
+			if (WheelAt.Size() > 90.0) { WheelAt *= 90.0 / WheelAt.Size(); }
+		}
+		return;
+	}
+	if (bWheel)
+	{
+		static const uint8 Kinds[] = { BSPoint::Enemy, BSPoint::Go, BSPoint::Wait, BSPoint::Help };
+		const int32 K = WheelPick();
+		if (K >= 0) { ServerPing(Kinds[K], Kinds[K] == BSPoint::Help && GetPawn() ? GetPawn()->GetActorLocation() : PressAt); }
+	}
+	else
+	{
+		const bool bTwice = Now - TapT < 0.4f;
+		ServerPing(bTwice ? uint8(BSPoint::Enemy) : PressKind, PressAt);
+		TapT = bTwice ? -9.f : Now;
+	}
+	bWheel = false;
+	PressT = -9.f;
+}
+
+void ABSPlayerController::QuickTalk(bool bOpen, bool bTeam)
 {
 	if (!GEngine || !GEngine->GameViewport) { return; }
 	if (Quick.IsValid()) { GEngine->GameViewport->RemoveViewportWidgetContent(Quick.ToSharedRef()); Quick.Reset(); }
@@ -1968,7 +2345,7 @@ void ABSPlayerController::QuickTalk(bool bOpen)
 		TWeakObjectPtr<ABSPlayerController> Weak = this;
 		TSharedPtr<SWidget> Focus;
 		// closed on the next frame: the box is still busy with the key that closes it
-		Quick = BSQuickTalk(this, [Weak]() { FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak](float) { if (Weak.IsValid() && Weak->Quick.IsValid()) { Weak->QuickTalk(false); } return false; })); }, Focus);
+		Quick = BSQuickTalk(this, [Weak]() { FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak](float) { if (Weak.IsValid() && Weak->Quick.IsValid()) { Weak->QuickTalk(false); } return false; })); }, Focus, bTeam);
 		GEngine->GameViewport->AddViewportWidgetContent(Quick.ToSharedRef(), 9);
 		FInputModeUIOnly Mode;
 		Mode.SetWidgetToFocus(Focus);
@@ -2086,6 +2463,10 @@ void ABSPlayerController::TickLobby()
 	}
 	bInLobby = bNow;
 	As->bInMatch = !bNow;
+	if (GetNetMode() == NM_Client) { As->WayBack(bNow ? FString() : As->Went, Gs->MapId); }
+	Heard.Reset();
+	Marks.Reset();
+	if (UBSReports* R = UBSReports::Get(this)) { R->Doing(bNow ? FString(TEXT("lobby")) : TEXT("online, ") + Gs->MapId); }
 	As->LastProblem.Empty();
 	if (bNow) { As->MenuTab = 0; Known.Reset(); Watched.Reset(); LensT = 0.f; }
 	else { Curtain = 0.f; if (PlayerCameraManager) { PlayerCameraManager->SetManualCameraFade(1.f, FLinearColor::Black, false); } }
@@ -2453,7 +2834,7 @@ void ABSPlayerController::Spectate(float Dt)
 void ABSPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
-	if (IsLocalController()) { TickLobby(); }
+	if (IsLocalController()) { TickLobby(); TickHow(Dt); }
 	if (UBSAssets* Lib = Curtain < 0.f && IsLocalController() ? UBSAssets::Get(this) : nullptr; Lib && !Lib->bIntroOn)
 	{
 		Lib->WarmStep(0.f); // one thing a frame: the menu, and finishes of men who join
@@ -2582,6 +2963,8 @@ void ABSPlayerController::PlayerTick(float Dt)
 	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
 	bScores = !bMenu && IsInputKeyDown(EKeys::Tab);
 	if (!bMenu && !Quick.IsValid() && WasInputKeyJustPressed(EKeys::Y)) { QuickTalk(true); return; }
+	if (!bMenu && !Quick.IsValid() && (WasInputKeyJustPressed(EKeys::T) || WasInputKeyJustPressed(EKeys::Enter))) { QuickTalk(true, true); return; }
+	TickPing();
 	if (!bMenu && WasInputKeyJustPressed(EKeys::M))
 	{
 		if (const ABSPlayerState* S = GetPlayerState<ABSPlayerState>())
@@ -2633,6 +3016,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 	}
 	float Dx = 0.f, Dy = 0.f;
 	GetInputMouseDelta(Dx, Dy);
+	if (bWheel) { Dx = Dy = 0.f; }
 	FRotator R = GetControlRotation();
 	const float Slow = Me->Scope == 1 ? 0.45f * ScopeSens : Me->Scope == 2 ? 0.18f * ScopeSens : 1.f;
 	const float Turn = 0.126f * Sens * Slow; // degrees for one mouse count
@@ -2748,13 +3132,15 @@ void ABSPlayerController::TickNet(float Dt)
 {
 	const TCHAR* Who = NetRole_ == 1 ? TEXT("host") : TEXT("friend");
 	ShotT += Dt;
+	static bool bDropped = false;
 	if (NetRole_ == 2 && GetNetMode() == NM_Standalone)
 	{
-		if (ShotT > 20.f)
+		if (ShotT > (bDropped ? 6.f : 20.f))
 		{
 			ShotT = -100.f;
 			UE_LOG(LogTemp, Display, TEXT("Block Strike: net friend joins"));
-			ClientTravel(TEXT("127.0.0.1"), TRAVEL_Absolute);
+			if (UBSAssets* As_ = UBSAssets::Get(this)) { As_->bLobby = true; As_->Went = TEXT("127.0.0.1"); }
+			ClientTravel(TEXT("127.0.0.1?bsseat=") + UBSAssets::MySeat(), TRAVEL_Absolute);
 		}
 		return;
 	}
@@ -2796,15 +3182,40 @@ void ABSPlayerController::TickNet(float Dt)
 		return;
 	}
 	if (LobT > 0.f) { LobT = 0.f; bShot = false; ++Lobbies; UE_LOG(LogTemp, Display, TEXT("Block Strike: net %s, match %d begins"), Who, Lobbies); }
-	if (NetRole_ == 1 && Lobbies == 1 && ShotT > 70.f && HasAuthority())
+	if (NetRole_ == 1 && Lobbies == 1 && ShotT > 95.f && HasAuthority())
 	{
 		// the last screen, cut short: both must land in the lobby again
 		ABSGameState* Mine = GetWorld()->GetGameState<ABSGameState>();
-		Mine->Phase = EBSPhase::Done;
-		Mine->EndsAt = Mine->Clock() + 2.f;
+		Mine->ScoreCT = ToWin;
+		Mine->Phase = EBSPhase::Over;
+		Mine->EndsAt = Mine->Clock();
 		ShotT = -20.f;
 	}
 	const float T = ShotT;
+	if (NetRole_ == 2 && Lobbies == 1 && !bDropped && T > 34.f && Me && !Me->bDead)
+	{
+		// his line goes dead in the middle of a round; a moment later he comes back
+		bDropped = true;
+		UBSAssets* As_ = UBSAssets::Get(this);
+		UE_LOG(LogTemp, Display, TEXT("Scarline: net friend drops out, %d-%d, way back %s"), Ps->Kills, Ps->Deaths, *As_->BackTo);
+		As_->bInMatch = false;
+		UGameplayStatics::OpenLevel(this, TEXT("/Game/BS/Maps/Arena"));
+		return;
+	}
+	const float Beat = FMath::Fmod(T, 9.f);
+	if (T > 9.f && Beat > 4.f && Beat < 4.f + Dt * 1.01f && Gs->Mode == EBSMode::Bomb)
+	{
+		// something to say and something to point at, before every picture
+		const int32 K = FMath::FloorToInt32(T / 9.f);
+		const FVector2D B = Gs->Map()->Sites.Num() > 1 ? Gs->Map()->Sites[K & 1].At : FVector2D(3000.f, 3000.f);
+		FVector At(B.X, B.Y, 20.f);
+		const uint8 Kind = uint8(1 + K % 4);
+		if (K % 3 == 0) { Aimed(At); }
+		ServerPing(Kind, At);
+		ServerSay(FString::Printf(TEXT("%s, line %d"), K & 1 ? TEXT("Two at the back door") : TEXT("Smoke first, then we go"), K), K % 3 == 1);
+	}
+	bWheel = T > 48.f && T < 53.f;
+	WheelAt = FVector2D(40.0, 6.0);
 	if (!Me || Me->bDead)
 	{
 		Spectate(Dt);
@@ -2858,7 +3269,7 @@ void ABSPlayerController::TickNet(float Dt)
 	}
 	if (T > 14.f + ShotN * 9.f && ShotN < 9)
 	{
-		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("net_%s_%d.png"), Who, ShotN), true, false);
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("net_%s_%s%d.png"), Who, bDropped ? TEXT("b") : TEXT(""), ShotN), true, false);
 		++ShotN;
 	}
 	if (Lobbies >= 2 && T > (NetRole_ == 1 ? 26.f : 18.f))
@@ -2889,7 +3300,7 @@ void ABSPlayerController::TickPages()
 		}
 		return;
 	}
-	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("ranked"), TEXT("rivals"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:8"), TEXT("faces"), TEXT("place:ak"), TEXT("place:deagle"), TEXT("store:stickers1"), TEXT("look:st_young"), TEXT("store:lucid"), TEXT("look:lu_ak_deep"), TEXT("look:lu_awp_eyes"), TEXT("look:lu_m4_clock"), TEXT("look:lu_ke_eyes"), TEXT("look:lu_dg_mirror"), TEXT("look:lu_ak_home"), TEXT("look:lu_m4_coin"), TEXT("look:lu_awp_globe"), TEXT("look:lu_awp_trails"), TEXT("look:lu_ke_ferro"), TEXT("look:rk_silver"), TEXT("look:rk_gold"), TEXT("look:rk_diamond"), TEXT("look:rk_elite"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:ak_fire"), TEXT("look:ak_synth"), TEXT("look:ak_circuit"), TEXT("look:ak_night"), TEXT("look:ak_rust"), TEXT("look:ak_dock"), TEXT("look:ak_vine"), TEXT("look:ak_tube"), TEXT("look:ak_frost"), TEXT("look:m4_hazard"), TEXT("look:m4_riviera"), TEXT("look:m4_glitch"), TEXT("look:m4_casehard"), TEXT("look:m4_vapor"), TEXT("look:awp_sakura"), TEXT("look:awp_storm"), TEXT("look:awp_aurora"), TEXT("look:awp_summit"), TEXT("look:awp_ink"), TEXT("look:awp_express"), TEXT("look:awp_overdrive"), TEXT("look:de_blaze"), TEXT("look:de_lemon"), TEXT("look:de_pixel"), TEXT("look:deagle_kintsugi"), TEXT("look:deagle_oil"), TEXT("look:kar_fade"), TEXT("look:kar_doppler"), TEXT("look:kar_tiger"), TEXT("look:m9_web"), TEXT("look:bf_slaughter"), TEXT("look:flip_marblef"), TEXT("look:stil_phantom"), TEXT("look:bowie_ink"), TEXT("case:st_ace"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3")};
+	static const TCHAR* L[] = { TEXT("page:0"), TEXT("maps"), TEXT("ranked"), TEXT("rivals"), TEXT("page:1"), TEXT("slot:karambit"), TEXT("slot:glove"), TEXT("page:2"), TEXT("store:masters"), TEXT("page:3"), TEXT("page:4"), TEXT("page:8"), TEXT("faces"), TEXT("report"), TEXT("back"), TEXT("place:ak"), TEXT("place:deagle"), TEXT("store:stickers1"), TEXT("look:st_young"), TEXT("store:lucid"), TEXT("look:lu_ak_deep"), TEXT("look:lu_awp_eyes"), TEXT("look:lu_m4_clock"), TEXT("look:lu_ke_eyes"), TEXT("look:lu_dg_mirror"), TEXT("look:lu_ak_home"), TEXT("look:lu_m4_coin"), TEXT("look:lu_awp_globe"), TEXT("look:lu_awp_trails"), TEXT("look:lu_ke_ferro"), TEXT("look:rk_silver"), TEXT("look:rk_gold"), TEXT("look:rk_diamond"), TEXT("look:rk_elite"), TEXT("page:7"), TEXT("set:0"), TEXT("set:1"), TEXT("set:2"), TEXT("set:3"), TEXT("set:4"), TEXT("update:1"), TEXT("update:2"), TEXT("look:ak_fire"), TEXT("look:ak_synth"), TEXT("look:ak_circuit"), TEXT("look:ak_night"), TEXT("look:ak_rust"), TEXT("look:ak_dock"), TEXT("look:ak_vine"), TEXT("look:ak_tube"), TEXT("look:ak_frost"), TEXT("look:m4_hazard"), TEXT("look:m4_riviera"), TEXT("look:m4_glitch"), TEXT("look:m4_casehard"), TEXT("look:m4_vapor"), TEXT("look:awp_sakura"), TEXT("look:awp_storm"), TEXT("look:awp_aurora"), TEXT("look:awp_summit"), TEXT("look:awp_ink"), TEXT("look:awp_express"), TEXT("look:awp_overdrive"), TEXT("look:de_blaze"), TEXT("look:de_lemon"), TEXT("look:de_pixel"), TEXT("look:deagle_kintsugi"), TEXT("look:deagle_oil"), TEXT("look:kar_fade"), TEXT("look:kar_doppler"), TEXT("look:kar_tiger"), TEXT("look:m9_web"), TEXT("look:bf_slaughter"), TEXT("look:flip_marblef"), TEXT("look:stil_phantom"), TEXT("look:bowie_ink"), TEXT("case:st_ace"), TEXT("wait1"), TEXT("wait2"), TEXT("wait3")};
 	const float Each = 1.7f, At = ShotT - 8.f;
 	const int32 K = FMath::FloorToInt32(At / Each);
 	if (At < 0.f || !Menu.IsValid())

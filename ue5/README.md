@@ -173,3 +173,11 @@ Notes from the first builds:
 - A glb with one mesh in it: Unreal names the mesh after the file. The stages `guns` and `near` put that right.
 - Lucid finishes: `tools/lux3.py`. `node luxview.mjs lu_` draws them flat, `python3 gunview.py out.jpg <id>...` lays that on the weapon's own outline: check sizes there before an import. A weapon is only about 3 units long and 1 high in `p`. Parallax deeper than about .1 slides the picture off the weapon.
 - Stage `lux` only remakes designs whose code changed (`Saved/lux_done.json`).
+
+## Match report, rejoining, pointing and team chat (1.14.0)
+- `BSReport`: the host writes `FBSReport` during a bomb match (rounds, deaths with places, ping, how the game ran on every PC) and sends it to everybody at the end (`ClientReport`, zipped, at most 7600 bytes). Kept in `Reports/` in the save folder, the last sixty. A row in the profile opens it (`SBSMenu::Report`); Copy gives the same in words. Every PC measures itself in `TickHow` and tells the host after each round (`ServerHow`).
+- A copy of the game leaves `Reports/Open_<process>.txt` while it runs. If that is still there next time, the game didn't close as it should: the line goes to `Crashes.txt`, with the error text where there was one.
+- Rejoining: every player carries a secret seat number (`UBSAssets::MySeat`, sent as `?bsseat=`). `ABSGameMode::Keep` writes down the seat and lets a bot go on in the same body; `TakeSeat` gives it back. The menu shows Rejoin while `UBSAssets::BackTo` is set, also after a crash, for 50 minutes. A dead line is noticed after 25 s (`ConnectionTimeout`), or at once when the same seat comes back.
+- Pointing (`TickPing`, `BSPoint`): the middle mouse button. A tap points, a double tap says enemy, holding opens the wheel. `ABSGameMode::Point` tells the side and its bots (`ABSBot::Asked`): Go, Wait and Help are obeyed, and one of them answers. An enemy counts only when he can really be seen, not through smoke.
+- Chat: `T` or Enter, Tab for everyone (`ServerSay`, `ClientHear`, the box is `SBSCall`).
+- `5 Test Online` also drops the friend in the middle of a round and brings him back: look for `seat kept` and `seat given back`.

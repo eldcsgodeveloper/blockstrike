@@ -66,7 +66,7 @@ void ABSBot::Brief(int32 Number)
 	HeardT = -99.f;
 	SeenT = LostT = StuckT = HoldT = NadeT = WaitT = PeekT = UseT = NextPlan = BurstT = RestT = BlindT = ChaseT = 0.f;
 	NadeKind = -1;
-	TradeT = -99.f;
+	TradeT = OrderT = -99.f;
 	Slow = 1.f;
 	AlarmT = 0.f;
 	bThrown = bHolding = bCrouchy = false;
@@ -130,6 +130,48 @@ void ABSBot::Brief(int32 Number)
 		const float Due = Can(Mind) && bKeen && (Gm->bLearn || Gm->bRivals) ? Gm->Rivals.Arrive(*Gm->Map) : 0.f;
 		if (Due > 0.f) { PushAfter = Due < 28.f ? FMath::Max(PushAfter, Due + 14.f) : Due > 50.f ? PushAfter * 0.6f : PushAfter; }
 	}
+}
+
+bool ABSBot::Asked(uint8 Kind, const FVector& At, const FVector& From)
+{
+	const ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>();
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
+	if (!Gm || !Gs || !Me || Me->bDead || Me->UseSince > 0.f || (Gs->Phase == EBSPhase::Planted && Me->Team == 1)) { return false; }
+	if (Gs->Phase != EBSPhase::Freeze && Gs->Phase != EBSPhase::Live && Gs->Phase != EBSPhase::Planted) { return false; }
+	// asked before the round has begun, it counts from the start
+	const float Now = GetWorld()->GetTimeSeconds() + (Gs->Phase == EBSPhase::Freeze ? FMath::Max(0.f, Gs->EndsAt - Gs->Clock()) : 0.f);
+	const int32 S = Gs->SiteAt(At, 1200.f);
+	bArrived = false;
+	if (Kind == BSPoint::Go && Me->Team == 0 && S >= 0 && Gs->Phase != EBSPhase::Planted && S < 2)
+	{
+		// the other site after all: straight there, all of them
+		if (S != MySite) { MySite = S; Route.Reset(); Path.Reset(); bThrown = false; }
+		OrderT = -99.f;
+		return true;
+	}
+	if (Kind == BSPoint::Wait)
+	{
+		OrderAt = Me->GetActorLocation();
+		OrderLook = At;
+		OrderT = Now + 8.f;
+		bArrived = true;
+		return true;
+	}
+	OrderAt = Gm->NearestOpen(At);
+	OrderLook = FVector::ZeroVector;
+	OrderT = Now + 16.f;
+	Path.Reset();
+	return true;
+}
+
+void ABSBot::Onward()
+{
+	const APawn* Me = GetPawn();
+	int32 Near = 0;
+	for (int32 I = 1; Me && I < Route.Num(); ++I) { if (FVector::DistSquared2D(Route[I], Me->GetActorLocation()) < FVector::DistSquared2D(Route[Near], Me->GetActorLocation())) { Near = I; } }
+	if (Near) { Route.RemoveAt(0, Near); }
+	WaitT = 0.f;
 }
 
 void ABSBot::Hear(const FVector& At)
@@ -496,6 +538,14 @@ void ABSBot::Plan(ABSCharacter* Me, ABSGameMode* Gm)
 	else if (Me->Team < 2 && Gm->Mode != EBSMode::Free && Now - Gm->CallT[Me->Team] < 2.5f && FVector::Dist(Gm->CallAt[Me->Team], At) < (Job == Hold ? 1300.f : 2200.f))
 	{
 		Watch = Gm->CallAt[Me->Team]; // a team mate has just called him out
+	}
+	if (Now < OrderT && !(Gs->Phase == EBSPhase::Planted && Me->Team == 1))
+	{
+		// somebody has asked him; after he has been there a moment he goes back to his own plan
+		if (!bArrived && FVector::Dist2D(OrderAt, At) < 260.f) { bArrived = true; OrderT = FMath::Min(OrderT, Now + 6.f); }
+		Goal = bArrived ? At : OrderAt;
+		Watch = !Watch.IsZero() ? Watch : bArrived ? OrderLook : FVector::ZeroVector;
+		return;
 	}
 	bWary = false;
 	if (bKeen && Watch.IsZero())

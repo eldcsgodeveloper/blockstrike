@@ -10,6 +10,7 @@
 #include "BSMarket.h"
 #include "BSProfile.h"
 #include "BSRivals.h"
+#include "BSReport.h"
 #include "BSWorld.h"
 #include "BSGame.generated.h"
 
@@ -43,6 +44,9 @@ struct FBSFeed
 	UPROPERTY() TObjectPtr<ABSCharacter> By;
 	UPROPERTY() TObjectPtr<ABSCharacter> Man;
 };
+
+/** What somebody means when he points at something. */
+namespace BSPoint { enum : uint8 { Look, Enemy, Go, Wait, Help, TheBomb, Num }; }
 
 UCLASS()
 class ABSPlayerState : public APlayerState
@@ -180,6 +184,20 @@ public:
 	bool bRivals = false;
 	uint8 Home = 0;
 	FBSRivals Rivals;
+	/** Where somebody sat who has gone: he gets it back, and until then a bot has it. */
+	struct FSeat { FString Name; uint8 Team = 255; int32 Kills = 0, Deaths = 0; TWeakObjectPtr<ABSBot> Bot; };
+	TMap<FString, FSeat> Seats;
+	/** He is leaving: writes down his seat and puts a bot in his boots. */
+	void Keep(class ABSPlayerController* Who);
+	virtual FString InitNewPlayer(APlayerController* New, const FUniqueNetIdRepl& Id, const FString& Options, const FString& Portal) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	/** Somebody points at something: his side sees it, and the bots on it do what he means. */
+	void Point(class ABSPlayerController* Who, uint8 Kind, const FVector& At);
+	/** A line for one side, or for everybody. Team 255 is the game itself speaking. */
+	void Say(const FString& Who, uint8 Team, const FString& Text, bool bAll, bool bDead);
+	/** What this match was like, written down as it goes. */
+	FBSReport Rep;
+	void Report(bool bWhole);
 	/** Every other bot learns as well, from people: where they wait, where they come from, where they shoot from. Better bots make more of it. */
 	bool bLearn = false;
 	float Wits() const { return FMath::Clamp(0.1f + 0.4f * Skill, 0.1f, 0.92f); }
@@ -213,7 +231,11 @@ private:
 	void TickLobby();
 	bool bLobby = false;
 	void FillBots();
-	void GiveTeam(ABSPlayerState* S);
+	void GiveTeam(ABSPlayerState* S, int32 Want = -1);
+	bool IsMatch() const;
+	/** Back in his own seat. True: nothing more to do for him now. */
+	bool TakeSeat(class ABSPlayerController* Who);
+	float PlantedAt = 0.f, NextPing = 0.f, RepFrom = 0.f;
 	int32 Count(uint8 Team, bool bBots) const;
 	int32 Alive(uint8 Team) const;
 	bool FindSpawn(uint8 Team, FTransform& Out) const;
@@ -258,6 +280,10 @@ public:
 	void Avenge(const FVector& Killer);
 	/** A new round: forget everything and take a job. */
 	void Brief(int32 Number);
+	/** A person on his side has asked for something. True if he will. */
+	bool Asked(uint8 Kind, const FVector& At, const FVector& From);
+	/** He takes over in the middle of a round: on from where he stands, not from the start. */
+	void Onward();
 	/** This round he goes his own way, not with the others. */
 	bool IsAlone() const { return Crew == 2; }
 	/** The man he is fighting, if any. */
@@ -317,6 +343,10 @@ private:
 	FVector HoldAt = FVector::ZeroVector, Peep = FVector::ZeroVector, CoverAt = FVector::ZeroVector;
 	float CoverT = 0.f, PeepT = 0.f, HelpT = 0.f, HoldPick = -1.f;
 	int32 HoldI = -1;
+	/** What he was asked to do: where, which way to look, and until when. */
+	FVector OrderAt = FVector::ZeroVector, OrderLook = FVector::ZeroVector;
+	float OrderT = -99.f;
+	bool bArrived = false;
 	bool bHeadShot = false, bThrown = false, bHolding = false, bCrouchy = false, bWary = false;
 };
 
@@ -337,7 +367,30 @@ public:
 	bool bMenu = false, bScores = false;
 	/** Writing to a friend while the match goes on. */
 	TSharedPtr<SWidget> Quick;
-	void QuickTalk(bool bOpen);
+	/** bTeam: to the match, not to a friend. */
+	void QuickTalk(bool bOpen, bool bTeam = false);
+	/** Whoever he is, on every host the same: how a man who dropped out gets his seat back. */
+	FString Seat;
+	bool bKept = false, bBack = false;
+	virtual void PawnLeavingGame() override;
+	UFUNCTION(Server, Reliable) void ServerSay(const FString& Text, bool bAll);
+	UFUNCTION(Client, Reliable) void ClientHear(const FString& Who, uint8 Team, const FString& Text, bool bAll, bool bDead);
+	UFUNCTION(Server, Reliable) void ServerPing(uint8 Kind, FVector_NetQuantize At);
+	UFUNCTION(Client, Reliable) void ClientPing(const FString& Who, uint8 Kind, FVector_NetQuantize At);
+	UFUNCTION(Server, Reliable) void ServerHow(const FBSHow& How);
+	UFUNCTION(Client, Reliable) void ClientReport(const TArray<uint32>& P);
+	struct FHeard { FString Who, Text; uint8 Team = 0; bool bAll = false, bDead = false; float At = 0.f; };
+	TArray<FHeard> Heard;
+	/** Something a team mate has pointed at. */
+	struct FPoint { FString Who; uint8 Kind = 0; FVector At = FVector::ZeroVector; float T = 0.f; };
+	TArray<FPoint> Marks;
+	/** The wheel for pointing: open, and which way the mouse has gone. */
+	bool bWheel = false;
+	FVector2D WheelAt = FVector2D::ZeroVector;
+	/** 0 up, 1 right, 2 down, 3 left, -1 none. */
+	int32 WheelPick() const { return WheelAt.Size() < 18.0 ? -1 : FMath::Abs(WheelAt.X) > FMath::Abs(WheelAt.Y) ? (WheelAt.X > 0.0 ? 1 : 3) : (WheelAt.Y > 0.0 ? 0 : 2); }
+	/** Seconds since anything came from the host. */
+	float Quiet = 0.f;
 	/** In the picture tour: 1 the scoreboard, 2 the equipment list, 3 the end of a match. */
 	int32 Pretend = 0;
 	/** Mouse speed as in the browser game (1 = 0.126 degrees a count), and how much of it is left in a scope. */
@@ -424,6 +477,14 @@ private:
 	void TickNet(float Dt);
 	int32 NetRole_ = 0;
 	float NetSay = 0.f;
+	void TickPing();
+	void TickHow(float Dt);
+	/** What he looks at, and what it is. */
+	uint8 Aimed(FVector& At) const;
+	float PressT = -9.f, TapT = -9.f, SayLeft = 5.f, SayT = 0.f, PingLeft = 6.f, PingT = 0.f;
+	uint8 PressKind = 0, HowPhase = 255;
+	bool bStall = false;
+	FVector PressAt = FVector::ZeroVector;
 	void Spectate(float Dt);
 	/** The menu's camera: at eye level in the empty map, swaying slowly. */
 	void MenuCam(float Dt);
@@ -473,6 +534,10 @@ private:
 	void Feed(class ABSGameState* Gs);
 	void Pick(const class ABSPlayerController* Pc);
 	void Coin(float T, int32 Team);
+	/** What people write, what they point at, and the wheel for pointing. */
+	void Talk(const class ABSPlayerController* Pc);
+	void Marks(const class ABSPlayerController* Pc, const class ABSGameState* Gs);
+	void Wheel(const class ABSPlayerController* Pc);
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> Tube;
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> Ground;
 	FString GroundOf;

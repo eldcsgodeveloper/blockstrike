@@ -112,6 +112,11 @@ public:
 	const struct FSlateBrush* Picture(const FString& Name);
 	FString PublicIP;
 	FString LastProblem;
+	/** The game this copy last went to, and the match it can go back to: its code, its map. Kept through a crash. */
+	FString Went, BackTo, BackMap;
+	void WayBack(const FString& Where, const FString& Map_);
+	/** The same on every visit, so a host knows who has come back. */
+	static FString MySeat();
 
 private:
 	UObject* Load(const FString& Path);

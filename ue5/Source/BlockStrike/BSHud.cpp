@@ -312,9 +312,17 @@ void ABSHUD::DrawHUD()
 		Text(Cam->Killer, Cx, Ht - 74.f * U, Side(Cam->KillerTeam), Get(34.f * U, C6, 100), 1);
 		return;
 	}
+	if (Gs->Phase != EBSPhase::Done) { Marks(Pc, Gs); }
 	Radar(Pc, Gs, Me);
 	Top(Gs);
 	Feed(Gs);
+	Talk(Pc);
+	if (Pc->bWheel) { Wheel(Pc); }
+	if (Pc->Quiet > 2.5f)
+	{
+		Text(TEXT("NO ANSWER FROM THE HOST"), Cx, Ht * 0.3f, Ink, Get(26.f * U, C6, 160), 1);
+		Text(FString::Printf(TEXT("%d s"), int32(Pc->Quiet)), Cx, Ht * 0.3f + 34.f * U, Pale, Get(20.f * U, C5, 40), 1);
+	}
 	if (const UBSAssets* Set = UBSAssets::Get(this); Set && Set->bFps)
 	{
 		Smooth = FMath::Lerp(Smooth, 1.f / FMath::Max(0.0005f, float(FApp::GetDeltaTime())), 0.06f);
@@ -635,12 +643,106 @@ void ABSHUD::Radar(const ABSPlayerController* Pc, const ABSGameState* Gs, const 
 		const float* Seen = Spotted.Find(C);
 		if (Seen && Now - *Seen < 0.9f) { Dot(P.X, P.Y, 4.6f * U, A_(Red, FMath::Clamp((0.9f - (Now - *Seen)) * 4.f, 0.f, 1.f))); }
 	}
+	for (const ABSPlayerController::FPoint& Q : Pc->Marks)
+	{
+		const float T = Now - Q.T;
+		if (T > 6.f) { continue; }
+		const FVector2D A = At(Q.At);
+		const FLinearColor C = A_(Q.Kind == BSPoint::Enemy ? Red : Gold, FMath::Min(1.f, 6.f - T));
+		const float R = (5.f + 9.f * FMath::Frac(T * 1.2f)) * U;
+		for (int32 I = 0; I < 12; ++I) { const float A0 = I * PI / 6.f, A1 = A0 + PI / 6.f; DrawLine(A.X + FMath::Cos(A0) * R, A.Y + FMath::Sin(A0) * R, A.X + FMath::Cos(A1) * R, A.Y + FMath::Sin(A1) * R, A_(C, 1.f - FMath::Frac(T * 1.2f)), 2.f * U); }
+		Dot(A.X, A.Y, 3.4f * U, C);
+	}
 	const FVector2D P = At(Me->GetActorLocation());
 	const FVector F = FRotator(0.f, Me->LookRot().Yaw, 0.f).Vector();
 	const FVector2D Fw(F.X, F.Y), Rt(-F.Y, F.X);
 	auto Tri = [&](float K, const FLinearColor& C) { for (float Sg : { -1.f, 1.f }) { FCanvasTriangleItem T(P + Fw * 9.f * K * U, P + (Rt * Sg * 6.f - Fw * 6.f) * K * U, P - Fw * 2.6f * K * U, GWhiteTexture); T.SetColor(C); T.BlendMode = SE_BLEND_Translucent; Canvas->DrawItem(T); } };
 	Tri(1.35f, FLinearColor(0.f, 0.f, 0.f, 0.85f));
 	Tri(1.f, FLinearColor::White);
+}
+
+/** The last lines written in this match, over the place where one writes. */
+void ABSHUD::Talk(const ABSPlayerController* Pc)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const UBSFriends* Fr = UBSFriends::Get(this);
+	float Y = Canvas->ClipY - (Pc->Quick.IsValid() ? 402.f : 302.f + 53.f * (Fr ? FMath::Max(0, Fr->Toasts.Num() - 2) : 0)) * U;
+	for (int32 I = Pc->Heard.Num() - 1; I >= 0; --I)
+	{
+		const ABSPlayerController::FHeard& H = Pc->Heard[I];
+		const float T = Now - H.At, A = Pc->Quick.IsValid() ? 1.f : FMath::Clamp(FMath::Min(T * 8.f, (9.f - T) * 2.f), 0.f, 1.f);
+		if (A <= 0.f) { continue; }
+		const FSlateFontInfo F = Get(18.f * U, C6, 20), B = Get(16.f * U, B5);
+		const bool bGame = H.Team > 1;
+		const FString Who = bGame ? FString() : (H.bDead ? TEXT("(dead) ") : TEXT("")) + H.Who + (H.bAll ? TEXT(" to all") : TEXT(""));
+		TSharedRef<FSlateFontMeasure> Ms = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const float W0 = bGame ? 0.f : float(Ms->Measure(Who, F).X) + 10.f * U, W = 20.f * U + W0 + float(Ms->Measure(H.Text, B).X);
+		DrawRect(Hx(0x08090a, 0.55f * A), 26.f * U, Y, W, 27.f * U);
+		DrawRect(A_(bGame ? Dim : H.bAll ? Ink : Side(H.Team), A), 26.f * U, Y, 3.f * U, 27.f * U);
+		if (!bGame) { Text(Who, 37.f * U, Y + 2.f * U, A_(Side(H.Team), A), F); }
+		Text(H.Text, 37.f * U + W0, Y + 3.f * U, A_(bGame ? Pale : Ink, A), B);
+		Y -= 30.f * U;
+	}
+}
+
+/** What team mates point at, in the world and at the edge of the screen when it lies behind. */
+void ABSHUD::Marks(const ABSPlayerController* Pc, const ABSGameState* Gs)
+{
+	const float Now = GetWorld()->GetTimeSeconds(), Wd = Canvas->ClipX, Ht = Canvas->ClipY;
+	FVector Eye;
+	FRotator Look;
+	Pc->GetPlayerViewPoint(Eye, Look);
+	for (const ABSPlayerController::FPoint& Q : Pc->Marks)
+	{
+		const float T = Now - Q.T, A = FMath::Clamp((6.f - T) * 1.5f, 0.f, 1.f), In = FMath::Exp(-T * 9.f);
+		if (A <= 0.f || (Q.Kind == BSPoint::Help && FVector::Dist(Eye, Q.At) < 250.f)) { continue; } // nobody needs to see his own call
+		const FVector At = Q.At + FVector(0.f, 0.f, Q.Kind == BSPoint::Enemy ? 120.f : Q.Kind == BSPoint::Look ? 10.f : 60.f);
+		const bool bFront = ((At - Eye) | Look.Vector()) > 10.f;
+		FVector P = bFront ? Project(At, false) : FVector::ZeroVector;
+		const float Mx = 70.f * U, My = 110.f * U;
+		const bool bIn = bFront && P.X > Mx && P.X < Wd - Mx && P.Y > My && P.Y < Ht - My;
+		if (!bIn)
+		{
+			// out of view: on the side he would have to turn to
+			const float Yaw = float(FRotator::NormalizeAxis((At - Eye).Rotation().Yaw - Look.Yaw)), R = FMath::DegreesToRadians(Yaw);
+			FVector2D D(FMath::Sin(R), -FMath::Cos(R));
+			const float K = FMath::Min((Wd * 0.5f - Mx) / FMath::Max(0.001f, float(FMath::Abs(D.X))), (Ht * 0.5f - My) / FMath::Max(0.001f, float(FMath::Abs(D.Y))));
+			P = FVector(Wd * 0.5f + D.X * K, Ht * 0.5f + D.Y * K, 0.f);
+		}
+		const FLinearColor C = A_(Q.Kind == BSPoint::Enemy ? Hx(0xf0452f) : Q.Kind == BSPoint::Look ? Ink : Gold, A);
+		const float S = (13.f + 16.f * In) * U;
+		auto Tile = [&](float R, const FLinearColor& Cl)
+		{
+			for (const float Sg : { -1.f, 1.f }) { FCanvasTriangleItem Tr(FVector2D(P.X - R, P.Y), FVector2D(P.X, P.Y + Sg * R), FVector2D(P.X + R, P.Y), GWhiteTexture); Tr.SetColor(Cl); Tr.BlendMode = SE_BLEND_Translucent; Canvas->DrawItem(Tr); }
+		};
+		Tile(S + 2.5f * U, FLinearColor(0.f, 0.f, 0.f, 0.6f * A));
+		Tile(S, C);
+		const int32 Si = Gs->SiteAt(Q.At, 1200.f);
+		const FString Site = Si < 0 || Gs->Mode != EBSMode::Bomb ? FString() : Si ? TEXT(" B") : TEXT(" A");
+		const TCHAR* Sign = Q.Kind == BSPoint::Enemy ? TEXT("!") : Q.Kind == BSPoint::Help ? TEXT("+") : Q.Kind == BSPoint::Wait ? TEXT("II") : Q.Kind == BSPoint::Go ? TEXT("\u203A") : TEXT("");
+		Text(Sign, P.X, P.Y - 12.f * U, A_(Hx(0x14150f), A), Get(18.f * U, C7), 1);
+		static const TCHAR* Words[] = { TEXT(""), TEXT("Enemy"), TEXT("Go"), TEXT("Wait"), TEXT("Help"), TEXT("Bomb") };
+		const FString Word = Words[FMath::Min<int32>(Q.Kind, BSPoint::Num - 1)] + (Q.Kind == BSPoint::Look ? FString() : Site);
+		if (!Word.IsEmpty()) { Text(Word, P.X, P.Y - 42.f * U, C, Get(20.f * U, C6, 40), 1); }
+		Text(FString::Printf(TEXT("%s  %d m"), *Q.Who, FMath::RoundToInt32(FVector::Dist(Eye, Q.At) / 100.f)), P.X, P.Y + 16.f * U, A_(Pale, 0.9f * A), Get(14.f * U, B5), 1);
+	}
+}
+
+/** Four things to say about the place he points at. */
+void ABSHUD::Wheel(const ABSPlayerController* Pc)
+{
+	const float Cx = Canvas->ClipX * 0.5f, Cy = Canvas->ClipY * 0.5f;
+	const int32 K = Pc->WheelPick();
+	static const TCHAR* Words[] = { TEXT("ENEMY"), TEXT("GO"), TEXT("WAIT"), TEXT("HELP") };
+	static const FVector2D D[] = { FVector2D(0, -1), FVector2D(1, 0), FVector2D(0, 1), FVector2D(-1, 0) };
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const bool bOn = I == K;
+		const float X = Cx + float(D[I].X) * 150.f * U, Y = Cy + float(D[I].Y) * 92.f * U, W = 128.f * U, H = 44.f * U;
+		DrawRect(bOn ? (I == 0 ? Hx(0xd8503f, 0.95f) : A_(Gold, 0.95f)) : Hx(0x090a08, 0.72f), X - W * 0.5f, Y - H * 0.5f, W, H);
+		Text(Words[I], X, Y - 14.f * U, bOn ? Hx(0x14150f) : Ink, Get(22.f * U, C6, 100), 1);
+	}
+	Dot(Cx + float(Pc->WheelAt.X) * 0.6f * U, Cy - float(Pc->WheelAt.Y) * 0.6f * U, 4.f * U, FLinearColor::White);
 }
 
 /** The clock, the score, and how many are still standing. */

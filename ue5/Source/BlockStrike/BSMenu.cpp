@@ -7,6 +7,7 @@
 #include "BSGuns.h"
 #include "BSOnline.h"
 #include "BSProfile.h"
+#include "BSReport.h"
 #include "BSShow.h"
 #include "BSUpdate.h"
 #include "BSWidgets.h"
@@ -530,6 +531,26 @@ void SBSMenu::Construct(const FArguments& Args)
 	TSharedRef<SVerticalBox> News = SNew(SVerticalBox).Visibility_Lambda([this]() { return Tab == Play ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; });
 	if (!bIn && !bLob)
 	{
+		// a match he was in and that may still be going on
+		News->AddSlot().AutoHeight().HAlign(HAlign_Right).Padding(0.f, 0.f, 0.f, 8.f)
+		[
+			SNew(SBox).WidthOverride(300.f).HeightOverride(64.f)
+			.Visibility_Lambda([this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && !X->BackTo.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				SNew(SBSPress).Hot(FLinearColor::Transparent).Do([this]() { if (const UBSAssets* X = UBSAssets::Get(Owner.Get())) { Click(); JoinCode(FString(X->BackTo)); } })
+				.Back([this](FBSPen& P, float Heat)
+				{
+					const UBSAssets* X = UBSAssets::Get(Owner.Get());
+					if (!X) { return; }
+					const FBSMap::FEntry* M = FBSMap::Find(X->BackMap);
+					P.Box(0.f, 0.f, P.S.X, P.S.Y, BSMix(Sand, Bright, 0.25f * Heat));
+					P.Next();
+					P.Pic(Picture(TEXT("map_") + X->BackMap), 0.f, 0.f, 104.f, P.S.Y);
+					P.Say(TEXT("Rejoin"), 120.f, 7.f, Get(24.f, C6, 20), Night);
+					P.Say(M ? FString(M->Name) : FString(), 120.f, 36.f, Get(15.f, B5), BSFade(Night, 0.8f));
+				})[SNew(SSpacer)]
+			]
+		];
 		// a newer version: one press fetches it, and the bar fills as it goes
 		auto Up = [this]() { return UBSUpdate::Get(Owner.Get()); };
 		News->AddSlot().AutoHeight().HAlign(HAlign_Right)
@@ -1358,8 +1379,61 @@ namespace
 	};
 }
 
-TSharedRef<SWidget> BSQuickTalk(ABSPlayerController* Pc, TFunction<void()> Close, TSharedPtr<SWidget>& Focus)
+namespace
 {
+	/** The same for the match: to the side he is on, or with Tab to everybody. */
+	class SBSCall : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SBSCall) {}
+			SLATE_ARGUMENT(TWeakObjectPtr<ABSPlayerController>, Owner)
+			SLATE_ARGUMENT(TFunction<void()>, Close)
+		SLATE_END_ARGS()
+		void Construct(const FArguments& A)
+		{
+			Owner = A._Owner; Close = A._Close;
+			const ABSGameState* Gs = Owner.IsValid() ? Owner->GetWorld()->GetGameState<ABSGameState>() : nullptr;
+			bAll = bOnlyAll = Gs && Gs->Mode == EBSMode::Free;
+			ChildSlot.HAlign(HAlign_Left).VAlign(VAlign_Bottom)
+			[
+				SNew(SDPIScaler).DPIScale_Lambda([]() { FVector2D V(1920.f, 1080.f); if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(V); } return float(V.Y / 1080.0) / FMath::Max(0.01f, GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(FIntPoint(int32(V.X), int32(V.Y)))); })
+				[
+					SNew(SBox).Padding(FMargin(26.f, 0.f, 0.f, 330.f))
+					[
+						SNew(SBox).WidthOverride(520.f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth()[SNew(SBorder).BorderImage(White()).BorderBackgroundColor_Lambda([this]() { return FSlateColor(bAll ? Ink : Sand); }).VAlign(VAlign_Center).Padding(FMargin(13.f, 0.f))[SNew(STextBlock).Font(Get(18.f, C6, 20)).ColorAndOpacity(Night).Text_Lambda([this]() { return FText::FromString(bAll ? TEXT("All") : TEXT("Team")); })]]
+							+ SHorizontalBox::Slot().FillWidth(1.f)
+							[
+								SNew(SBox).HeightOverride(42.f)
+								[
+									SAssignNew(Text, SEditableTextBox).Style(&Field()).Font(Get(16.f, B4)).MaximumLength(120)
+									.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { if (Owner.IsValid() && !T.IsEmpty()) { Owner->ServerSay(T.ToString().Left(120), bAll); } Close(); } })
+									.OnKeyDownHandler_Lambda([this](const FGeometry&, const FKeyEvent& E) { if (E.GetKey() == EKeys::Escape) { Close(); return FReply::Handled(); } if (E.GetKey() == EKeys::Tab) { bAll = bOnlyAll || !bAll; return FReply::Handled(); } return FReply::Unhandled(); })
+								]
+							]
+						]
+					]
+				]
+			];
+		}
+		TSharedPtr<SEditableTextBox> Text;
+	private:
+		TWeakObjectPtr<ABSPlayerController> Owner;
+		TFunction<void()> Close;
+		bool bAll = false, bOnlyAll = false;
+	};
+}
+
+TSharedRef<SWidget> BSQuickTalk(ABSPlayerController* Pc, TFunction<void()> Close, TSharedPtr<SWidget>& Focus, bool bTeam)
+{
+	if (bTeam)
+	{
+		const TSharedRef<SBSCall> C = SNew(SBSCall).Owner(TWeakObjectPtr<ABSPlayerController>(Pc)).Close(Close);
+		Focus = C->Text;
+		return C;
+	}
 	const TSharedRef<SBSQuick> Q = SNew(SBSQuick).Owner(TWeakObjectPtr<ABSPlayerController>(Pc)).Close(Close);
 	Focus = Q->Text;
 	return Q;
@@ -1769,6 +1843,23 @@ void SBSMenu::Test(const FString& What)
 	else if (Kind == TEXT("slot")) { Slot = Id; Go(Loadout); }
 	else if (Kind == TEXT("place")) { Slot = Id; Place = 1; Go(Loadout); }
 	else if (Kind == TEXT("faces")) { Go(Profile); Pictures(); }
+	else if (Kind == TEXT("back")) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->BackTo = TEXT("ABC234"); X->BackMap = TEXT("foundry"); } Go(Play); }
+	else if (Kind == TEXT("report"))
+	{
+		// a match that never was
+		FBSReport R;
+		R.Map = TEXT("dunes"); R.Kind = TEXT("Casual"); R.Version = TEXT("1.14.0"); R.At = FDateTime::UtcNow().ToUnixTimestamp(); R.Secs = 1210.f; R.bWhole = true;
+		const TSharedPtr<FBSMap> M = FBSMap::Get(R.Map);
+		FRandomStream Rd(7);
+		for (int32 I = 0; I < 13; ++I) { FBSReport::FRound& D = R.Rounds.AddDefaulted_GetRef(); D.Won = Rd.FRand() < 0.55f; D.Secs = Rd.FRandRange(24.f, 118.f); D.Site = Rd.RandRange(0, 1); D.Planted = Rd.FRand() < 0.5f ? D.Secs * 0.6f : 0.f; D.Why = TEXT("Attackers eliminated"); }
+		for (int32 I = 0; I < 90 && M.IsValid(); ++I) { int32 A = 0, B = 0; while (!M->Open[A = Rd.RandHelper(M->Open.Num())]) {} do { B = FMath::Clamp(A + Rd.RandRange(-7, 7) * M->W + Rd.RandRange(-7, 7), 0, M->Open.Num() - 1); } while (!M->Open[B]); FBSReport::FDeath& D = R.Deaths.AddDefaulted_GetRef(); D.X = float(M->Mid(A).X); D.Y = float(M->Mid(A).Y); D.Kx = float(M->Mid(B).X); D.Ky = float(M->Mid(B).Y); D.Team = I & 1; D.Bits = I % 5 == 0 ? 2 : 0; }
+		static const TCHAR* Nm[] = { TEXT("Youngpugger"), TEXT("G0ouldy"), TEXT("Hayes"), TEXT("Walker"), TEXT("Karim"), TEXT("Yuri"), TEXT("Danko"), TEXT("Orlov") };
+		for (int32 I = 0; I < 8; ++I) { FBSReport::FMan& A = R.Man(Nm[I]); A.Name = Nm[I]; A.bBot = I > 1; A.Team = I < 4 ? 1 : 0; A.Kills = Rd.RandRange(4, 22); A.Deaths = Rd.RandRange(5, 14); A.Fps = 94.f - 20.f * I; A.Low = 61.f - 20.f * I; A.Ping = I == 1 ? 31.f : 0.f; A.PingMax = 74.f; A.Hitches = 3 + I * 9; A.Drops = I == 1 ? 1 : 0; }
+		Go(Profile);
+		FBSReport Again;
+		Report(Again.Unpack(R.Pack()) ? Again : R);
+		UE_LOG(LogTemp, Display, TEXT("Scarline: a report of %d deaths takes %d numbers\n%s"), R.Deaths.Num(), R.Pack().Num(), *Again.Words().Left(900));
+	}
 	else if (Kind == TEXT("market")) { Go(Market); }
 	else if (Kind == TEXT("store")) { Case = Id; Go(Store); }
 	else if (Kind == TEXT("look")) { int32 G = 0; for (int32 I = 0; I < BSGuns::HE; ++I) { if (Id == FString(BSGuns::List[I].Key) + TEXT("_")) { G = I; } } UBSProfile::Find(Id) ? Inspect(Id) : Inspect(FString(), G); }
@@ -2304,6 +2395,120 @@ void SBSMenu::Pictures()
 		]);
 }
 
+void SBSMenu::Report(const FBSReport& R)
+{
+	const TSharedRef<FBSReport> Q = MakeShared<FBSReport>(R);
+	const TSharedPtr<FBSMap> M = FBSMap::Get(R.Map);
+	const FBSMap::FEntry* E = FBSMap::Find(R.Map);
+	if (!M.IsValid() || !E) { return; }
+	const UBSReports* All = UBSReports::Get(Owner.Get());
+	const FIntPoint Ever = All ? All->Sides(R.Map) : FIntPoint(0, 0);
+	const FLinearColor Tc = BSHex(0xd9a066), Cc = BSHex(0x86a9d2);
+	const auto Plan = [Q, M, Tc, Cc](FBSPen& P)
+	{
+		P.Box(0.f, 0.f, P.S.X, P.S.Y, BSHex(0x08090a));
+		P.Next();
+		const float K = P.S.X / FMath::Max(M->W, M->H), X0 = (P.S.X - K * M->W) * 0.5f, Y0 = (P.S.Y - K * M->H) * 0.5f;
+		for (int32 Y = 0; Y < M->H; ++Y)
+		{
+			// a run of open ground at a time
+			for (int32 X = 0; X < M->W;)
+			{
+				if (!M->Open[Y * M->W + X]) { ++X; continue; }
+				int32 X1 = X;
+				while (X1 < M->W && M->Open[Y * M->W + X1]) { ++X1; }
+				P.Box(X0 + X * K, Y0 + Y * K, (X1 - X) * K + 0.5f, K + 0.5f, BSHex(0x2b2e30));
+				X = X1;
+			}
+		}
+		P.Next();
+		for (const FBSMap::FSite& S : M->Sites) { P.Say(S.Name, X0 + float(S.At.X) / 200.f * K, Y0 + float(S.At.Y) / 200.f * K - 22.f, Get(38.f, C6), BSHex(0xffffff, 0.22f), 1); }
+		P.Next();
+		for (const FBSReport::FDeath& D : Q->Deaths)
+		{
+			const FLinearColor C = D.Team ? Cc : Tc;
+			const float Px = X0 + D.X / 200.f * K, Py = Y0 + D.Y / 200.f * K, S = 5.5f;
+			P.Slash(Px, Py, X0 + D.Kx / 200.f * K, Y0 + D.Ky / 200.f * K, 1.f, BSFade(C, 0.16f));
+			if (!(D.Bits & 2)) { P.Box(Px - 2.5f, Py - 2.5f, 5.f, 5.f, C); continue; }
+			P.Slash(Px - S, Py - S, Px + S, Py + S, 2.2f, C);
+			P.Slash(Px - S, Py + S, Px + S, Py - S, 2.2f, C);
+		}
+	};
+	int32 Sides_[2] = { 0, 0 };
+	float Longest = 1.f;
+	for (const FBSReport::FRound& D : R.Rounds) { ++Sides_[D.Won & 1]; Longest = FMath::Max(Longest, D.Secs); }
+	const auto Side = [Q, Ever, Won0 = Sides_[0], Won1 = Sides_[1], Longest, Tc, Cc](FBSPen& P)
+	{
+		// who wins from which side
+		P.Say(FString::Printf(TEXT("Attack %d"), Won0), 0.f, 0.f, Get(22.f, C6, 20), Tc);
+		P.Say(FString::Printf(TEXT("%d Defend"), Won1), P.S.X, 0.f, Get(22.f, C6, 20), Cc, 2);
+		const float W0 = Won0 + Won1 ? P.S.X * Won0 / (Won0 + Won1) : P.S.X * 0.5f;
+		P.Box(0.f, 32.f, W0, 7.f, Tc);
+		P.Box(W0, 32.f, P.S.X - W0, 7.f, Cc);
+		if (Ever.X + Ever.Y > Won0 + Won1) { P.Say(FString::Printf(TEXT("All matches here: %d and %d"), Ever.X, Ever.Y), 0.f, 45.f, Get(14.f, B4), Soft); }
+		// the rounds: how long, and when the bomb went down
+		const float Gap = 5.f, N = float(FMath::Max(8, Q->Rounds.Num())), Bw = (P.S.X - Gap * (N - 1.f)) / N, Foot = 190.f, High = 92.f;
+		for (int32 I = 0; I < Q->Rounds.Num(); ++I)
+		{
+			const FBSReport::FRound& D = Q->Rounds[I];
+			const float X = I * (Bw + Gap), H = FMath::Max(3.f, High * D.Secs / Longest);
+			P.Box(X, Foot - H, Bw, H, D.Won ? Cc : Tc);
+			P.Next();
+			if (D.Planted > 0.f) { P.Box(X, Foot - High * D.Planted / Longest - 1.f, Bw, 3.f, BSHex(0x0e1012)); P.Say(D.Site == 1 ? TEXT("B") : TEXT("A"), X + Bw * 0.5f, Foot - 21.f, Get(15.f, C6), BSHex(0x0e1012), 1); }
+			P.Say(FString::Printf(TEXT("%.0f"), D.Secs), X + Bw * 0.5f, Foot + 4.f, Get(13.f, B4), Dim, 1);
+		}
+		// the people, and how it ran for them
+		float Y = 226.f;
+		const float C0 = P.S.X - 300.f, C1 = P.S.X - 220.f, C2 = P.S.X - 120.f, C3 = P.S.X;
+		P.Say(TEXT("K / D"), C0, Y, Get(13.f, B5), Dim, 2); P.Say(TEXT("Ping"), C1, Y, Get(13.f, B5), Dim, 2); P.Say(TEXT("FPS, slowest"), C2, Y, Get(13.f, B5), Dim, 2); P.Say(TEXT("Hitches, drops"), C3, Y, Get(13.f, B5), Dim, 2);
+		Y += 24.f;
+		for (int32 Bot = 0; Bot < 2; ++Bot)
+		{
+			for (const FBSReport::FMan& A : Q->Men)
+			{
+				if (A.bBot != (Bot == 1) || Y > P.S.Y - 26.f) { continue; }
+				const FSlateFontInfo F = Get(17.f, C6, 20);
+				const FLinearColor C = Bot ? Dim : Ink;
+				P.Say(A.Name, 0.f, Y, F, Bot ? Dim : A.Team ? Cc : Tc);
+				P.Say(FString::Printf(TEXT("%d / %d"), A.Kills, A.Deaths), C0, Y, F, C, 2);
+				if (!Bot)
+				{
+					P.Say(A.PingN || A.Ping > 0.f ? FString::Printf(TEXT("%.0f"), A.Ping) : FString(TEXT("host")), C1, Y, F, C, 2);
+					P.Say(FString::Printf(TEXT("%.0f, %.0f"), A.Fps, A.Low), C2, Y, F, C, 2);
+					P.Say(FString::Printf(TEXT("%d, %d"), A.Hitches, A.Drops), C3, Y, F, A.Hitches > 5 || A.Drops ? BSHex(0xd0776f) : C, 2);
+				}
+				Y += 25.f;
+			}
+		}
+	};
+	bOver = true;
+	OverT = 0.2f;
+	Over->SetContent(SNew(SOverlay)
+		+ SOverlay::Slot()[SNew(SBSPress).Base(BSHex(0x050607, 0.86f)).Hot(FLinearColor::Transparent).Do([this]() { Shut(); })[SNew(SSpacer)]]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBorder).BorderImage(White()).BorderBackgroundColor(BSHex(0x0e1012)).Padding(FMargin(30.f, 26.f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(620.f).HeightOverride(620.f)[SNew(SBSDraw).Do(Plan)]]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(32.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SBox).WidthOverride(500.f).HeightOverride(620.f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 14.f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Say(FString(E->Name), Get(38.f, C6, 10), Bright)]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Copy"), [Q]() { FPlatformApplicationMisc::ClipboardCopy(*Q->Words()); }, true, 110.f, 42.f)]
+						]
+						+ SVerticalBox::Slot().FillHeight(1.f)[SNew(SBSDraw).Do(Side)]
+					]
+				]
+			]
+		]);
+}
+
 void SBSMenu::Upload()
 {
 	TArray<uint8> Jpeg;
@@ -2445,9 +2650,12 @@ SBSMenu::W SBSMenu::History()
 		const FLinearColor C = G.Result == TEXT("W") ? Win : G.Result == TEXT("L") ? Loss : BSHex(0x55534b);
 		const FString Name = M ? FString(M->Name) : G.Map;
 		const FSlateBrush* B = Picture(TEXT("map_") + G.Map);
+		const UBSReports* Rs = UBSReports::Get(Owner.Get());
+		const FBSReport* Rep = Rs ? Rs->Find(G.Map, G.When) : nullptr;
+		const TSharedPtr<FBSReport> Mine = Rep ? MakeShared<FBSReport>(*Rep) : TSharedPtr<FBSReport>();
 		L->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 3.f)
 		[
-			SNew(SBox).HeightOverride(46.f)[SNew(SBSDraw).Do([=](FBSPen& Q)
+			SNew(SBox).HeightOverride(46.f)[SNew(SBSPress).Hot(BSHex(0xffffff, Mine.IsValid() ? 0.06f : 0.f)).Do([this, Mine]() { if (Mine.IsValid()) { Click(); Report(*Mine); } }).Back([=](FBSPen& Q, float)
 			{
 				Q.Box(0.f, 0.f, Q.S.X, Q.S.Y, BSHex(0x111315, 0.94f));
 				Q.Next();
@@ -2458,8 +2666,9 @@ SBSMenu::W SBSMenu::History()
 				Q.Say(G.Score, Q.S.X * 0.52f, 10.f, Get(21.f, C6, 20), Bright);
 				Q.Say(FString::Printf(TEXT("%d kills, %d deaths"), G.Kills, G.Deaths), Q.S.X * 0.63f, 14.f, Get(14.f, B4), Soft);
 				if (G.Change) { Q.Say(FString::Printf(TEXT("%+d"), G.Change), Q.S.X * 0.84f, 11.f, Get(19.f, C6, 20), G.Change > 0 ? BSHex(0x7fc79a) : BSHex(0xd0776f)); }
-				Q.Say(Ago(G.When), Q.S.X - 16.f, 14.f, Get(14.f, B4), Dim, 2);
-			})]
+				Q.Say(Ago(G.When), Q.S.X - (Mine.IsValid() ? 36.f : 16.f), 14.f, Get(14.f, B4), Dim, 2);
+				if (Mine.IsValid()) { Q.Say(TEXT("\u203A"), Q.S.X - 14.f, 4.f, Get(26.f, C6), Soft, 2); }
+			})[SNew(SSpacer)]]
 		];
 	}
 	if (!P->Log.Num())
@@ -2528,6 +2737,7 @@ SBSMenu::W SBSMenu::SetControls()
 		{ TEXT("W A S D"), TEXT("Move") }, { TEXT("Shift"), TEXT("Walk") }, { TEXT("Space"), TEXT("Jump") },
 		{ TEXT("Mouse 1"), TEXT("Shoot, throw") }, { TEXT("Mouse 2"), TEXT("Scope, stab, lob") }, { TEXT("R"), TEXT("Reload") }, { TEXT("F"), TEXT("Inspect") },
 		{ TEXT("1 2 3 4"), TEXT("Rifle, pistol, knife, grenades") }, { TEXT("Q"), TEXT("Last weapon") }, { TEXT("E"), TEXT("Pick up, plant, defuse, take over a bot") }, { TEXT("B"), TEXT("Choose weapons") },
+		{ TEXT("Mouse 3"), TEXT("Point at something, hold for more") }, { TEXT("T"), TEXT("Write to your team, Tab for everyone") }, { TEXT("Y"), TEXT("Write to a friend") },
 		{ TEXT("Tab"), TEXT("Scores") }, { TEXT("M"), TEXT("Other side next round") }, { TEXT("Esc"), TEXT("Menu") } };
 	TArray<W> Top_, L;
 	Top_.Add(Slide(TEXT("Mouse sensitivity"), Mouse(&ABSPlayerController::Sens), SetTo(&ABSPlayerController::Sens), 0.05f, 4.f));
@@ -2712,7 +2922,7 @@ void SBSMenu::JoinCode(const FString& Where)
 	GConfig->SetString(TEXT("BlockStrike"), TEXT("LastAddress"), *Where, BSSave::Ini());
 	GConfig->Flush(false, BSSave::Ini());
 	TWeakObjectPtr<ABSPlayerController> Who = Owner;
-	auto Go = [Who](const FString& To)
+	auto Go = [Who, Where](const FString& To)
 	{
 		UBSAssets* Y = UBSAssets::Get(Who.Get());
 		if (Y)
@@ -2722,7 +2932,8 @@ void SBSMenu::JoinCode(const FString& Where)
 			Y->bLobby = true;
 			Y->MenuTab = Play;
 			Y->LastProblem = TEXT("Connecting...");
-			Who->ClientTravel(To, TRAVEL_Absolute);
+			Y->Went = Where;
+			Who->ClientTravel(To + TEXT("?bsseat=") + UBSAssets::MySeat(), TRAVEL_Absolute);
 		}
 	};
 	if (Where.Contains(TEXT(".")) || Where.Contains(TEXT(":")))
@@ -2736,7 +2947,7 @@ void SBSMenu::JoinCode(const FString& Where)
 		X->LastProblem = TEXT("Codes need the Epic keys.");
 		return;
 	}
-	On->Join(Where, [Who, Go](bool bOk, FString To)
+	On->Join(Where, [Who, Go, Where](bool bOk, FString To)
 	{
 		if (bOk)
 		{
@@ -2745,6 +2956,11 @@ void SBSMenu::JoinCode(const FString& Where)
 		else if (UBSAssets* Y = UBSAssets::Get(Who.Get()))
 		{
 			Y->LastProblem = To;
+			if (Where == Y->BackTo && To.StartsWith(TEXT("No game")))
+			{
+				Y->LastProblem = TEXT("That match is over.");
+				Y->WayBack(FString(), FString());
+			}
 		}
 	});
 }
