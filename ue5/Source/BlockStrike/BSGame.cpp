@@ -1,4 +1,5 @@
 #include "BSGame.h"
+#include "BSSense.h"
 #include "BSIntro.h"
 #include "ImageUtils.h"
 #include "GameFramework/HUD.h"
@@ -263,6 +264,7 @@ void ABSGameMode::InitGame(const FString& Name, const FString& Options, FString&
 void ABSGameMode::SetUp(const FString& Options)
 {
 	bEmpty = bRivals = bLearn = false;
+	Sense.Reset();
 	const UBSAssets* As = UBSAssets::Get(this);
 	MapId = UGameplayStatics::ParseOption(Options, TEXT("bsmap"));
 	if (!FBSMap::Find(MapId))
@@ -887,17 +889,38 @@ void ABSGameMode::StartRound()
 	Way = FMath::RandRange(0, 7);
 	bKnew = bSawHit = bSawHold = false;
 	if (bRivals || bLearn) { for (uint8 T = 0; T < 2; ++T) { HotOf[T] = Rivals.Hot(*Map, T); } }
+	if (Mode == EBSMode::Bomb && Map->Sites.Num())
+	{
+		// what a man of either side should be wary of: where the others usually stand, and more so where they have shot from
+		Sense = FBSSense::Of(*Map);
+		for (uint8 T = 0; T < 2; ++T)
+		{
+			Heat[T].Reset();
+			auto Warm = [&](const FVector& P, float K) { const int32 C = Map->Cell(P); for (int32 Y = -1; Y < 2; ++Y) { for (int32 X = -1; X < 2; ++X) { float& V = Heat[T].FindOrAdd(C + Y * Map->W + X); V = FMath::Max(V, X || Y ? K * 0.5f : K); } } };
+			for (int32 Q = 0; Q < (T ? 2 : 3); ++Q) { for (const FBSMap::FHold& P : T ? Map->THold[Q] : Map->CTHold[Q]) { Warm(P.At, 0.7f); } }
+			for (int32 Q = 0; Q < HotOf[T ^ 1].Num(); ++Q) { Warm(HotOf[T ^ 1][Q], 2.2f - 0.2f * Q); }
+		}
+	}
+	const UBSAssets* Test = UBSAssets::Get(this);
+	bool bOldT = false;
+	if (Test && Test->bDuel) { for (TActorIterator<ABSBot> It(GetWorld()); It; ++It) { const ABSPlayerState* Q = It->GetPlayerState<ABSPlayerState>(); if (Q && !It->bSorted) { It->bOld = Q->Team == 0; It->bSorted = true; It->Brain = It->bOld ? 0 : Test->DuelOf; } bOldT = bOldT || (Q && Q->Team == 0 && !It->Can(ABSBot::Mind)); } }
+	bool bPlanned = false;
 	if (bLearn && FMath::FRand() < Wits())
 	{
-		Site = Rivals.PickSite(*Map, bKnew);
-		Way = Rivals.PickWay(*Map, Site);
+		if (bOldT)
+		{
+			Site = Rivals.PickSite(*Map, bKnew);
+			Way = Rivals.PickWay(*Map, Site);
+		}
+		else if (Map->Sites.Num()) { Rivals.PickPlan(*Map, Site, Way, Tactic, bKnew); bPlanned = true; }
 		Learned += bKnew ? 1 : 0;
 	}
-	if (!bKnew && !bRivals && Map->Sites.Num() && Map->Routes[Site].Num() > 1)
+	if (!bKnew && !bPlanned && !bRivals && Map->Sites.Num() && Map->Routes[Site].Num() > 1)
 	{
 		// the straight way to the site more often than the one through the middle
 		Way = FMath::RandRange(0, 3) * Map->Routes[Site].Num() + (FMath::FRand() < 0.7f ? 0 : 1);
 	}
+	if (!bPlanned)
 	{
 		const float R = FMath::FRand();
 		Tactic = R < 0.3f ? Rush : R < 0.62f ? Split : Solo;
@@ -906,9 +929,14 @@ void ABSGameMode::StartRound()
 	{
 		if (Home == 1)
 		{
-			Site = Rivals.PickSite(*Map, bKnew);
-			Way = Rivals.PickWay(*Map, Site);
+			Rivals.PickPlan(*Map, Site, Way, Tactic, bKnew);
 		}
+	}
+	if (Map->Sites.Num() && Map->Routes[Site].Num())
+	{
+		// the same way, but another number, so that posts and places don't follow from it
+		const int32 Ways = Map->Routes[Site].Num();
+		Way = Way % Ways + Ways * FMath::RandRange(0, FMath::Max(0, 7 / Ways - 1));
 	}
 	RespawnAll();
 	int32 N[2] = { 0, 0 };
@@ -962,14 +990,24 @@ void ABSGameMode::Study()
 		for (TActorIterator<ABSCharacter> It(GetWorld()); It && !bSawHit; ++It)
 		{
 			const int32 At = !It->bDead && It->Team == 0 && IsStudied(*It) ? S->SiteAt(It->GetActorLocation(), 900.f) : -1;
-			if (At >= 0) { bSawHit = true; LastHit = It->GetActorLocation(); Rivals.SawHit(*Map, At); }
+			if (At >= 0) { bSawHit = true; LastHit = It->GetActorLocation(); Rivals.SawHit(*Map, At); Rivals.SawTime(*Map, In); }
 		}
 	}
+}
+
+/** A grenade has gone off: people's are remembered, and a side goes in behind its own flash. */
+void ABSGameMode::Popped(const ABSCharacter* By, uint8 Team, int32 Kind, const FVector& At)
+{
+	if (Kind == 1 && Team < 2) { PopAt[Team] = GetWorld()->GetTimeSeconds(); }
+	if ((bRivals || bLearn) && Map.IsValid() && IsStudied(By)) { Rivals.SawNade(*Map, Kind, At); }
 }
 
 /** After a round: one of them may say why it went that way. */
 void ABSGameMode::Studied(uint8 Winner)
 {
+	bool bMet = false;
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { bMet = bMet || (It->Team == 1 && IsStudied(*It)); }
+	if (bMet && Map->Sites.Num()) { Rivals.SawPlan(*Map, Site, Way % FMath::Max(1, Map->Routes[Site & 1].Num()), Tactic, Winner == 0); }
 	Rivals.Fade(*Map);
 	if (bLearn) { Rivals.Save(); return; }
 	if (Winner == Home || !bKnew || FMath::FRand() > 0.6f)
@@ -1032,6 +1070,8 @@ void ABSGameMode::EndRound(uint8 Winner, const FString& Why)
 	}
 	UE_LOG(LogTemp, Display, TEXT("Block Strike: round %d to %s, %s, %.0f s in, alive %d v %d"), S->Round, Winner == 1 ? TEXT("CT") : TEXT("T"), *Why, S->Clock() - LiveAt, Alive(0), Alive(1));
 	UE_LOG(LogTemp, Display, TEXT("Block Strike: tactic %d site %d way %d won by %d"), Tactic, Site, Way % FMath::Max(1, Map->Routes[Site & 1].Num()), Winner);
+	for (TActorIterator<ABSBot> It(GetWorld()); It; ++It) { const ABSPlayerState* Q = It->GetPlayerState<ABSPlayerState>(); if (Q && Q->Team == Winner) { ++DuelR[It->bOld ? 1 : 0]; break; } }
+	if (const UBSAssets* Tst = UBSAssets::Get(this)) { if (Tst->bDuel) { S->ScoreT = S->ScoreCT = 0; } }
 	uint8& Sc = Winner == 1 ? S->ScoreCT : S->ScoreT;
 	++Sc;
 	S->Phase = EBSPhase::Over;
@@ -1385,7 +1425,7 @@ void ABSGameMode::Tick(float Dt)
 			}
 			break;
 		}
-		if (S->Round == Half)
+		if (UBSAssets::Get(this) && UBSAssets::Get(this)->bDuel ? S->Round % 3 == 0 : S->Round == Half)
 		{
 			SwapSides();
 		}
@@ -1458,7 +1498,7 @@ void ABSGameMode::Guard(float Dt)
 			}
 		}
 		Count_ = 60.f;
-		UE_LOG(LogTemp, Display, TEXT("Block Strike: guard %s %d, phase %d, round %d wave %d, %d actors, %d objects, jiggles %d cleared %d learned %d, thrown he %d flash %d smoke %d underhand %d pushes %d, %s"), *MapId, int32(Mode), int32(S->Phase), S->Round, S->Wave, GetWorld()->GetActorCount(), GUObjectArray.GetObjectArrayNumMinusAvailable(), Jiggles, Clears, Learned, Thrown[0], Thrown[1], Thrown[2], Lobs, Pushes, bLearn ? *Rivals.Tell(*Map) : TEXT(""));
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: guard %s %d, phase %d, round %d wave %d, %d actors, %d objects, jiggles %d cleared %d learned %d, thrown he %d flash %d smoke %d underhand %d pushes %d, helps %d cover %d angles %d dodged %d answered %d, duel kills %d to %d rounds %d to %d, %s"), *MapId, int32(Mode), int32(S->Phase), S->Round, S->Wave, GetWorld()->GetActorCount(), GUObjectArray.GetObjectArrayNumMinusAvailable(), Jiggles, Clears, Learned, Thrown[0], Thrown[1], Thrown[2], Lobs, Pushes, Helps, Covers, Angles, Dodges, Answers, Duel[0], Duel[1], DuelR[0], DuelR[1], bLearn ? *Rivals.Tell(*Map) : TEXT(""));
 	}
 }
 
@@ -1501,7 +1541,12 @@ void ABSGameMode::Killed(ABSCharacter* Victim, ABSCharacter* By, bool bHead, int
 		++Vs->Deaths;
 		if (ABSPlayerController* Vp = Cast<ABSPlayerController>(Vc)) { Vp->ClientDeed(TEXT("dth"), 1); }
 	}
-	if ((bRivals || bLearn) && By && By != Victim && IsStudied(By)) { Rivals.SawKill(*Map, By->Team, By->GetActorLocation()); }
+	if ((bRivals || bLearn) && By && By != Victim)
+	{
+		if (IsStudied(By)) { Rivals.SawKill(*Map, By->Team, By->GetActorLocation()); if (Cast<ABSBot>(Vc)) { Rivals.SawFell(*Map, Victim->Team, Victim->GetActorLocation()); } }
+		if (IsStudied(Victim) && Cast<ABSBot>(By->GetController())) { Rivals.SawDid(*Map, By->Team, By->GetActorLocation()); }
+	}
+	if (const ABSBot* Kb = By ? Cast<ABSBot>(By->GetController()) : nullptr) { ++Duel[Kb->bOld ? 1 : 0]; }
 	if (Ks && Ks != Vs)
 	{
 		++Ks->Kills;
@@ -1689,9 +1734,12 @@ static int32 GOnly = -1;
 static FString TourStop(UBSAssets* As)
 {
 	FString M, How;
+	As->bDuel = false;
 	if (!As->MapId.Split(TEXT(":"), &M, &How)) { return TEXT("bsmap=") + As->MapId; }
 	As->MapId = M;
 	GTaps = How == TEXT("tap");
+	As->bDuel = How.StartsWith(TEXT("duel"));
+	if (As->bDuel) { As->DuelOf = How.Len() > 4 ? FCString::Atoi(*How.Mid(4)) & 63 : 63; return TEXT("bsmap=") + M + (FCString::Atoi(*How.Mid(4)) & 64 ? TEXT("?bslevel=1") : TEXT("?bslevel=2")); }
 	GOnly = -1;
 	for (int32 I = 0; I < BSGuns::Num; ++I) { if (How == BSGuns::List[I].Key) { GOnly = I; } }
 	if (How == TEXT("knives")) { GOnly = 100; }
@@ -1762,6 +1810,7 @@ void ABSPlayerController::BeginPlay()
 					As->bMotion = One.RemoveFromEnd(TEXT("@"));
 					As->bFilm = One.RemoveFromEnd(TEXT("$"));
 					As->bCards = One.RemoveFromEnd(TEXT("="));
+					As->bWalk = One.RemoveFromEnd(TEXT("-walk"));
 					As->bSee = One.RemoveFromEnd(TEXT("-see"));
 					As->bReel = One.RemoveFromEnd(TEXT("-reel"));
 					As->bOpening = One.RemoveFromEnd(TEXT("-intro"));
@@ -2426,7 +2475,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 			return;
 		}
 		if (GTaps) { TickTaps(); return; }
-		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : X && X->bFilm ? TickFilm(Dt) : X && X->bCards ? TickCards(Dt) : X && X->bSee ? TickSee(Dt) : X && X->bReel ? TickReel(Dt) : TickShots(Dt);
+		X && X->bSoak ? TickSoak(Dt) : X && X->bMotion ? TickMotion(Dt) : X && X->bFilm ? TickFilm(Dt) : X && X->bCards ? TickCards(Dt) : X && X->bWalk ? TickWalk(Dt) : X && X->bSee ? TickSee(Dt) : X && X->bReel ? TickReel(Dt) : TickShots(Dt);
 		return;
 	}
 	const UBSAssets* As = UBSAssets::Get(this);
@@ -2816,6 +2865,7 @@ void ABSPlayerController::NextOnTour()
 		As->bMotion = As->MapId.RemoveFromEnd(TEXT("@"));
 		As->bFilm = As->MapId.RemoveFromEnd(TEXT("$"));
 		As->bCards = As->MapId.RemoveFromEnd(TEXT("="));
+		As->bWalk = As->MapId.RemoveFromEnd(TEXT("-walk"));
 		As->bSee = As->MapId.RemoveFromEnd(TEXT("-see"));
 		As->bReel = As->MapId.RemoveFromEnd(TEXT("-reel"));
 		As->bOpening = As->MapId.RemoveFromEnd(TEXT("-intro"));
@@ -3378,8 +3428,21 @@ void ABSPlayerController::TickSoak(float Dt)
 	}
 	else
 	{
-		UGameplayStatics::SetGlobalTimeDilation(this, 3.f);
-		ShotT += Dt / 3.f;
+		const float Fast = As->bDuel ? 10.f : 3.f;
+		UGameplayStatics::SetGlobalTimeDilation(this, Fast);
+		ShotT += Dt / Fast;
+	}
+	if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->bDisableWorldRendering = As->bDuel && ShotT > 1.f && ShotT < 200.f; }
+	if (As->bDuel)
+	{
+		if (ShotT > 201.f)
+		{
+			if (const ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>()) { UE_LOG(LogTemp, Display, TEXT("Block Strike: DUEL %s of %d: kills %d to %d, rounds %d to %d, helps %d cover %d dodged %d answered %d, frame %.1f ms"), *As->MapId, As->DuelOf, Gm->Duel[0], Gm->Duel[1], Gm->DuelR[0], Gm->DuelR[1], Gm->Helps, Gm->Covers, Gm->Dodges, Gm->Answers, Dt * 100.f); }
+			As->bDuel = false;
+			UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+			NextOnTour();
+		}
+		return;
 	}
 	const ABSKillCam* Cam = ABSKillCam::Get(this);
 	if (!(Cam && Cam->IsOn()))
@@ -3509,6 +3572,68 @@ void ABSPlayerController::TickSee(float Dt)
 	{
 		Doing = Id; ShotN = Id + 1;
 		FScreenshotRequest::RequestScreenshot(FString(), false, false);
+	}
+}
+
+/** Tour "map-walk": clean pictures from all over the map, for finding what still looks wrong. Every spot along the street, then at the nearest wall. */
+void ABSPlayerController::TickWalk(float Dt)
+{
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	const TSharedPtr<FBSMap> M = Gs ? Gs->Map() : nullptr;
+	ABSCharacter* Me = Cast<ABSCharacter>(GetPawn());
+	if (!Me || !M.IsValid()) { return; }
+	if (AHUD* H = GetHUD()) { H->bShowHUD = false; }
+	if (!Views.Num())
+	{
+		TArray<FVector> At;
+		for (int32 N = 0; N < 16; ++N)
+		{
+			// always the square furthest from the ones chosen
+			float Far = -1.f;
+			FVector Pick = Me->GetActorLocation();
+			for (int32 K = 0; K < M->Open.Num(); ++K)
+			{
+				const FVector P = M->Mid(K, 170.f);
+				if (!M->Open[K] || K % M->W < 2 || K / M->W < 2) { continue; }
+				float Near = 1e9f;
+				for (const FVector& Q : At) { Near = FMath::Min(Near, float(FVector::Dist2D(P, Q))); }
+				if (Near > Far) { Far = Near; Pick = P; }
+			}
+			At.Add(Pick);
+		}
+		for (const FVector& P : At)
+		{
+			float Long = 0.f, Short = 1e9f, YawL = 0.f, YawS = 0.f;
+			for (int32 I = 0; I < 24; ++I)
+			{
+				FHitResult H;
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(BSView), true, Me);
+				const float L = GetWorld()->LineTraceSingleByChannel(H, P, P + FRotator(0.f, I * 15.f, 0.f).Vector() * 9000.f, ECC_Visibility, Q) ? H.Distance : 5000.f;
+				if (L > Long) { Long = L; YawL = I * 15.f; }
+				if (L > 220.f && L < Short) { Short = L; YawS = I * 15.f; }
+			}
+			Views.Add(FTransform(FRotator(3.f, YawL, 0.f), P));
+			Views.Add(FTransform(FRotator(Views.Num() % 4 == 1 ? 14.f : -12.f, YawS + 28.f, 0.f), P));
+		}
+	}
+	if (!Lens)
+	{
+		Lens = GetWorld()->SpawnActor<ACameraActor>();
+		Lens->GetCameraComponent()->SetFieldOfView(84.f);
+		Lens->GetCameraComponent()->bConstrainAspectRatio = false;
+	}
+	ShotT += Dt;
+	const float First = 10.f, Each = 1.8f;
+	const int32 K = ShotT < First ? 0 : FMath::FloorToInt32((ShotT - First) / Each);
+	const float In = ShotT < First ? 0.f : ShotT - First - K * Each;
+	Me->Health = 100.f;
+	if (K >= Views.Num()) { NextOnTour(); return; }
+	SetViewTarget(Lens);
+	Lens->SetActorLocationAndRotation(Views[K].GetLocation(), Views[K].Rotator());
+	if (ShotN <= K && In > Each - 0.35f)
+	{
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("walk_%s_%02d.png"), *M->Id, K), false, false);
+		ShotN = K + 1;
 	}
 }
 

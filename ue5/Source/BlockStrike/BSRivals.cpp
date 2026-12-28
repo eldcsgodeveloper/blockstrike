@@ -42,6 +42,12 @@ FString FBSRivals::Key(const FBSMap& M)
 }
 
 
+using FTable = TPair<const TCHAR*, TMap<int32, float>*>;
+template <class T> static TArray<FTable> Tables(T& M)
+{
+	return { { TEXT("t"), &M.Spots[0] }, { TEXT("ct"), &M.Spots[1] }, { TEXT("fell_t"), &M.Fell[0] }, { TEXT("fell_ct"), &M.Fell[1] }, { TEXT("did_t"), &M.Did[0] }, { TEXT("did_ct"), &M.Did[1] }, { TEXT("he"), &M.Util[0] }, { TEXT("flash"), &M.Util[1] }, { TEXT("smoke"), &M.Util[2] } };
+}
+
 void FBSRivals::Load()
 {
 	FString Text;
@@ -72,10 +78,14 @@ void FBSRivals::Load()
 		};
 		Read(TEXT("hold"), Me.Hold, 3);
 		Read(TEXT("hit"), Me.Hit, 2);
-		for (int32 T = 0; T < 2; ++T)
+		Read(TEXT("hold2"), Me.Hold2, 3);
+		Read(TEXT("hit2"), Me.Hit2, 2);
+		Read(TEXT("when"), Me.When, 2);
+		Read(TEXT("plan"), Me.Plan, 48);
+		for (const FTable& T : Tables(Me))
 		{
 			const TArray<TSharedPtr<FJsonValue>>* A;
-			if ((*O)->TryGetArrayField(T ? TEXT("ct") : TEXT("t"), A)) { for (int32 I = 0; I + 1 < A->Num(); I += 2) { Me.Spots[T].Add(int32((*A)[I]->AsNumber()), FMath::Clamp(float((*A)[I + 1]->AsNumber()), 0.f, 200.f)); } }
+			if ((*O)->TryGetArrayField(T.Key, A)) { for (int32 I = 0; I + 1 < A->Num(); I += 2) { T.Value->Add(int32((*A)[I]->AsNumber()), FMath::Clamp(float((*A)[I + 1]->AsNumber()), 0.f, 200.f)); } }
 		}
 	}
 }
@@ -93,16 +103,18 @@ void FBSRivals::Save() const
 	for (const auto& P : Maps)
 	{
 		const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
-		TArray<TSharedPtr<FJsonValue>> H, G;
-		for (float V : P.Value.Hold) { H.Add(Num(V)); }
-		for (float V : P.Value.Hit) { G.Add(Num(V)); }
-		O->SetArrayField(TEXT("hold"), H);
-		O->SetArrayField(TEXT("hit"), G);
-		for (int32 T = 0; T < 2; ++T)
+		auto Put = [&](const TCHAR* Field, const float* V, int32 N) { TArray<TSharedPtr<FJsonValue>> L; for (int32 I = 0; I < N; ++I) { L.Add(Num(V[I])); } O->SetArrayField(Field, L); };
+		Put(TEXT("hold"), P.Value.Hold, 3);
+		Put(TEXT("hit"), P.Value.Hit, 2);
+		Put(TEXT("hold2"), P.Value.Hold2, 3);
+		Put(TEXT("hit2"), P.Value.Hit2, 2);
+		Put(TEXT("when"), P.Value.When, 2);
+		Put(TEXT("plan"), P.Value.Plan, 48);
+		for (const FTable& T : Tables(const_cast<FMemory&>(P.Value)))
 		{
 			TArray<TSharedPtr<FJsonValue>> S;
-			for (const auto& Q : P.Value.Spots[T]) { S.Add(Num(Q.Key)); S.Add(Num(Q.Value)); }
-			O->SetArrayField(T ? TEXT("ct") : TEXT("t"), S);
+			for (const auto& Q : *T.Value) { S.Add(Num(Q.Key)); S.Add(Num(Q.Value)); }
+			O->SetArrayField(T.Key, S);
 		}
 		All->SetObjectField(P.Key, O);
 	}
@@ -115,18 +127,31 @@ void FBSRivals::Save() const
 	if (FFileHelper::SaveStringToFile(Text, *New)) { IFileManager::Get().Move(*F, *New, true, true); }
 }
 
-void FBSRivals::SawHold(const FBSMap& M, int32 Site) { if (Site >= 0 && Site < 3) { Maps.FindOrAdd(Key(M)).Hold[Site] += 1.f; } }
-void FBSRivals::SawHit(const FBSMap& M, int32 Site) { if (Site >= 0 && Site < 2) { Maps.FindOrAdd(Key(M)).Hit[Site] += 1.f; } }
+void FBSRivals::SawHold(const FBSMap& M, int32 Site) { if (Site >= 0 && Site < 3) { FMemory& Me = Maps.FindOrAdd(Key(M)); Me.Hold[Site] += 1.f; Me.Hold2[Site] += 1.f; } }
+void FBSRivals::SawHit(const FBSMap& M, int32 Site) { if (Site >= 0 && Site < 2) { FMemory& Me = Maps.FindOrAdd(Key(M)); Me.Hit[Site] += 1.f; Me.Hit2[Site] += 1.f; } }
 void FBSRivals::SawKill(const FBSMap& M, uint8 Team, const FVector& From) { Maps.FindOrAdd(Key(M)).Spots[Team & 1].FindOrAdd(M.Cell(From)) += 1.f; }
+void FBSRivals::SawFell(const FBSMap& M, uint8 Team, const FVector& At) { Maps.FindOrAdd(Key(M)).Fell[Team & 1].FindOrAdd(M.Cell(At)) += 1.f; }
+void FBSRivals::SawDid(const FBSMap& M, uint8 Team, const FVector& At) { Maps.FindOrAdd(Key(M)).Did[Team & 1].FindOrAdd(M.Cell(At)) += 1.f; }
+void FBSRivals::SawNade(const FBSMap& M, int32 Kind, const FVector& At) { if (Kind >= 0 && Kind < 3) { Maps.FindOrAdd(Key(M)).Util[Kind].FindOrAdd(M.Cell(At)) += 1.f; } }
+void FBSRivals::SawTime(const FBSMap& M, float Seconds)
+{
+	FMemory& Me = Maps.FindOrAdd(Key(M));
+	Me.When[1] = FMath::Min(Me.When[1] + 1.f, 6.f);
+	Me.When[0] += (FMath::Clamp(Seconds, 1.f, 115.f) - Me.When[0]) / Me.When[1];
+}
+void FBSRivals::SawPlan(const FBSMap& M, int32 Site, int32 Way, int32 Tactic, bool bWon) { Maps.FindOrAdd(Key(M)).Plan[((Site & 1) * 12 + (Way & 3) * 3 + FMath::Clamp(Tactic, 0, 2)) * 2 + (bWon ? 0 : 1)] += 1.f; }
 
 void FBSRivals::Fade(const FBSMap& M)
 {
 	FMemory& Me = Maps.FindOrAdd(Key(M));
 	for (float& V : Me.Hold) { V *= 0.94f; }
 	for (float& V : Me.Hit) { V *= 0.94f; }
-	for (TMap<int32, float>& S : Me.Spots)
+	for (float& V : Me.Hold2) { V *= 0.66f; }
+	for (float& V : Me.Hit2) { V *= 0.66f; }
+	for (float& V : Me.Plan) { V *= 0.975f; }
+	for (const FTable& T : Tables(Me))
 	{
-		for (auto It = S.CreateIterator(); It; ++It)
+		for (auto It = T.Value->CreateIterator(); It; ++It)
 		{
 			It.Value() *= 0.96f;
 			if (It.Value() < 0.12f) { It.RemoveCurrent(); }
@@ -134,15 +159,69 @@ void FBSRivals::Fade(const FBSMap& M)
 	}
 }
 
+/** Long habits, and what they did in the last few rounds, which counts three times over. */
+static float Lean(const float* Long, const float* Short, float& All)
+{
+	const float A = Long[0] + 2.f * Short[0], B = Long[1] + 2.f * Short[1];
+	All = A + B;
+	return (B - A) / (All + 3.f);
+}
+
 /** Attack where fewer people wait. Never quite certain, or they could be led by the nose. */
 int32 FBSRivals::PickSite(const FBSMap& M, bool& bKnew) const
 {
 	const FMemory* Me = Of(M);
-	const float A = Me ? Me->Hold[0] : 0.f, B = Me ? Me->Hold[1] : 0.f, All = A + B;
-	const float ToA = FMath::Clamp(0.5f + 0.75f * (B - A) / (All + 3.f), 0.12f, 0.88f);
+	float All = 0.f;
+	const float ToA = FMath::Clamp(0.5f + 0.75f * (Me ? Lean(Me->Hold, Me->Hold2, All) : 0.f), 0.12f, 0.88f);
 	bKnew = All > 2.5f && FMath::Abs(ToA - 0.5f) > 0.14f;
 	return FMath::FRand() < ToA ? 0 : 1;
 }
+
+void FBSRivals::PickPlan(const FBSMap& M, int32& Site, int32& Way, int32& Tactic, bool& bKnew) const
+{
+	const FMemory* Me = Of(M);
+	float All = 0.f, Top = -9.f;
+	const float ToA = Me ? Lean(Me->Hold, Me->Hold2, All) : 0.f;
+	for (int32 S = 0; S < 2; ++S)
+	{
+		const int32 N = FMath::Min(4, M.Routes[S].Num());
+		for (int32 W = 0; W < N; ++W)
+		{
+			// a way past places they shoot from is worth less
+			float Bad = 0.f;
+			const TArray<FVector>& R = M.Routes[S][W];
+			if (Me) { for (const auto& Q : Me->Spots[1]) { const FVector P = M.Mid(Q.Key); for (int32 I = 0; I + 1 < R.Num(); ++I) { if (FMath::PointDistToSegment(P, R[I], R[I + 1]) < 700.f) { Bad += Q.Value; break; } } } }
+			for (int32 T = 0; T < 3; ++T)
+			{
+				const float* L = Me ? &Me->Plan[(S * 12 + W * 3 + T) * 2] : nullptr;
+				const float Won_ = L ? L[0] : 0.f, Lost_ = L ? L[1] : 0.f, Mean = (Won_ + 1.f) / (Won_ + Lost_ + 2.f), Wide = FMath::Sqrt(Mean * (1.f - Mean) / (Won_ + Lost_ + 3.f));
+				// what is little tried is uncertain, so it gets its turn; what keeps failing doesn't
+				const float Luck = (FMath::FRand() + FMath::FRand() + FMath::FRand() + FMath::FRand() - 2.f) * 1.73f;
+				const float V = Mean + Wide * Luck + 0.45f * (S == 0 ? ToA : -ToA) - 0.05f * FMath::Min(Bad, 5.f) - (W ? 0.04f : 0.f);
+				if (V > Top) { Top = V; Site = S; Way = W; Tactic = T; }
+			}
+		}
+	}
+	bKnew = All > 2.5f && FMath::Abs(ToA) > 0.18f;
+}
+
+float FBSRivals::Worth(const FBSMap& M, uint8 Team, const FVector& At) const
+{
+	const FMemory* Me = Of(M);
+	if (!Me) { return 1.f; }
+	auto Near = [&](const TMap<int32, float>& T, float R) { float S = 0.f; for (const auto& Q : T) { S += FVector::Dist2D(M.Mid(Q.Key), At) < R ? Q.Value : 0.f; } return S; };
+	return (1.f + 0.7f * Near(Me->Did[Team & 1], 260.f)) / (1.f + 0.6f * Near(Me->Fell[Team & 1], 260.f) + 0.5f * Near(Me->Util[0], 450.f));
+}
+
+float FBSRivals::Usual(const FBSMap& M, int32 Kind, const FVector& At, float Near) const
+{
+	const FMemory* Me = Of(M);
+	float S = 0.f;
+	if (Me) { for (const auto& Q : Me->Util[FMath::Clamp(Kind, 0, 2)]) { S += FVector::Dist2D(M.Mid(Q.Key), At) < Near ? Q.Value : 0.f; } }
+	return S;
+}
+
+float FBSRivals::Arrive(const FBSMap& M) const { const FMemory* Me = Of(M); return Me && Me->When[1] >= 2.f ? Me->When[0] : 0.f; }
 
 /** The way in that leads past the fewest places we were shot from. */
 int32 FBSRivals::PickWay(const FBSMap& M, int32 Site) const
@@ -181,13 +260,14 @@ int32 FBSRivals::PickWay(const FBSMap& M, int32 Site) const
 int32 FBSRivals::PickPost(const FBSMap& M, int32 Number, bool& bKnew) const
 {
 	const FMemory* Me = Of(M);
-	const float A = Me ? Me->Hit[0] : 0.f, B = Me ? Me->Hit[1] : 0.f, All = A + B, Lean = (A - B) / (All + 3.f);
-	bKnew = All > 2.5f && FMath::Abs(Lean) > 0.2f;
+	float All = 0.f;
+	const float To = Me ? -Lean(Me->Hit, Me->Hit2, All) : 0.f;
+	bKnew = All > 2.5f && FMath::Abs(To) > 0.2f;
 	if (!bKnew)
 	{
 		return -1;
 	}
-	const int32 Main = Lean > 0.f ? 0 : 1;
+	const int32 Main = To > 0.f ? 0 : 1;
 	return Number % 3 == 0 ? Main : Number % 3 == 1 ? (FMath::FRand() < 0.8f ? Main : 2) : 1 - Main;
 }
 
@@ -208,6 +288,7 @@ FString FBSRivals::Tell(const FBSMap& M) const
 {
 	const FMemory* Me = Of(M);
 	FString S = FString::Printf(TEXT("won %d lost %d skill %.2f"), Won, Lost, Skill());
-	if (Me) { S += FString::Printf(TEXT(", hold %.1f %.1f %.1f, hit %.1f %.1f, spots %d %d"), Me->Hold[0], Me->Hold[1], Me->Hold[2], Me->Hit[0], Me->Hit[1], Me->Spots[0].Num(), Me->Spots[1].Num()); }
+	if (Me) { S += FString::Printf(TEXT(", hold %.1f %.1f %.1f, hit %.1f %.1f, spots %d %d"), Me->Hold[0], Me->Hold[1], Me->Hold[2], Me->Hit[0], Me->Hit[1], Me->Spots[0].Num(), Me->Spots[1].Num());
+		S += FString::Printf(TEXT(", now %.1f %.1f, arrive %.0f, he %d flash %d smoke %d"), Me->Hit2[0], Me->Hit2[1], Me->When[0], Me->Util[0].Num(), Me->Util[1].Num(), Me->Util[2].Num()); }
 	return S;
 }

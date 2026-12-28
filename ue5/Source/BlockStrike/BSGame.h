@@ -10,6 +10,7 @@
 #include "BSMarket.h"
 #include "BSProfile.h"
 #include "BSRivals.h"
+#include "BSWorld.h"
 #include "BSGame.generated.h"
 
 class ABSBomb;
@@ -18,6 +19,7 @@ class ABSPlayerController;
 class ABSWorld;
 class SBSMenu;
 struct FBSMap;
+class FBSSense;
 
 UENUM()
 enum class EBSMode : uint8 { Bomb, Team, Free, Kill };
@@ -177,6 +179,17 @@ public:
 	/** The corners a bot of this side has learned to fear. */
 	const TArray<FVector>& Fear(uint8 Team, bool bKeen) const { static const TArray<FVector> None; return bKeen ? HotOf[(Team ^ 1) & 1] : None; }
 	int32 Jiggles = 0, Clears = 0, Learned = 0;
+	/** What can be seen from where, and how bad each square is for a man of this side. */
+	TSharedPtr<FBSSense> Sense;
+	TMap<int32, float> Heat[2];
+	/** Where a side's own flash has just gone off: time to go. */
+	float PopAt[2] = { -99.f, -99.f };
+	/** A grenade of anybody's has gone off. */
+	void Popped(const class ABSCharacter* By, uint8 Team, int32 Kind, const FVector& At);
+	/** For the log: help given, cover taken, corners looked at, flashes seen coming, smokes answered. */
+	int32 Helps = 0, Covers = 0, Angles = 0, Dodges = 0, Answers = 0;
+	/** The test match: today's bots against the ones before. Kills and rounds of each. */
+	int32 Duel[2] = { 0, 0 }, DuelR[2] = { 0, 0 };
 	int32 PostOf(int32 Number);
 	/** Only one bot goes for the wires. */
 	TWeakObjectPtr<ABSCharacter> Defuser;
@@ -239,6 +252,16 @@ public:
 	void Brief(int32 Number);
 	/** This round he goes his own way, not with the others. */
 	bool IsAlone() const { return Crew == 2; }
+	/** The man he is fighting, if any. */
+	ABSCharacter* Fights() const { return Foe.Get(); }
+	bool Throws() const { return NadeKind >= 0; }
+	int32 InCrew() const { return Crew; }
+	/** In a test match one side plays as bots did before 1.11. */
+	bool bOld = false, bSorted = false;
+	/** What he can do, switched one by one in a test match. */
+	enum { Hand = 1, Hides = 2, Joins = 4, Ways = 8, Eyes = 16, Mind = 32 };
+	int32 Brain = 63;
+	bool Can(int32 What) const { return (Brain & What) != 0; }
 	/** Which of the named three this is, or -1. */
 	int32 Rival = -1;
 	/** For tests: on his way somewhere, with nobody in sight; and what he is about. */
@@ -275,6 +298,17 @@ private:
 	float JigT = -1.f, JigK = 0.f, NextJig = 0.f;
 	int32 JigN = 0;
 	bool bJigOut = false, bKeen = false;
+	/** Where to stand of the places on offer: what has worked, not where a mate stands, not where their grenades land. */
+	int32 Place(const TArray<FBSMap::FHold>& H, float Key, const ABSGameMode* Gm, uint8 Team);
+	TWeakObjectPtr<class ABSSmoke> Smoked;
+	int32 Post(const TArray<FVector>& At, const ABSGameMode* Gm, uint8 Team);
+	/** Into the fight a mate is in, from another side. */
+	bool Assist(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At);
+	/** Out of a man's sight, to reload or because he is losing. */
+	bool Cover(ABSCharacter* Me, ABSGameMode* Gm, const ABSCharacter* From);
+	FVector HoldAt = FVector::ZeroVector, Peep = FVector::ZeroVector, CoverAt = FVector::ZeroVector;
+	float CoverT = 0.f, PeepT = 0.f, HelpT = 0.f, HoldPick = -1.f;
+	int32 HoldI = -1;
 	bool bHeadShot = false, bThrown = false, bHolding = false, bCrouchy = false, bWary = false;
 };
 
@@ -368,6 +402,7 @@ private:
 	void TickFilm(float Dt);
 	void TickCards(float Dt);
 	void TickSee(float Dt);
+	void TickWalk(float Dt);
 	void TickReel(float Dt);
 	/** How long the map has been loading behind black; below 0 is over. */
 	float Curtain = 0.f;

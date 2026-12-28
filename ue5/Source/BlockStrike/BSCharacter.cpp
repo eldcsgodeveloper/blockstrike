@@ -690,6 +690,14 @@ FBSPath ABSCharacter::Trace(const FVector& O, const FVector& D, float Max, int32
 		const int32 C = Map->Cell(In);
 		const FBSMap::FPen* Pen = Map->Pen.Find(C);
 		P.Kind = Pen ? (Pen->bMetal ? 2 : 1) : 0;
+		if (!Pen)
+		{
+			// a door in a wall, a barrel or a shutter is what it looks like, whatever stands behind it
+			const UStaticMeshComponent* Sm = Cast<UStaticMeshComponent>(Hit.GetComponent());
+			const FString What = Sm && Sm->GetStaticMesh() ? Sm->GetStaticMesh()->GetName() : FString();
+			auto Is = [&](std::initializer_list<const TCHAR*> L) { for (const TCHAR* W : L) { if (What.Contains(W)) { return true; } } return false; };
+			P.Kind = Is({ TEXT("adoor"), TEXT("crate"), TEXT("pallet"), TEXT("wood"), TEXT("shutters"), TEXT("table") }) ? 1 : Is({ TEXT("container"), TEXT("barrel"), TEXT("vending"), TEXT("genset"), TEXT("tank"), TEXT("skip"), TEXT("locker"), TEXT("ladder"), TEXT("roller"), TEXT("box_a"), TEXT("electric"), TEXT("mill") }) ? 2 : 0;
+		}
 		if (!Pen || FMath::Abs(Hit.ImpactNormal.Z) > 0.7f || (C != Last && Segs >= (G.bSniper ? 2 : 1)))
 		{
 			break;
@@ -902,7 +910,7 @@ void ABSCharacter::Fire()
 	const bool bBot = !IsPlayerControlled(), bNoScope = G.bSniper && !Scope && !bBot;
 	const float Inacc = ((bNoScope ? 7.f : G.Base) + MoveF * G.Move + LandF + (G.bSemi ? Shot * 1.5f : G.bSniper ? 0.f : FMath::Min(Shot, 12.f) * 0.02f)) * (IsCrouched() ? 0.7f : 1.f) + BotSpread;
 	const float R = Inacc * FMath::Sqrt(FMath::FRand()), Th = FMath::FRand() * 2.f * PI;
-	const FRotator Aim = LookRot() + FRotator((bBot ? RP * 0.25f : RP) + FMath::Sin(Th) * R, (bBot ? RY * 0.25f : RY) + FMath::Cos(Th) * R, 0.f);
+	const FRotator Aim = LookRot() + FRotator((bBot ? RP * BotClimb : RP) + FMath::Sin(Th) * R, (bBot ? RY * BotClimb : RY) + FMath::Cos(Th) * R, 0.f);
 	Shot += 1.f;
 	LastShot = Now;
 

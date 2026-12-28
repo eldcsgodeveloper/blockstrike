@@ -149,6 +149,8 @@ void ABSNade::Go()
 	bDone = true;
 	MultiPop(P);
 	ABSCharacter* By = Owner_.Get();
+	ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>();
+	if (Gm) { Gm->Popped(By, OwnerTeam, Kind - BSGuns::HE, P); }
 	if (Kind == BSGuns::Smoke)
 	{
 		int32 N = 0;
@@ -211,7 +213,10 @@ void ABSNade::Go()
 				float Peak = 0.f;
 				const float S = E->FlashAmount(P, Peak);
 				// his own side knew it was coming and looked away
-				It->Blind(Peak < 0.8f || E->Team == OwnerTeam ? FMath::Min(S, 0.25f) : S);
+				// and who has learned where they come from, or is quick, sees this one coming too
+				const bool bSaw = Gm && It->Can(ABSBot::Mind) && E->Team != OwnerTeam && FMath::FRand() < FMath::Min(0.8f, 0.10f * Gm->Skill + 0.16f * Gm->Rivals.Usual(*Gm->Map, 1, P));
+				if (bSaw && S > 0.5f) { ++Gm->Dodges; }
+				It->Blind(Peak < 0.8f || E->Team == OwnerTeam || bSaw ? FMath::Min(S, 0.25f) : S);
 			}
 		}
 	}

@@ -311,6 +311,14 @@ def vending():
         bx(-84, 40, 40, 178, *sorted((s*88, s*88.8)), 'glass'); [bx(-84, 40, 54+q*25, 55.6+q*25, *sorted((s*42, s*86)), 'steel') for q in range(5)]; R = random.Random(int(s)+3)
         bx(48, 86, 60, 170, *sorted((s*90, s*92.5)), 'dark', .8); bx(54, 80, 136, 158, *sorted((s*92.4, s*93.2)), 'glass'); [bx(55+i*8, 61+i*8, 100+j*8, 106+j*8, *sorted((s*92.4, s*93.6)), 'steel', .3) for i in range(3) for j in range(4)]; bx(58, 76, 70, 80, *sorted((s*92.4, s*94)), 'steel', .5); bx(-68, 24, 15, 29, *sorted((s*71, s*73)), 'black')
         bx(-86, 86, 178.6, 187, *sorted((s*89.6, s*91)), 'white', .3)
+        for e in S2:   # what the sides of such a machine are: a riveted sheet, vents, a plate, a pipe
+            q = e*92; m = 'blue' if s > 0 else 'paintR'
+            bx(*sorted((q, q+e*.9)), 14, 182, *sorted((s*7, s*85)), m, .3)
+            for j in range(9): bx(*sorted((q+e*.6, q+e*2.1)), 22+j*4.2, 24.4+j*4.2, *sorted((s*18, s*74)), 'dark', .25)
+            for j in range(6): bx(*sorted((q+e*.6, q+e*1.8)), 150+j*4, 152.2+j*4, *sorted((s*24, s*68)), 'dark', .25)
+            bx(*sorted((q+e*.8, q+e*1.3)), 96, 112, *sorted((s*56, s*76)), 'steel', .2); bx(*sorted((q+e*.8, q+e*1.2)), 74, 84, *sorted((s*12, s*30)), 'white', .1)
+            for z in (17, 60, 98, 138, 179): bolts([], 1, 'steel'); [t(rod(q+e*.4, q+e*1.7, .9, z, s*x_, 8, 'x') if False else bx(*sorted((q+e*.6, q+e*1.5)), z-.8, z+.8, s*x_-.8, s*x_+.8), 'steel', 30) for x_ in (10, 82)]
+            bx(*sorted((q-e*1, q+e*1.4)), 8, 188, *sorted((s*86, s*90.4)), 'steel', .4)
 def bench():
     for e in S2: bx(e*94-3, e*94+3, 0, 104, -4, 4, 'steel', 1)
     o = bx(-91, 91, 12, 98, -5, 5); cut(o, bx(-86, 86, 17, 93, 3.6, 9), bx(-86, 86, 17, 93, -9, -3.6)); bevel(o, .8); t(o, 'dark'); bx(-96, 96, 99, 104, -6, 6, 'steel', 1.4)
@@ -369,7 +377,7 @@ def wallkit():
     for z, r, m in ((8, 3.2, 'dark'), (0, 2, 'steel')): tube([(-100, z, -9), (100, z, -9)], r, m, 10); [t(ring([[-2, r+1], [2, r+1]], z, -9, 12, 'u', ), 'steel').data.transform(Matrix.Translation((u, 0, 0))) for u in (-60, 60)]
 MAT.update(handY=('c79a1e', 'b88d1a', .4, .1, 0, 'd8c070', .4, .3, .3, .04), adcard=('8f9c9a', 'c0a684', .6, 0, 0, 'd0ccc0', .2, .4, .08, .02), cloth=('3c4654', '343d4a', .96, 0, 0, '5a6472', .1, .35, 2, .3), oak=('a5835c', '94744f', .5, 0, 0, 'b99a74', .3, .4, .3, .08), putty2=('b4b5b0', 'a5a6a1', .5, .0, .08, '77736b', .5, .45, .3, .06), paper=('dcdad2', 'cfccc2', .9, 0, 0, 'dcdad2', 0, .3, .5, .02), black=('121315', '191a1c', .5, .1, 0, '3a3b3d', .3, .3, .3, .05),
     card=('9a7a54', '8a6c48', .95, 0, 0, 'ab8c66', .3, .4, .6, .1), graphite=('3a3b3e', '47484b', .3, 0, 0, '5a5b5e', .2, .3, 1.5, .03), seatblue=('2c4a6e', '27425f', .42, .3, .1, '8a9098', .7, .5, .3, .06), moquette=('33405e', '6a3038', .97, 0, 0, '58607a', .1, .5, 1.6, .3))
-JOBS.update(deskpod=(deskpod, 1024, 9000, 40), srvrack=(srvrack, 1024, 5200, 30), cabinets=(cabinets, 1024, 1800, 40), boardtable=(boardtable, 1024, 9000, 40), counter=(counter, 1024, 3400, 40), vending=(vending, 1024, 2000, 40), bench=(bench, 1024, 4200, 40), ticketgate=(ticketgate, 1024, 2200, 40), ticketmachine=(ticketmachine, 1024, 3400, 40), helppoint=(helppoint, 512, 2200, 40),
+JOBS.update(deskpod=(deskpod, 1024, 9000, 40), srvrack=(srvrack, 1024, 5200, 30), cabinets=(cabinets, 1024, 1800, 40), boardtable=(boardtable, 1024, 9000, 40), counter=(counter, 1024, 3400, 40), vending=(vending, 2048, 12900, 30), bench=(bench, 1024, 4200, 40), ticketgate=(ticketgate, 1024, 2200, 40), ticketmachine=(ticketmachine, 1024, 3400, 40), helppoint=(helppoint, 512, 2200, 40),
     carside=(carside, 1024, 3200, 50), cab=(cab, 1024, 6000, 60), wallkit=(wallkit, 512, 1500, 30))
 # ---------- 1.29.0: the Korean quarter and the castle ----------
 MAT.update(granite=('a7a49c', '8f8c84', .92, 0, 0, 'c4c1b8', .5, .7, .35, .35), onggi=('4a2e20', '2f1d15', .28, .05, 0, '7a5238', .3, .35, .3, .05), redlac=('8a2f22', '74261c', .5, 0, 0, 'a85a44', .5, .4, .4, .06), jade=('3f6f62', '34604f', .55, 0, 0, '7a9a8c', .4, .4, .4, .06), canvasR=('9a3b30', '86332a', .95, 0, 0, 'b06050', .1, .5, 1.4, .3), canvasB=('d8cfb8', 'c8bfa6', .95, 0, 0, 'e0d8c4', .1, .5, 1.4, .3), oldwood=('6b513a', '513c2a', .85, 0, 0, '917458', .6, .5, .5, .3), straw=('b99a55', '96783c', .97, 0, 0, 'd2b878', .4, .4, 2.2, .9), blackiron=('2a2b2d', '35332f', .6, .5, .5, '6a655f', .5, .5, .3, .15), bronze=('6f5a34', '4f5a44', .5, .7, 0, 'a08a56', .5, .5, .3, .1), ember=('1c1512', '3a1a0c', .95, 0, 0, '6a2a10', .3, .3, .2, .8), limest=('b8ab90', 'a0947a', .92, 0, 0, 'd2c7ae', .5, .75, .4, .35), fish=('8b9aa2', '6f7d86', .35, .2, 0, 'c0ccd0', .2, .3, .2, .05), cabbage=('7f9a52', 'b9c88a', .8, 0, 0, 'd8dfb8', .3, .3, .2, .5), orange=('c8641e', 'b2541a', .5, 0, 0, 'd88a4a', .1, .3, .1, .05))
@@ -517,18 +525,24 @@ def mashra():
     bx(-92, 92, 212, 222, 0, 70, 'cedar', 1.4); r = plate([(0, 0), (78, 0), (78, 5), (0, 26)], 190, 0); r.data.transform(Matrix.Rotation(-math.pi/2, 4, 'Z')); move(r, v=222); t(r, 'cedar')
     for k in range(16): p = plate([(-5, 0), (5, 0), (5, -8), (0, -15), (-5, -8)], 1.6, 70); move(p, u=-86.5+k*11.5, v=216); t(p, 'cedar')
 def adoor():
-    # double doors, studded and banded, in a pointed stone arch
+    # double doors, studded and banded, in a pointed stone arch; the boards run up to the arch itself
     def pt(r, h, s): return [(-r, 0), (r, 0), (r, s), ['q', r, s+(h-s)*.62, 0, h], ['q', -r, s+(h-s)*.62, -r, s]]
     o = plate(pt(88, 262, 168), 14, 7); cut(o, plate([(-62, -5), (62, -5), (62, 160), ['q', 62, 212, 0, 232], ['q', -62, 212, -62, 160]], 60, 7)); bevel(o, 1.4); t(o, 'sandst')
     for s in (-1, 1): bx(min(s*60, s*92), max(s*60, s*92), 0, 26, 0, 18, 'sandst', 1.6); bx(min(s*60, s*92), max(s*60, s*92), 152, 162, 0, 17, 'sandst', 1.4)
     bx(-66, 66, 0, 4, 0, 30, 'sandst', 1.4)
     d = plate([(-62, 3), (62, 3), (62, 160), ['q', 62, 212, 0, 232], ['q', -62, 212, -62, 160]], 3, 2); t(d, 'cedar')
+    def top(x):   # the arch above x
+        x = min(abs(x), 61.9); T0 = 1-math.sqrt(max(0, 1-(62-x)/62)) if x < 62 else 0; k = math.sqrt(max(0, 1-x/62)); return (1-k)**2*160+2*(1-k)*k*212+k*k*232
+    R = random.Random(5)
     for s in (-1, 1):
-        for k in range(4): a = s*(2+k*15); b = s*(16+k*15); h = 224-k*17; bx(min(a, b), max(a, b), 4, h, 3, 5.4, 'cedar', .7)
-        for v in (20, 78, 136, 176): bx(min(s*3, s*58), max(s*3, s*58), v-3.4, v+3.4, 5.4, 6.6, 'forged', .4); bolts([(s*(8+j*9), v) for j in range(6)], 1.9, 'forged', 1.4, x=6.6)
-        for v in (48, 106): bolts([(s*(8+j*9), v) for j in range(6)], 1.7, 'forged', 1.2, x=5.4)
-        t(ring([[-1.2, 7], [0, 8], [1.2, 7], [0, 6], [-1.2, 7]], 100, 8, 20, 'x', s*11), 'forged', 50)
-    bx(-2, 2, 4, 230, 4, 8, 'cedar', .8)
+        W = [11.5, 9.6, 12.4, 10.2, 13.6]; a = 1.6
+        for k, w in enumerate(W):
+            b = a+w; n = 5; P = [(s*a, 4.2), (s*(b-.35), 4.2)] + [(s*(b-.35-(b-.35-a)*i/n), top(b-.35-(b-.35-a)*i/n)-.8) for i in range(n+1)]
+            if s < 0: P = P[::-1]
+            z = 2.1+R.uniform(-.25, .35); p = plate(P, z, 3+z/2); bevel(p, .22, 1); t(p, 'cedar', 25); a = b
+        for v in (24, 92, 158): bx(min(s*2.4, s*59), max(s*2.4, s*59), v-3.2, v+3.2, 5.2, 6.1, 'forged', .25); bolts([(s*(7+j*9.4), v) for j in range(6)], 1.5, 'forged', 1.1, x=6.1)
+        t(ring([[-1.2, 7], [0, 8], [1.2, 7], [0, 6], [-1.2, 7]], 104, 8, 20, 'x', s*11), 'forged', 50); bx(min(s*7, s*15), max(s*7, s*15), 108, 118, 5.2, 6.4, 'forged', .4)
+    bx(-1.7, 1.7, 4, 228, 4, 6.8, 'cedar', .4)
 def wframe(w=50, h=130, mat='cedar'):
     for s in (-1, 1): bx(min(s*(w-5), s*(w+3)), max(s*(w-5), s*(w+3)), -2, h+3, 0, 9, mat, .8)
     bx(-w+5, w-5, h-5, h+3, 0, 8.6, mat, .8); bx(-w+5, w-5, -2, 5, 0, 8.6, mat, .8); bx(-3, 3, 5, h-5, 1.5, 7, mat, .7); [bx(-w+5, w-5, v-1.6, v+1.6, 2.4, 6, mat, .5) for v in (h*.36, h*.68)]
@@ -574,7 +588,7 @@ def cawn():
     f = mesh(V, F); mod(f, 'SOLIDIFY', thickness=.6); t(f, 'clothS', 80)
     for u in (-93, 0, 93): tube([(u, 45, 0), (u, -1, 110)], 1.2, 'forged', 8); tube([(u, -20, 0), (u, 12, 80)], 1, 'forged', 7)
     tube([(-96, -1, 110), (96, -1, 110)], 1.3, 'forged', 8)
-JOBS.update(mashra=(mashra, 1024, 3600, 40), adoor=(adoor, 1024, 2200, 40), louvwin=(louvwin, 1024, 1500, 40), grilwin=(grilwin, 512, 1500, 40), balc=(balc, 512, 1900, 50), dish=(dish, 512, 900, 40), cawn=(cawn, 512, 2200, 60))
+JOBS.update(mashra=(mashra, 1024, 3600, 40), adoor=(adoor, 2048, 4500, 30), louvwin=(louvwin, 1024, 1500, 40), grilwin=(grilwin, 512, 1500, 40), balc=(balc, 512, 1900, 50), dish=(dish, 512, 900, 40), cawn=(cawn, 512, 2200, 60))
 # ---------- the training house (1.31.0) ----------
 MAT.update(plyD=('b08d5e', '9a784c', .82, 0, 0, 'cfae7c', .5, .55, .35, .08), stud=('b9965f', 'a5834e', .88, 0, 0, 'd0b07c', .4, .5, .3, .12), papT=('cdbf9c', 'c2b38e', .92, 0, 0, 'd8ccb0', .1, .35, .5, .02), papB=('1b1c1d', '232425', .9, 0, 0, '3a3a38', .3, .3, .5, .02), sofaG=('4f4a3c', '433f34', .95, 0, 0, '6d6650', .35, .7, 1.4, .3), plateW=('d2d0c8', 'c6c4bb', .5, .2, .2, '83868a', .9, .4, .3, .05), orangeP=('b4511c', 'a04615', .6, .1, .2, '7d7a74', .8, .4, .3, .05))
 def khdoor():

@@ -121,6 +121,8 @@ public:
 	bool bHitHead = false;
 	/** Extra spread for bots, in degrees. */
 	float BotSpread = 0.f;
+	/** How much of the gun's climb a bot fails to hold down, 0 to 1. */
+	float BotClimb = 0.25f;
 
 	void Blind(float Seconds, float Peak = 1.f);
 	/** How long a flash at this spot blinds him, in seconds, and how white it gets: with his back to it he only sees the light. */

@@ -134,3 +134,17 @@ Notes from the first builds:
 - Dunes stands an hour before sunset (`sunEl` 25). More haze than this looks better in a picture and hides men in play: check with the tour stop `dunes-see` and `tools/measure/see.py` (68% and 60% of the outline clear; it was 72 and 60 at noon).
 - Plain map pictures now end with two views into the sun from the shade.
 - New map cards: tour `dunes#`, shrink `card_*.png` to 480x270 as `Import/UI/map_*.png`, stage `recards`.
+
+## Maps finished (1.10.0)
+- `build_map.py`, `WORN`: flat paint and steel get wear by place in the world (tone, rain streaks, dirt off the ground, chips). `worn: [how much, metal, what is under it]` on a material in `Import/maps.json`; 0 costs nothing. A material with `redo` is written again by the stage `maps`.
+- `tools/fin/`: `tex.py` paints the ivy, containers and posters, `holes.py` the sheet of bullet marks, blood and soot, `port.py` models the cranes and the ship behind Harbor, `tube.py` the train and the track on Tube, `glb.py` puts them into the shells of the maps. New pieces are `W_<map>_9x_*` and have to be named in `shell` in `Data/Maps/<map>.json`.
+- The newest shell of Dunes is the one from `Import6`; editing an older one brings back the old wall colours.
+- Triangles of one box can lie in two chunks of a shell: never cut by twelves, find the connected pieces or replace the lot.
+- The train is 2.9 m wide and stands against the north wall; the platform reaches to it. Feet are stopped by `boxes`, bullets by what is drawn.
+- Tour stop `<map>-walk`: 32 pictures along the streets and close to the walls.
+
+## Bots (1.10.0)
+- `BSSense`: a table of which square sees which, made once per map. Bots use it to look at the next angle (`Angle`), to go round watched squares (`Path`), to take cover (`Hide`) and to join a mate's fight from another side (`Flank`).
+- `BSRivals` also keeps when people arrive, where their grenades land, where bots die and kill, and which plans worked (`PickPlan`). Long habits fade slowly, the last few rounds count three times. `Habits.json` for everyone, `Rivals.json` for the four.
+- `BotClimb`: the share of the real spray a bot fails to hold down.
+- Tour stop `<map>:duel+` plays today's bots against the ones before (`bOld`); the `guard` line in the log ends with kills and rounds of each. `duel1` the same at normal.

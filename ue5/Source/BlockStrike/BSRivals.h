@@ -28,6 +28,15 @@ public:
 	void SawHold(const FBSMap& M, int32 Site);
 	void SawHit(const FBSMap& M, int32 Site);
 	void SawKill(const FBSMap& M, uint8 Team, const FVector& From);
+	/** A person with the bomb side reached a site, so many seconds in. */
+	void SawTime(const FBSMap& M, float Seconds);
+	/** A bot fell to a person here, or got one from here. */
+	void SawFell(const FBSMap& M, uint8 Team, const FVector& At);
+	void SawDid(const FBSMap& M, uint8 Team, const FVector& At);
+	/** A person's grenade came down here; kind 0 explosive, 1 flash, 2 smoke. */
+	void SawNade(const FBSMap& M, int32 Kind, const FVector& At);
+	/** One of their own plans, and whether it worked. */
+	void SawPlan(const FBSMap& M, int32 Site, int32 Way, int32 Tactic, bool bWon);
 	/** Older things count for less. */
 	void Fade(const FBSMap& M);
 
@@ -35,12 +44,31 @@ public:
 	int32 PickSite(const FBSMap& M, bool& bKnew) const;
 	int32 PickWay(const FBSMap& M, int32 Site) const;
 	int32 PickPost(const FBSMap& M, int32 Number, bool& bKnew) const;
+	/** Site, way and manner together: what has worked against these people, away from where they wait, and now and then something new. */
+	void PickPlan(const FBSMap& M, int32& Site, int32& Way, int32& Tactic, bool& bKnew) const;
+	/** How good a place to stand this has been, 1 to begin with. */
+	float Worth(const FBSMap& M, uint8 Team, const FVector& At) const;
+	/** How often their grenades of that kind come down near here. */
+	float Usual(const FBSMap& M, int32 Kind, const FVector& At, float Near = 700.f) const;
+	/** When they usually arrive, in seconds; 0: not known yet. */
+	float Arrive(const FBSMap& M) const;
 	/** Where the people of this side like to shoot from, the worst first. */
 	TArray<FVector> Hot(const FBSMap& M, uint8 Team) const;
 	FString Tell(const FBSMap& M) const;
 
 private:
-	struct FMemory { float Hold[3] = { 0.f, 0.f, 0.f }, Hit[2] = { 0.f, 0.f }; TMap<int32, float> Spots[2]; };
+	struct FMemory
+	{
+		float Hold[3] = { 0.f, 0.f, 0.f }, Hit[2] = { 0.f, 0.f };
+		/** The last few rounds only, so a change of mind is noticed. */
+		float Hold2[3] = { 0.f, 0.f, 0.f }, Hit2[2] = { 0.f, 0.f };
+		/** Mean time of arrival, and how many it was made from. */
+		float When[2] = { 0.f, 0.f };
+		/** For each site, way (4) and manner (3): how often it worked and how often not. */
+		float Plan[48] = {};
+		/** Spots: where people shoot from. Fell and Did: where bots of a side die and kill. Util: where people's grenades land. */
+		TMap<int32, float> Spots[2], Fell[2], Did[2], Util[3];
+	};
 	TMap<FString, FMemory> Maps;
 	static FString Key(const FBSMap& M);
 	const FMemory* Of(const FBSMap& M) const { return Maps.Find(Key(M)); }

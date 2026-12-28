@@ -41,7 +41,7 @@ public:
 	bool bFilm = false;
 	/** Taking the pictures for the menu's cards. */
 	bool bCards = false;
-	bool bSee = false, bReel = false, bOpening = false;
+	bool bWalk = false, bSee = false, bReel = false, bOpening = false;
 	/** A test: pictures of every page of the menu. */
 	bool bPages = false;
 	/** The same for the opening of a case. */
@@ -77,6 +77,9 @@ public:
 	int32 Tour = -1;
 	/** A test: bots play by themselves, fast, and the log says what happened. */
 	bool bSoak = false;
+	/** A test match of today's bots against the ones before. */
+	bool bDuel = false;
+	int32 DuelOf = 63;
 	bool bRivalTest = false;
 	/** What the menu starts: ranked, casual, deathmatch, Kill House. */
 	enum EPlay { Ranked, Casual, Deathmatch, House, Rivals };

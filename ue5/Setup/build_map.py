@@ -134,6 +134,16 @@ def gun_master(name, coat):
         except Exception: note('usage ' + u)
     MEL.recompile_material(m); EAL.save_loaded_asset(m, False); return m
 
+WORN = """struct WN { float h(float2 p) { float3 q = frac(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); } float n(float2 p) { float2 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f); return lerp(lerp(h(i), h(i + float2(1, 0)), f.x), lerp(h(i + float2(0, 1)), h(i + 1), f.x), f.y); } }; WN g;
+Ro = R; Me = M; if (K <= .001) return B;
+float3 a = abs(N); float up = smoothstep(.55, .8, a.z); float2 q = a.z > .7 ? P.xy : a.x > a.y ? P.yz : P.xz; float w = max(length(ddx(P)), length(ddy(P)));
+float big = g.n(q / 71 + 3.1) * .6 + g.n(q / 23 + 8.7) * .4, mid = g.n(q / 7.3) * .6 + g.n(q / 2.9 + 5) * .4, fine = lerp(g.n(q / .8 + 2), .5, saturate(w / .5)); mid = lerp(mid, .5, saturate(w / 5));
+float3 c = B * (1 + (big - .5) * .55 * K) * (1 + (mid - .5) * .22 * K) * (1 + (fine - .5) * .16 * K);
+float st = g.n(float2(q.x / 2.6, q.y / 95 + 4)) * .65 + g.n(float2(q.x / .9, q.y / 60)) * .35; st = lerp(st, .5, saturate(w / 2.2)); st = smoothstep(.56, .82, st) * (1 - up) * K; c *= 1 - st * .42;
+float lum = dot(c, float3(.3, .6, .1)), gr = smoothstep(46, 0, P.z + (big - .5) * 60 + (mid - .5) * 24) * (1 - up * .5) * K; c = lerp(c, float3(.115, .092, .066) * (.7 + .6 * mid), gr * .55);
+float ch = big * .34 + mid * .46 + fine * .20 + st * .06 + gr * .05, k = smoothstep(.655, .675 + w * .02, ch) * K, rim = smoothstep(.625, .655, ch) * (1 - k) * K;
+c = lerp(c * (1 + rim * .25), Un * (.55 + .9 * fine), k * .92); if (Mt > .5) c = lerp(c, Un * .8, st * .22);
+Ro = clamp(lerp(R + (mid - .5) * .22 * K + st * .1 + gr * .25, .88, k), .08, 1); Me = M * (1 - k) * (1 - gr * .7) * (1 - st * .3); return c;"""
 def master(name, blend, gun=False, sway=False, skin=False, decal=False):
     path = '/Game/BS/Materials/' + name
     if EAL.does_asset_exist(path):
@@ -190,6 +200,16 @@ def master(name, blend, gun=False, sway=False, skin=False, decal=False):
             for nm, e in (('K', wet), ('P', wp), ('N', wn)): MEL.connect_material_expressions(e, '', c, nm)
             base = op(MUL, base, '', lerp(ex(unreal.MaterialExpressionConstant, -700, 950, r=1.0), '', ex(unreal.MaterialExpressionConstant, -700, 1000, r=0.42), '', c, '', -600, 1000), '', -400, -420)
             rough = lerp(rough, '', ex(unreal.MaterialExpressionConstant, -700, 300, r=0.03), '', c, '', -500, 250)
+    if not gun and not skin and blend == unreal.BlendMode.BLEND_OPAQUE:
+        # paint and steel that have stood outside: uneven colour, streaks from the rain, dirt off the ground, chips down to what is under the paint. By place in the world, so no two are alike. Worn 0 costs nothing
+        c = ex(unreal.MaterialExpressionCustom, -350, 1500, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, code=WORN); c.set_editor_property('inputs', [])
+        L = []
+        for nm in ('B', 'R', 'M', 'K', 'Mt', 'Un', 'P', 'N'): q = unreal.CustomInput(); q.set_editor_property('input_name', nm); L.append(q)
+        X = []
+        for nm in ('Ro', 'Me'): xo = unreal.CustomOutput(); xo.set_editor_property('output_name', nm); xo.set_editor_property('output_type', unreal.CustomMaterialOutputType.CMOT_FLOAT1); X.append(xo)
+        c.set_editor_property('inputs', L); c.set_editor_property('additional_outputs', X)
+        for nm, e, o_ in (('B', base, ''), ('R', rough, ''), ('M', metal, ''), ('K', scalar('Worn', 0.0, -850, 1500), ''), ('Mt', scalar('WornM', 1.0, -850, 1580), ''), ('Un', vec('WornC', (.16, .062, .025), -850, 1660), 'RGB'), ('P', ex(unreal.MaterialExpressionWorldPosition, -850, 1800), ''), ('N', ex(unreal.MaterialExpressionVertexNormalWS, -850, 1900), '')): MEL.connect_material_expressions(e, o_, c, nm)
+        MEL.connect_material_property(c, 'return', P.MP_BASE_COLOR); base, rough, metal = c, (c, 'Ro'), (c, 'Me')
     nout = (Nor, 'RGB')
     if skin:
         # cloth: a ripstop weave that shows from near, and a soft light edge where the eye grazes the fibres. Hard and bare parts are left alone by their roughness
@@ -201,8 +221,8 @@ def master(name, blend, gun=False, sway=False, skin=False, decal=False):
         c.set_editor_property('inputs', L); c.set_editor_property('additional_outputs', [xo])
         for nm, e, o_ in (('N', Nor, 'RGB'), ('Wv', wv, 'RGB'), ('K', scalar('WK', 0.0, -1200, 1550), ''), ('Ro', rough, ''), ('Me', metal, ''), ('B', base, ''), ('Vn', ex(unreal.MaterialExpressionVertexNormalWS, -1200, 1650), ''), ('Vc', ex(unreal.MaterialExpressionCameraVectorWS, -1200, 1750), '')): MEL.connect_material_expressions(e, o_, c, nm)
         MEL.connect_material_property(c, 'Col', P.MP_BASE_COLOR); nout = (c, 'return')
-    else: MEL.connect_material_property(base, '', P.MP_BASE_COLOR)
-    MEL.connect_material_property(rough, '', P.MP_ROUGHNESS); MEL.connect_material_property(metal, '', P.MP_METALLIC); MEL.connect_material_property(nout[0], nout[1], P.MP_NORMAL)
+    elif not isinstance(rough, tuple): MEL.connect_material_property(base, '', P.MP_BASE_COLOR)
+    [MEL.connect_material_property(*(e_ if isinstance(e_, tuple) else (e_, '')), p_) for e_, p_ in ((rough, P.MP_ROUGHNESS), (metal, P.MP_METALLIC))]; MEL.connect_material_property(nout[0], nout[1], P.MP_NORMAL)
     if gun or skin:
         # what is held right in front of the eyes never goes quite black: a little light of its own, measured against the picture's exposure
         inv = ex(unreal.MaterialExpressionEyeAdaptationInverse, -500, 500); fill = op(MUL, inv, '', scalar('Fill', 0.0, -500, 600), '', -300, 500); MEL.connect_material_property(op(MUL, base, '', fill, '', -150, 450), '', P.MP_EMISSIVE_COLOR)
@@ -325,7 +345,7 @@ def materials():
         moves = 3.0 if name == 'M_K_cloth' else -2.2 if d['mode'] == 'masked' and any(k in name for k in ('grass', 'weed', 'plant', 'fern', 'shrub', 'leaves', 'bush', 't_olive', 't_broad', 't_pine', 't_tree', 't_firsnow')) and 'potted' not in name else 0
         if moves: par = SWAY[d['mode']]
         path = '/Game/BS/Materials/I/MI_' + name
-        if EAL.does_asset_exist(path) and 'rematerial' not in only and not (name.startswith(('S_CT', 'S_T_', 'V_arms')) and ('soldiers' in only or 'skins' in only)) and not (d.get('gun') and 'regun' in only) and name in MAPS['materials'] and 'materials' not in only: INST[name] = EAL.load_asset(path); continue
+        if EAL.does_asset_exist(path) and 'rematerial' not in only and not (name.startswith(('S_CT', 'S_T_', 'V_arms')) and ('soldiers' in only or 'skins' in only)) and not (d.get('gun') and 'regun' in only) and name in MAPS['materials'] and 'materials' not in only and not d.get('redo'): INST[name] = EAL.load_asset(path); continue
         mi = EAL.load_asset(path) if EAL.does_asset_exist(path) else TOOLS.create_asset('MI_' + name, '/Game/BS/Materials/I', unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
         MEL.set_material_instance_parent(mi, par)
         for pn, k in (('Map', 'map'), ('Nor', 'nor'), ('Arm', 'arm'), ('Mask', 'mask')):
@@ -359,6 +379,8 @@ def materials():
             e = d.get('em')
             if e and max(e) > 1 and not d.get('emap'): MEL.set_material_instance_vector_parameter_value(mi, 'Glow', unreal.LinearColor(e[0] / max(e), e[1] / max(e) * 0.82, e[2] / max(e) * 0.6, 1)); MEL.set_material_instance_scalar_parameter_value(mi, 'GlowK', float(d.get('glow') or 9.0))
         if name.startswith('S_') and ('_ct' in name.lower() or '_t_' in name.lower() or name.lower().endswith('_t')): MEL.set_material_instance_vector_parameter_value(mi, 'See', unreal.LinearColor(*((.55, .78, 1.0) if '_ct' in name.lower() else (1.0, .74, .48)), 1))
+        if d.get('worn'):
+            k_, m_, u_ = d['worn']; MEL.set_material_instance_scalar_parameter_value(mi, 'Worn', k_); MEL.set_material_instance_scalar_parameter_value(mi, 'WornM', m_); MEL.set_material_instance_vector_parameter_value(mi, 'WornC', unreal.LinearColor(*u_, 1))
         if d.get('wear'): MEL.set_material_instance_vector_parameter_value(mi, 'MmPer', unreal.LinearColor(d['wear'][0], d['wear'][1], 0, 0))
         MEL.update_material_instance(mi); EAL.save_loaded_asset(mi, False); INST[name] = mi
     note('materials %d' % len(INST))
