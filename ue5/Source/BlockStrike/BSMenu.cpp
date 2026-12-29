@@ -2419,7 +2419,8 @@ SBSMenu::W SBSMenu::PageProfile()
 	{
 		UBSProfile* Q = UBSProfile::Get(Owner.Get());
 		if (!Q || Typed->IsEmpty()) { return; }
-		FaceWord = Q->Redeem(*Typed) ? TEXT("Added to your stickers.") : TEXT("That code doesn't open anything.");
+		const int32 Had = Q->Coins;
+		FaceWord = !Q->Redeem(*Typed) ? TEXT("That code doesn't open anything, or you have used it.") : Q->Coins > Had ? TEXT("Coins added.") : TEXT("Added to your stickers.");
 		Go(Profile);
 	};
 	return SNew(SVerticalBox)

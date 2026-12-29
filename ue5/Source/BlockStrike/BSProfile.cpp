@@ -400,6 +400,13 @@ bool UBSProfile::Redeem(const FString& Code)
 	uint8 H[FSHA1::DigestSize];
 	FSHA1::HashBuffer(T.Get(), T.Length(), H);
 	const FString Got = BytesToHex(H, FSHA1::DigestSize);
+	if (Got == TEXT("F2BB53C405D9302DAC5A9DAB19BD7E8CA7E3934C"))
+	{
+		// once for each profile
+		if (!Gift(TEXT("code:ember1"), 10000, TEXT("Code"))) { return false; }
+		Save();
+		return true;
+	}
 	if (Got != Known[0] && Got != Known[1]) { return false; }
 	for (const TCHAR* Id : { TEXT("st_young"), TEXT("st_gould") }) { if (!CountOf(Id)) { Items.Add({ FString(TEXT("dev_")) + Id, Id }); } }
 	Notes.Add({ TEXT("Developer stickers"), 6.f });
