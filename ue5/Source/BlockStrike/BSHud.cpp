@@ -380,12 +380,13 @@ void ABSHUD::DrawHUD()
 		Veil(Cam->Glare);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), 0.f, 0.f, Wd, 104.f * U);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), 0.f, Ht - 104.f * U, Wd, 104.f * U);
-		Text(Cam->bBest ? TEXT("PLAY OF THE MATCH") : TEXT("FINAL KILL"), Cx, 32.f * U, Cam->bBest ? Gold : Ink, Get(34.f * U, C6, 340), 1);
+		if (Cam->Black > 0.f) { DrawRect(FLinearColor(0.f, 0.f, 0.f, Cam->Black), 0.f, 0.f, Wd, Ht); }
+		if (Cam->bBest || Cam->bLast) { Text(Cam->bBest ? TEXT("PLAY OF THE MATCH") : TEXT("FINAL KILL"), Cx, 32.f * U, Cam->bBest ? Gold : Ink, Get(34.f * U, C6, 340), 1); }
+		Text(TEXT("Space  skip"), 44.f * U, Ht - 64.f * U, Dim, Get(17.f * U, C5, 60));
 		if (Cam->bBest)
 		{
 			DrawRect(A_(Gold, 0.9f), 0.f, Ht - 104.f * U, Wd * Cam->Part(), 3.f * U);
 			Text(FString::Printf(TEXT("%d %s"), Cam->BestKills(), Cam->BestKills() == 1 ? TEXT("kill") : TEXT("kills")), Wd - 44.f * U, Ht - 68.f * U, Pale, Get(24.f * U, C6, 60), 2);
-			Text(TEXT("Space  skip"), 44.f * U, Ht - 64.f * U, Dim, Get(17.f * U, C5, 60));
 		}
 		Text(Cam->Killer, Cx, Ht - 74.f * U, Side(Cam->KillerTeam), Get(34.f * U, C6, 100), 1);
 		return;

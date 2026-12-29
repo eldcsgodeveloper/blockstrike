@@ -407,6 +407,18 @@ bool UBSProfile::Redeem(const FString& Code)
 		Save();
 		return true;
 	}
+	if (Got == TEXT("A98B111661C9763C9EE3C1638D011B7BA763F758"))
+	{
+		// a knife, once for each profile
+		static const FString Mark = TEXT("code:tiger1");
+		if (Receipts.Contains(Mark)) { return false; }
+		Receipts.Add(Mark);
+		const FString Id = TEXT("kar_tiger__kestrel#417");
+		Items.Add({ FGuid::NewGuid().ToString().Left(12), Id });
+		Notes.Add({ TEXT("Kestrel  ") + NameOf(Id), 9.f });
+		Save();
+		return true;
+	}
 	if (Got != Known[0] && Got != Known[1]) { return false; }
 	for (const TCHAR* Id : { TEXT("st_young"), TEXT("st_gould") }) { if (!CountOf(Id)) { Items.Add({ FString(TEXT("dev_")) + Id, Id }); } }
 	Notes.Add({ TEXT("Developer stickers"), 6.f });

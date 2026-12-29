@@ -94,8 +94,8 @@ void ABSFx::Puff(const TCHAR* Tile, const FVector& P, const FVector& V, float Li
 		return;
 	}
 	const FTile& T = *Fit[FMath::RandHelper(Fit.Num())];
-	const float D[Nf] = { float(P.X) / 100.f, float(P.Y) / 100.f, float(P.Z) / 100.f, GetWorld()->GetTimeSeconds() + O.Late, float(V.X), float(V.Y), float(V.Z), Life,
-		S0, S1, O.Rot < 0.f ? R(0.f, 6.28f) : O.Rot, O.Spin, float(T.X), float(T.Y), O.Gravity, O.Drag, O.Col.R, O.Col.G, O.Col.B, T.Frames * 10.f + FMath::Min(1.f, O.Alpha), O.Heat, O.Stretch, O.Floor, O.bAdd ? 1.f : O.bThin ? -1.f : 0.f };
+	const float D[Nf] = { float(P.X) / 100.f, float(P.Y) / 100.f, float(P.Z) / 100.f, GetWorld()->GetTimeSeconds() + O.Late / Slow, float(V.X) * Slow, float(V.Y) * Slow, float(V.Z) * Slow, Life / Slow,
+		S0, S1, O.Rot < 0.f ? R(0.f, 6.28f) : O.Rot, O.Spin * Slow, float(T.X), float(T.Y), O.Gravity * Slow * Slow, O.Drag * Slow, O.Col.R, O.Col.G, O.Col.B, T.Frames * 10.f + FMath::Min(1.f, O.Alpha), O.Heat, O.Stretch / Slow, O.Floor, O.bAdd ? 1.f : O.bThin ? -1.f : 0.f };
 	// the card itself moves in the shader; the graphics card still wants to know roughly where it is, or it skips it
 	Cards->UpdateInstanceTransform(Next, FTransform(FQuat::Identity, P, FVector(14.f)), true, false, true);
 	Cards->SetCustomData(Next, MakeArrayView(D, Nf), true);
@@ -114,6 +114,7 @@ void ABSFx::Light(const FVector& At, float Lumens, float Radius, float Life)
 void ABSFx::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	Dt *= Slow;
 	LampT = FMath::Max(0.f, LampT - Dt);
 	Lamp->SetIntensity(LampK * FMath::Square(LampT / LampLife));
 	for (int32 I = 0; I < Shells.Num(); ++I)

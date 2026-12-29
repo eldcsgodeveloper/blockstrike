@@ -18,6 +18,8 @@ public:
 	static ABSFx* Get(const UObject* Context);
 	/** How strong a flash has to be on this map: a dark map's picture is exposed longer. Set when a map is built. */
 	static inline float Gain = 1.f;
+	/** How fast time runs for whatever is started now: a kill is played back slowly. */
+	float Slow = 1.f;
 	virtual void Tick(float Dt) override;
 
 	/** How a card looks and moves; lengths in metres, z up. */

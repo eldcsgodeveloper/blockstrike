@@ -383,6 +383,12 @@ public:
 	UFUNCTION(Server, Reliable) void ServerRate(uint8 Stars, const FString& Text);
 	UFUNCTION(Client, Reliable) void ClientRate(const FString& Who, uint8 Stars, const FString& Text);
 	int32 MyStars = 0;
+	/** He has seen enough of the replay; the next round starts once everybody has. */
+	UFUNCTION(Server, Reliable) void ServerSkip();
+	bool bSkip = false;
+	/** The crunch of a head shot plays the moment he fires; the host's word on it, a little later, must not play it again. */
+	int32 Crunched = 0;
+	float CrunchT = -9.f;
 	bool bNoted = false;
 	/** The match is over and this is the time to say so. */
 	bool CanRate() const;

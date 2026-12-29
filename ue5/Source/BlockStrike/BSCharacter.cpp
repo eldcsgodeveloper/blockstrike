@@ -925,6 +925,8 @@ void ABSCharacter::Fire()
 	const bool bSmoke = P.Victim && ABSSmoke::Hides(GetWorld(), O, P.End);
 	const uint8 Flags = (bSmoke ? 1 : 0) | (bNoScope ? 2 : 0) | (bGround ? 0 : 4) | (P.Victim && P.Walls.Num() ? 8 : 0);
 	Shoot(O, P);
+	// enough to finish him? Then it sounds like it at once, not when the host has said so
+	const bool bFatal = P.Victim && !bBot && P.Part == 2 && !P.Walls.Num() && P.Victim->Health > 0.f && FMath::RoundToFloat(G.Damage * FMath::Pow(G.Falloff, float(FVector::Dist(O, P.End)) / 1200.f) * P.Power * 4.f) >= P.Victim->Health;
 	ServerFire(O, P.End, P.Victim, (uint8)P.Part, Flags);
 
 	if (ABSPlayerController* Pc = Cast<ABSPlayerController>(GetController())) { ++Pc->Sum.Shots; Pc->Sum.Hits += P.Victim ? 1 : 0; }
@@ -944,7 +946,13 @@ void ABSCharacter::Fire()
 		// nothing is given away about a man behind a wall
 		HitMark = 0.18f;
 		bHitHead = P.Part == 2;
-		As->Play(this, bHitHead ? TEXT("body_head") : TEXT("body_hit"), FVector::ZeroVector, bHitHead ? 0.9f : 0.4f, true);
+		ABSPlayerController* Me = Cast<ABSPlayerController>(GetController());
+		if (bFatal && Me)
+		{
+			// on the host his kill has already been counted, and heard
+			if (!HasAuthority()) { As->Play(this, TEXT("body_crunch"), FVector::ZeroVector, 1.f, true); Me->CrunchT = Now; ++Me->Crunched; }
+		}
+		else { As->Play(this, bHitHead ? TEXT("body_head") : TEXT("body_hit"), FVector::ZeroVector, bHitHead ? 0.9f : 0.4f, true); }
 		As->Play(this, TEXT("body_thud"), FVector::ZeroVector, bHitHead ? 0.8f : 0.62f, true);
 	}
 }

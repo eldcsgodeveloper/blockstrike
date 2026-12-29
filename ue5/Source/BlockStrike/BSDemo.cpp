@@ -311,7 +311,7 @@ void FBSScribe::Close(const UObject* Context)
 ABSCinema::ABSCinema()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	PrimaryActorTick.TickGroup = TG_PrePhysics; // ahead of the camera, or the rifle is a picture behind it
 }
 
 ABSCinema* ABSCinema::Get(const UObject* Context, bool bMake)

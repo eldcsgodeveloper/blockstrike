@@ -1326,6 +1326,8 @@ void ABSGameMode::EndRound(uint8 Winner, const FString& Why)
 	S->EndsAt = S->Clock() + AfterT;
 	S->MultiSay(Winner == 1 ? TEXT("Counter-Terrorists win") : TEXT("Terrorists win"), Why, Winner == 1 ? 2 : 1, FString());
 	S->MultiEnd(Winner);
+	for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It) { It->bSkip = false; }
+	if (const ABSKillCam* K = ABSKillCam::Get(this); K && K->Left() > 0.f && !(UBSAssets::Get(this) && UBSAssets::Get(this)->bDuel)) { S->EndsAt = FMath::Max(S->EndsAt, S->Clock() + K->Left() + 0.5f); }
 	Results(Winner, false);
 	if (bRivals || bLearn) { Studied(Winner); }
 	if (bRivals && Winner == Home) { Skill = FMath::Min(3.f, Skill + 0.09f); } // every round they lose wakes them up a little
@@ -1668,6 +1670,11 @@ void ABSGameMode::Tick(float Dt)
 		{
 			S->Bomb->bPlanted = false;
 			S->Bomb->MultiBoom();
+		}
+		{
+			int32 All = 0, Done = 0;
+			for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It) { ++All; Done += It->bSkip ? 1 : 0; }
+			if (All && Done == All) { S->EndsAt = FMath::Min(S->EndsAt, Now); }
 		}
 		if (Now < S->EndsAt)
 		{
@@ -2306,6 +2313,11 @@ bool ABSPlayerController::CanRate() const
 	return Gs && Gs->Phase == EBSPhase::Done && Gs->Mode == EBSMode::Bomb;
 }
 
+void ABSPlayerController::ServerSkip_Implementation()
+{
+	bSkip = true;
+}
+
 void ABSPlayerController::ServerRate_Implementation(uint8 Stars, const FString& Text)
 {
 	if (!CanRate() || !PlayerState || Stars > 5) { return; }
@@ -2846,8 +2858,12 @@ void ABSPlayerController::ClientKill_Implementation(bool bHead, uint8 Gun, uint8
 	}
 	if (UBSAssets* As = UBSAssets::Get(this))
 	{
-		As->Play(this, TEXT("body_kill"), FVector::ZeroVector, 0.42f, true);
-		As->Play(this, TEXT("body_drop"), FVector::ZeroVector, 0.8f, true);
+		const float Now = GetWorld()->GetTimeSeconds();
+		if (Now - CrunchT > 0.8f) { Crunched = 0; }
+		if (!bHead) { As->Play(this, TEXT("body_kill"), FVector::ZeroVector, 0.42f, true); }
+		else if (Crunched > 0) { --Crunched; }
+		else { As->Play(this, TEXT("body_crunch"), FVector::ZeroVector, 1.f, true); CrunchT = Now; }
+		As->Play(this, TEXT("body_drop"), FVector::ZeroVector, bHead ? 0.55f : 0.8f, true);
 	}
 }
 
@@ -3037,7 +3053,7 @@ void ABSPlayerController::PlayerTick(float Dt)
 	bScores = !bMenu && IsInputKeyDown(EKeys::Tab);
 	if (!bMenu && !Quick.IsValid() && WasInputKeyJustPressed(EKeys::Y)) { QuickTalk(true); return; }
 	if (!bMenu && !Quick.IsValid() && (WasInputKeyJustPressed(EKeys::T) || WasInputKeyJustPressed(EKeys::Enter))) { QuickTalk(true, true); return; }
-	if (WasInputKeyJustPressed(EKeys::SpaceBar)) { if (ABSKillCam* Reel = ABSKillCam::Get(this)) { Reel->Skip(); } }
+	if (WasInputKeyJustPressed(EKeys::SpaceBar)) { if (ABSKillCam* Reel = ABSKillCam::Get(this)) { const bool bEnd = Reel->bBest; if (Reel->Skip() && !bEnd) { ServerSkip(); } } }
 	if (!bMenu && !Quick.IsValid() && CanRate())
 	{
 		static const FKey Digits[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five };
@@ -4214,6 +4230,19 @@ void ABSPlayerController::TickSoak(float Dt)
 		if (Took == 0 && bBest && Cam->Part() > 0.3f) { Snap(TEXT("best_0.png")); }
 		else if (Took == 1 && bBest && Cam->Part() > 0.85f) { Snap(TEXT("best_1.png")); }
 		else if (Took && !bBest && G->Phase == EBSPhase::Done && (Since += Dt) > 2.5f && Took < 3) { Took = 2; Snap(TEXT("best_end.png")); }
+	}
+	{
+		// a strip of the replay
+		static int32 Strip = 0;
+		static int32 Next = 0;
+		if (Cam && Cam->IsOn() && !Cam->bBest && Cam->bLast && Cam->Part() > 0.7f && Strip < 40)
+		{
+			// taking pictures takes time that the round doesn't have
+			if (ABSGameState* G = GetWorld()->GetGameState<ABSGameState>()) { G->EndsAt = FMath::Max(G->EndsAt, G->Clock() + 3.f); }
+			if (++Next % 3) { return; }
+			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FString::Printf(TEXT("kc_%02d.png"), Strip++), true, false);
+			return;
+		}
 	}
 	const int32 K = FMath::FloorToInt32(ShotT / 9.f);
 	if (K > ShotN || (Cam && Cam->IsOn() && Doing == -1 && ShotT > 20.f))

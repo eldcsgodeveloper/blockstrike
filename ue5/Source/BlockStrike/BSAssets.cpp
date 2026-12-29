@@ -293,7 +293,7 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 	{
 		return;
 	}
-	const float Pitch = FMath::FRandRange(0.97f, 1.03f);
+	const float Pitch = FMath::FRandRange(0.97f, 1.03f) * Tempo;
 	if (bFlat)
 	{
 		UGameplayStatics::PlaySound2D(Context, S, Volume, Pitch);

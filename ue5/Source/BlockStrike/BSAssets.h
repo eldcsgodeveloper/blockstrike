@@ -69,6 +69,8 @@ public:
 	int32 Late = 0;
 	int32 LateCount() const { return Waiting.Num(); }
 
+	/** Lower than 1: everything sounds slowed down. */
+	static inline float Tempo = 1.f;
 	/** Plays a random take of a sound, such as "own_ak". Loc is ignored when bFlat. */
 	void Play(const UObject* Context, const FString& Name, const FVector& Loc, float Volume = 1.f, bool bFlat = false, float Radius = 4000.f);
 
