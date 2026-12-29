@@ -227,7 +227,7 @@ void ABSShow::CrateTick(float Dt)
 	Lid->SetRelativeLocationAndRotation(FVector(CrHinge, 0.f, CrH), FRotator(-(LidA + Slam), 0.f, 0.f));
 	// the light inside
 	const float Want = T < 1.75f ? 0.f : O < 0.f ? 0.10f + 0.16f * (CrClimb + 1) + 0.55f * Beat : 0.32f * (1.f - CrSoft((O - 0.55f) / 0.6f)) + 1.7f * FMath::Exp(-O * 4.2f);
-	Leak = FMath::FInterpTo(Leak, Want, Dt, 18.f);
+	Leak = FMath::FInterpTo(Leak, Want * (1.f - Hush), Dt, Hush > 0.f ? 30.f : 18.f);
 	const float Open = FMath::Clamp(LidA / 90.f, 0.f, 1.f);
 	Inside->SetRelativeLocation(FVector(O < 0.f ? -21.f : -2.f, 0.f, CrH + (O < 0.f ? 1.5f : 6.f)));
 	Inside->SetLightColor(CrClimb < 0 ? FLinearColor(1.f, 0.9f, 0.75f) : Goal);
@@ -241,12 +241,12 @@ void ABSShow::CrateTick(float Dt)
 		RayPaint->SetVectorParameterValue(TEXT("Color"), CrClimb < 0 ? FLinearColor(1.f, 0.9f, 0.75f) : Goal);
 		RayPaint->SetScalarParameterValue(TEXT("K"), Leak * (O < 0.f ? 0.9f : 0.6f));
 	}
-	Floor->SetRelativeLocation(FVector(300.f, 0.f, Down));
+	Floor->SetRelativeLocation(FVector(300.f, 0.f, Down - W * 3.f * FMath::Square(CrSoft((O - 0.35f) / 0.9f)))); // away before the camera is level with it
 	Floor->SetRelativeScale3D(FVector(24.f, 24.f, 1.f));
 	// the weapon: flat in the foam, then up and round to face you
-	const float R = CrSoft((O - 0.06f) / 1.05f), Up = 1.f - FMath::Pow(1.f - FMath::Clamp((O - 0.02f) / 1.2f, 0.f, 1.f), 2.3f), Eye = 1.f - FMath::Pow(1.f - FMath::Clamp((O - 0.1f) / 1.3f, 0.f, 1.f), 2.3f);
-	Mesh->SetVisibility(T > 0.5f && !bEmpty);
-	const FQuat Tilt = FRotator(0.f, (1.f - R) * -34.f + FMath::Sin(R * PI) * 16.f, 0.f).Quaternion() * FRotator(-90.f * (1.f - R), 0.f, 0.f).Quaternion() * Pose;
+	const float R = CrSoft((O - 0.04f) / 1.4f), Up = 1.f - FMath::Pow(1.f - FMath::Clamp((O - 0.02f) / 1.2f, 0.f, 1.f), 2.3f), Eye = 1.f - FMath::Pow(1.f - FMath::Clamp((O - 0.1f) / 1.3f, 0.f, 1.f), 2.3f);
+	Mesh->SetVisibility(O > 0.03f && !bEmpty); // not a glimpse of it before the lid is up
+	const FQuat Tilt = FRotator(0.f, (1.f - R) * -214.f + FMath::Sin(R * PI) * 12.f, 0.f).Quaternion() * FRotator(-90.f * (1.f - R), 0.f, 0.f).Quaternion() * Pose;
 	Mesh->SetRelativeLocationAndRotation(Tilt.RotateVector(-Middle) + FVector(0.f, 0.f, FMath::Lerp(Down + 9.f * S, 0.f, Up)), Tilt);
 	Yaw = Pitch = YawV = 0.f;
 	Idle = 9.f;
@@ -256,12 +256,13 @@ void ABSShow::CrateTick(float Dt)
 	const bool bWhole = Aspect > 1.5f && Px_.Y > 700;
 	const float Far = FMath::Lerp(W * 0.86f * (1.f - 0.022f * Push - 0.012f * Beat) / Q, Reach() * Near * (bWhole ? 1.18f : 1.f) / Q, C), P = FMath::Lerp(25.f, 0.f, C);
 	const FVector At = FMath::Lerp(FVector(0.f, 0.f, Down + CrH * S * 0.9f + (O > 0.f ? W * 0.05f : 0.f)), FVector(0.f, 0.f, bWhole ? -float(Half.Y) * 0.09f * Near : 0.f), double(Eye));
-	const FQuat Aim = FRotator(-P, 0.f, 0.f).Quaternion();
+	// it goes slowly round the case, and is in front of the weapon when that has turned
+	const FQuat Aim = FRotator(-P, FMath::Lerp(-15.f + 3.3f * FMath::Min(T, 8.f), 0.f, C), 0.f).Quaternion();
 	Camera->SetRelativeLocationAndRotation(At - Aim.GetForwardVector() * Far, Aim);
 	const float Back = FMath::Lerp(760.f, 160.f, C), Wide = (Far + Back) * Q * 2.f;
 	Wall->SetRelativeLocationAndRotation(At + Aim.GetForwardVector() * Back, Aim * FRotator(0.f, 90.f, 90.f).Quaternion());
 	Wall->SetRelativeScale3D(FVector(Wide * 1.04f / 100.f, Wide * 1.04f / Aspect / 100.f, 1.f));
-	for (int32 I = 0; I < Lamps.Num(); ++I) { Lamps[I]->SetIntensity(Bright[I] * (bCard ? 2.2f : 1.f) * FMath::Lerp(I == 0 ? 0.62f : 0.38f, 1.f, C)); }
+	for (int32 I = 0; I < Lamps.Num(); ++I) { Lamps[I]->SetIntensity(Bright[I] * (bCard ? 2.2f : 1.f) * FMath::Lerp((I == 0 ? 0.62f : 0.38f) * (1.f - 0.75f * Hush), 1.f, C)); }
 	if (bCard) { Floor->SetVisibility(false); }
 	Wall->SetVisibility(!bCard);
 	if (O > 1.6f && !bEmpty) { CrateAway(); }

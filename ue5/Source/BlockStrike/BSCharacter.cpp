@@ -1681,10 +1681,10 @@ void ABSCharacter::TickBody(float Dt)
 		if (StepT <= 0.f)
 		{
 			StepT = 0.36f;
-			As->Play(this, TEXT("foot_") + Surface(), GetActorLocation() - FVector(0.f, 0.f, 85.f), bMine ? 0.22f : 0.75f, bMine, 2600.f);
+			As->Play(this, TEXT("foot_") + Surface(), GetActorLocation() - FVector(0.f, 0.f, 85.f), bMine ? 0.16f : 1.15f, bMine, 2900.f);
 			if (FMath::FRand() < 0.35f)
 			{
-				As->Play(this, TEXT("foot_gear"), GetActorLocation(), bMine ? 0.05f : 0.2f, bMine, 900.f);
+				As->Play(this, TEXT("foot_gear"), GetActorLocation(), bMine ? 0.04f : 0.22f, bMine, 1100.f);
 			}
 			if (ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>())
 			{

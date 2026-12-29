@@ -3,6 +3,8 @@
 #include "BSCharacter.h"
 #include "BSFont.h"
 #include "BSKillCam.h"
+#include "BSDemo.h"
+#include "BSGuns.h"
 #include "BSNade.h"
 #include "BSOnline.h"
 #include "BSProfile.h"
@@ -174,6 +176,71 @@ void ABSHUD::Veil(float Glare)
 	if (Glare > 0.f) { DrawRect(FLinearColor(1.f, 1.f, 1.f, Glare), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY); }
 }
 
+void ABSHUD::Reel(const ABSCinema* C)
+{
+	const float Wd = Canvas->ClipX, Ht = Canvas->ClipY, Cx = Wd * 0.5f, Cy = Ht * 0.5f;
+	const FBSDemo& D = C->D;
+	const FBSDemo::FRound& R = D.Rounds[C->Round];
+	if (C->Scope) { Glass(0.f); }
+	else if (!C->bFree)
+	{
+		static const FBSCross Plain;
+		const UBSAssets* As = UBSAssets::Get(this);
+		(As ? As->Cross : Plain).Draw(U, 4.f, [&](float X, float Y, float W, float H, const FLinearColor& Cl) { DrawRect(Cl, FMath::RoundToFloat(Cx + X), FMath::RoundToFloat(Cy + Y), FMath::Max(1.f, FMath::RoundToFloat(W)), FMath::Max(1.f, FMath::RoundToFloat(H))); });
+	}
+	Veil(C->Glare);
+	// the score and the time
+	const bool bUp = R.Planted > 0.f && C->At >= R.Planted;
+	const float Left = FMath::Max(0.f, bUp ? R.Planted + 40.f - C->At : R.From + 105.f - C->At);
+	Ramp(Cx - 170.f * U, 0.f, 170.f * U, 62.f * U, Hx(0x090a08, 0.f), Hx(0x090a08, 0.7f), true);
+	Ramp(Cx, 0.f, 170.f * U, 62.f * U, Hx(0x090a08, 0.7f), Hx(0x090a08, 0.f), true);
+	Text(FString::FromInt(R.T), Cx - 74.f * U, 8.f * U, Sand, Get(40.f * U, C6), 1);
+	Text(FString::FromInt(R.CT), Cx + 74.f * U, 8.f * U, Steel, Get(40.f * U, C6), 1);
+	Text(FString::Printf(TEXT("%d:%02d"), FMath::CeilToInt32(Left) / 60, FMath::CeilToInt32(Left) % 60), Cx, 16.f * U, bUp ? Red : Ink, Get(26.f * U, C6, 40), 1);
+	// the last kills
+	float Y = 24.f * U;
+	for (const FBSDemo::FKill& K : D.Kills)
+	{
+		if (K.T > C->At || C->At - K.T > 6.f || K.T < R.From || !D.Men.IsValidIndex(K.By) || !D.Men.IsValidIndex(K.Man)) { continue; }
+		const float A = FMath::Clamp(6.f - (C->At - K.T), 0.f, 1.f);
+		float X = Wd - 24.f * U;
+		X -= Say(D.Men[K.Man].Name, X, Y, A_(Side(K.Team ^ 1), A), 21.f, 2) + 11.f * U;
+		if (K.bHead) { X -= Icon(TEXT("head"), X, Y + 2.5f * U, 21.f * U, A_(Hx(0xf0452f), A), 2) + 11.f * U; }
+		X -= Icon(K.Gun == BSGuns::Bomb ? FString(TEXT("c4")) : FString(BSGuns::List[FMath::Min<int32>(K.Gun, BSGuns::Num - 1)].Key), X, Y + 2.5f * U, 21.f * U, A_(Ink, A), 2) + 11.f * U;
+		Say(D.Men[K.By].Name, X, Y, A_(Side(K.Team), A), 21.f, 2);
+		Y += 34.f * U;
+	}
+	// whose eyes
+	Ramp(0.f, Ht - 190.f * U, Wd, 190.f * U, Hx(0x090a08, 0.f), Hx(0x090a08, 0.86f), false);
+	const float X0 = Wd * 0.2f, W = Wd * 0.6f, By = Ht - 54.f * U;
+	if (const FBSDemo::FMove* M = C->bFree ? nullptr : C->Now(C->Star); M && D.Men.IsValidIndex(C->Star))
+	{
+		Text(D.Men[C->Star].Name, Cx, By - 98.f * U, Side(M->Bits & 128 ? 1 : 0), Get(34.f * U, C6, 60), 1);
+	}
+	// the rounds, and where in this one
+	const int32 N = D.Rounds.Num();
+	const float Bw = FMath::Min(44.f * U, W / N), Bx = Cx - Bw * N * 0.5f;
+	for (int32 I = 0; I < N; ++I)
+	{
+		const bool bOn = I == C->Round;
+		const FLinearColor Cl = D.Rounds[I].Won > 1 ? Dim : Side(D.Rounds[I].Won);
+		DrawRect(A_(Cl, bOn ? 1.f : 0.32f), Bx + I * Bw + 1.5f * U, By - 46.f * U, Bw - 3.f * U, 26.f * U);
+		Text(FString::FromInt(I + 1), Bx + (I + 0.5f) * Bw, By - 44.f * U, bOn ? Hx(0x14150f) : Pale, Get(17.f * U, C6), 1);
+	}
+	const float Len = FMath::Max(1.f, R.To + 2.5f - R.From);
+	auto Px = [&](float T) { return X0 + W * FMath::Clamp((T - R.From) / Len, 0.f, 1.f); };
+	DrawRect(Hx(0xe3dfd3, 0.2f), X0, By, W, 5.f * U);
+	DrawRect(Ink, X0, By, Px(C->At) - X0, 5.f * U);
+	if (R.Planted > 0.f) { DrawRect(Red, Px(R.Planted) - 1.5f * U, By - 7.f * U, 3.f * U, 19.f * U); }
+	for (const FBSDemo::FKill& K : D.Kills) { if (K.T >= R.From && K.T <= R.To + 2.5f) { DrawRect(Side(K.Team), Px(K.T) - 1.5f * U, By - 5.f * U, 3.f * U, 15.f * U); } }
+	Dot(Px(C->At), By + 2.5f * U, 7.f * U, Ink);
+	if (C->Rate != 1.f || C->bPause) { Text(C->bPause ? FString(TEXT("PAUSED")) : FString::Printf(TEXT("%gx"), C->Rate), X0 + W + 22.f * U, By - 11.f * U, Gold, Get(20.f * U, C6, 60)); }
+	if (C->bPause || C->At - D.Rounds[0].From < 9.f)
+	{
+		Text(TEXT("Click  next player     F  fly     Space  pause     Left Right  5 seconds     Q E  round     Wheel  speed     Esc  leave"), Cx, By + 20.f * U, Dim, Get(16.f * U, C5, 40), 1);
+	}
+}
+
 /** Stars go round over the head of a man who is blind, as long as you can see him. */
 void ABSHUD::Stars(const ABSCharacter* Me)
 {
@@ -222,6 +289,11 @@ void ABSHUD::DrawHUD()
 	const float Wd = Canvas->ClipX, Ht = Canvas->ClipY, Cx = Wd * 0.5f, Cy = Ht * 0.5f, Dt = FMath::Min(0.05f, float(FApp::GetDeltaTime()));
 	U = Ht / 1080.f;
 	const float Now = GetWorld()->GetTimeSeconds();
+	if (const UBSAssets* Lib = UBSAssets::Get(this); Lib && !Lib->WatchFile.IsEmpty())
+	{
+		if (const ABSCinema* C = ABSCinema::Get(this); C && C->D.Rounds.Num()) { Reel(C); }
+		return;
+	}
 
 	if (Me && !Me->bDead)
 	{
@@ -308,7 +380,13 @@ void ABSHUD::DrawHUD()
 		Veil(Cam->Glare);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), 0.f, 0.f, Wd, 104.f * U);
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), 0.f, Ht - 104.f * U, Wd, 104.f * U);
-		Text(TEXT("FINAL KILL"), Cx, 32.f * U, Ink, Get(34.f * U, C6, 340), 1);
+		Text(Cam->bBest ? TEXT("PLAY OF THE MATCH") : TEXT("FINAL KILL"), Cx, 32.f * U, Cam->bBest ? Gold : Ink, Get(34.f * U, C6, 340), 1);
+		if (Cam->bBest)
+		{
+			DrawRect(A_(Gold, 0.9f), 0.f, Ht - 104.f * U, Wd * Cam->Part(), 3.f * U);
+			Text(FString::Printf(TEXT("%d %s"), Cam->BestKills(), Cam->BestKills() == 1 ? TEXT("kill") : TEXT("kills")), Wd - 44.f * U, Ht - 68.f * U, Pale, Get(24.f * U, C6, 60), 2);
+			Text(TEXT("Space  skip"), 44.f * U, Ht - 64.f * U, Dim, Get(17.f * U, C5, 60));
+		}
 		Text(Cam->Killer, Cx, Ht - 74.f * U, Side(Cam->KillerTeam), Get(34.f * U, C6, 100), 1);
 		return;
 	}
@@ -405,6 +483,20 @@ void ABSHUD::DrawHUD()
 	if (bEnd)
 	{
 		End(Pc, Gs);
+		if (Pc->CanRate() && !Pc->Quick.IsValid())
+		{
+			// how was it? One key, and a line for whoever has more to say
+			const float Y = Ht - 78.f * U, X0 = Cx - 40.f * U;
+			Text(TEXT("How was it?"), X0 - 22.f * U, Y + 5.f * U, Ink, Get(24.f * U, C6, 40), 2);
+			for (int32 I = 0; I < 5; ++I)
+			{
+				const bool bOn = I < Pc->MyStars;
+				const float X = X0 + I * 46.f * U;
+				DrawRect(bOn ? A_(Gold, 0.95f) : Hx(0x0a0b0c, 0.75f), X, Y, 40.f * U, 40.f * U);
+				Text(FString::FromInt(I + 1), X + 20.f * U, Y + 6.f * U, bOn ? Hx(0x14150f) : Pale, Get(22.f * U, C6), 1);
+			}
+			Text(Pc->bNoted ? TEXT("Thank you") : TEXT("T  say more"), X0 + 250.f * U, Y + 7.f * U, Pc->bNoted ? Gold : Pale, Get(20.f * U, C5, 60));
+		}
 	}
 	else if (Pc->bScores || Pc->Pretend == 1 || (Mine && Mine->bDead && !Other && Gs->Mode == EBSMode::Free))
 	{

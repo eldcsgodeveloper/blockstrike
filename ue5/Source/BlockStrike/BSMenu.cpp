@@ -3,6 +3,7 @@
 #include "BSFriends.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "BSAssets.h"
+#include "BSDemo.h"
 #include "BSGame.h"
 #include "BSGuns.h"
 #include "BSOnline.h"
@@ -448,13 +449,16 @@ SBSMenu::W SBSMenu::Bar(float Part, const FLinearColor& C, float High)
 }
 
 /** One tick for every finish in a case, lit when it is owned. */
+static TArray<FString> Kinds(const FString& Id);
+static bool Has(const UBSProfile* P, const FString& Id);
+
 SBSMenu::W SBSMenu::Ticks(const FString& Of)
 {
 	const UBSProfile* P = UBSProfile::Get(Owner.Get());
 	TArray<TPair<FLinearColor, bool>> L;
 	for (const FString& Id : Inside(Of))
 	{
-		L.Add({ UBSProfile::RarityColour(UBSProfile::Skins()[Id].Rarity), P && P->CountOf(Id) > 0 });
+		L.Add({ UBSProfile::RarityColour(UBSProfile::Skins()[Id].Rarity), Has(P, Id) });
 	}
 	return SNew(SBox).HeightOverride(6.f)[SNew(SBSDraw).Do([L](FBSPen& Q)
 	{
@@ -466,9 +470,22 @@ SBSMenu::W SBSMenu::Ticks(const FString& Of)
 	})];
 }
 
+/** The same finish on every knife it comes on. */
+static TArray<FString> Kinds(const FString& Id)
+{
+	const FBSSkin* S = UBSProfile::Find(Id);
+	if (!S || S->Fam.IsEmpty()) { return { Id }; }
+	return UBSProfile::Order().FilterByPredicate([S](const FString& K) { return UBSProfile::Skins()[K].Fam == S->Fam; });
+}
+
+static bool Has(const UBSProfile* P, const FString& Id)
+{
+	return P && Kinds(Id).ContainsByPredicate([P](const FString& K) { return P->CountOf(K) > 0; });
+}
+
 TArray<FString> SBSMenu::Inside(const FString& Of) const
 {
-	TArray<FString> L = UBSProfile::Order().FilterByPredicate([&Of](const FString& Id) { const FBSSkin& S = UBSProfile::Skins()[Id]; return S.Case == Of && S.Rarity != TEXT("ch"); });
+	TArray<FString> L = UBSProfile::Order().FilterByPredicate([&Of](const FString& Id) { const FBSSkin& S = UBSProfile::Skins()[Id]; return S.Case == Of && S.Rarity != TEXT("ch") && (S.Fam.IsEmpty() || S.Fam == Id); }); // a finish that comes on every knife is one thing
 	L.StableSort([](const FString& A, const FString& B) { return UBSProfile::RarityRank(UBSProfile::Skins()[A].Rarity) > UBSProfile::RarityRank(UBSProfile::Skins()[B].Rarity); });
 	return L;
 }
@@ -479,7 +496,7 @@ int32 SBSMenu::OwnedOf(const TArray<FString>& L) const
 	int32 N = 0;
 	for (const FString& Id : L)
 	{
-		N += P && P->CountOf(Id) > 0 ? 1 : 0;
+		N += Has(P, Id) ? 1 : 0;
 	}
 	return N;
 }
@@ -760,6 +777,7 @@ void SBSMenu::Go(int32 T)
 {
 	const bool bNew = T != Tab || !Page->GetChildren()->Num() || Case != CaseWas;
 	Tab = T;
+	if (Case != CaseWas) { Fam.Empty(); }
 	CaseWas = Case;
 	bMaps = false;
 	if (UBSAssets* As = UBSAssets::Get(Owner.Get()))
@@ -768,6 +786,7 @@ void SBSMenu::Go(int32 T)
 	}
 	if (bNew)
 	{
+		bSure = false;
 		PageT = 0.f;
 		if (T != Store || Case.IsEmpty() == false) { SBSRoll::Places().Remove(FString::Printf(TEXT("%d%s"), T, *Case)); }
 	}
@@ -778,6 +797,7 @@ bool SBSMenu::Back()
 {
 	if (bOver)
 	{
+		if (!Won.IsEmpty() && ShowT < EndT) { SkipCase(); return true; }
 		Shut();
 		return true;
 	}
@@ -848,7 +868,7 @@ SBSMenu::W SBSMenu::PagePlay()
 	constexpr float Wide = 440.f;
 	FBSRivals Rv;
 	Rv.Load();
-	const FString Told = Rv.Won + Rv.Lost ? FString::Printf(TEXT("You %d, them %d"), Rv.Won, Rv.Lost) : FString(TEXT("They remember how you play"));
+	const FString Told = Rv.Won + Rv.Lost ? FString::Printf(TEXT("Season %d"), Rv.Season) : FString(TEXT("They remember how you play"));
 	TArray<SBSModes::FMode> Modes;
 	auto Mode = [&Modes](const TCHAR* Name, const FString& What, int32 Id) { SBSModes::FMode M; M.Name = Name; M.What = What; M.Id = Id; Modes.Add(M); };
 	Mode(TEXT("RANKED"), TEXT("4v4, first to 8"), UBSAssets::Ranked);
@@ -900,6 +920,36 @@ SBSMenu::W SBSMenu::PagePlay()
 			];
 		}
 		Right->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[SNew(SBox).WidthOverride(Wide)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Glass).Padding(0.f)[Bots]]];
+	}
+	if (As && As->PlayMode == UBSAssets::Rivals)
+	{
+		// the season: five wins, and the four with what is between you
+		const ABSPlayerState* Own = Owner.IsValid() ? Owner->GetPlayerState<ABSPlayerState>() : nullptr;
+		const FString MyName = Own ? Own->GetPlayerName() : FString();
+		Right->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
+		[
+			SNew(SBox).WidthOverride(Wide).HeightOverride(186.f)[SNew(SBSDraw).Do([Rv, MyName](FBSPen& P)
+			{
+				P.Box(0.f, 0.f, P.S.X, P.S.Y, Glass);
+				P.Next();
+				P.Say(FString::Printf(TEXT("SEASON %d"), Rv.Season), P.S.X * 0.5f, 11.f, Get(17.f, C6, 120), Soft, 1);
+				for (int32 I = 0; I < FBSRivals::ToWin; ++I)
+				{
+					P.Box(18.f + I * 26.f, 16.f, 20.f, 9.f, I < Rv.SWon ? SandHot : BSHex(0xffffff, 0.12f));
+					P.Box(P.S.X - 38.f - I * 26.f, 16.f, 20.f, 9.f, I < Rv.SLost ? BSHex(0xd8503f) : BSHex(0xffffff, 0.12f));
+				}
+				for (int32 I = 0; I < FBSRivals::Num; ++I)
+				{
+					const float Y = 44.f + I * 34.f;
+					const bool bMe = !Rv.Hates[I].IsEmpty() && (MyName.IsEmpty() || Rv.Hates[I] == MyName);
+					P.Box(16.f, Y, P.S.X - 32.f, 1.f, BSHex(0xffffff, 0.07f));
+					P.Say(FBSRivals::Name(I), 18.f, Y + 6.f, Get(18.f, C6, 30), Bright);
+					if (bMe) { P.Say(TEXT("WANTS REVENGE"), 122.f, Y + 9.f, Get(13.f, C6, 100), BSHex(0xe8685a)); }
+					P.Say(FString::Printf(TEXT("%d"), Rv.Fell_[I]), P.S.X - 74.f, Y + 6.f, Get(18.f, C6), SandHot, 2);
+					P.Say(FString::Printf(TEXT("%d"), Rv.Got[I]), P.S.X - 20.f, Y + 6.f, Get(18.f, C6), BSHex(0xd8503f), 2);
+				}
+			})]
+		];
 	}
 	const bool bLob = As && As->bLobby;
 	auto Set = [this]() { const ABSPlayerState* S = Owner.IsValid() ? Owner->GetPlayerState<ABSPlayerState>() : nullptr; return S && S->bReady; };
@@ -1394,6 +1444,7 @@ namespace
 			Owner = A._Owner; Close = A._Close;
 			const ABSGameState* Gs = Owner.IsValid() ? Owner->GetWorld()->GetGameState<ABSGameState>() : nullptr;
 			bAll = bOnlyAll = Gs && Gs->Mode == EBSMode::Free;
+			bNote = Owner.IsValid() && Owner->CanRate();
 			ChildSlot.HAlign(HAlign_Left).VAlign(VAlign_Bottom)
 			[
 				SNew(SDPIScaler).DPIScale_Lambda([]() { FVector2D V(1920.f, 1080.f); if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(V); } return float(V.Y / 1080.0) / FMath::Max(0.01f, GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(FIntPoint(int32(V.X), int32(V.Y)))); })
@@ -1403,13 +1454,13 @@ namespace
 						SNew(SBox).WidthOverride(520.f)
 						[
 							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth()[SNew(SBorder).BorderImage(White()).BorderBackgroundColor_Lambda([this]() { return FSlateColor(bAll ? Ink : Sand); }).VAlign(VAlign_Center).Padding(FMargin(13.f, 0.f))[SNew(STextBlock).Font(Get(18.f, C6, 20)).ColorAndOpacity(Night).Text_Lambda([this]() { return FText::FromString(bAll ? TEXT("All") : TEXT("Team")); })]]
+							+ SHorizontalBox::Slot().AutoWidth()[SNew(SBorder).BorderImage(White()).BorderBackgroundColor_Lambda([this]() { return FSlateColor(bAll ? Ink : Sand); }).VAlign(VAlign_Center).Padding(FMargin(13.f, 0.f))[SNew(STextBlock).Font(Get(18.f, C6, 20)).ColorAndOpacity(Night).Text_Lambda([this]() { return FText::FromString(bNote ? TEXT("Feedback") : bAll ? TEXT("All") : TEXT("Team")); })]]
 							+ SHorizontalBox::Slot().FillWidth(1.f)
 							[
 								SNew(SBox).HeightOverride(42.f)
 								[
-									SAssignNew(Text, SEditableTextBox).Style(&Field()).Font(Get(16.f, B4)).MaximumLength(120)
-									.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { if (Owner.IsValid() && !T.IsEmpty()) { Owner->ServerSay(T.ToString().Left(120), bAll); } Close(); } })
+									SAssignNew(Text, SEditableTextBox).Style(&Field()).Font(Get(16.f, B4)).MaximumLength(bNote ? 300 : 120)
+									.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { if (Owner.IsValid() && !T.IsEmpty()) { if (bNote) { Owner->bNoted = true; Owner->ServerRate(uint8(Owner->MyStars), T.ToString().Left(300)); } else { Owner->ServerSay(T.ToString().Left(120), bAll); } } Close(); } })
 									.OnKeyDownHandler_Lambda([this](const FGeometry&, const FKeyEvent& E) { if (E.GetKey() == EKeys::Escape) { Close(); return FReply::Handled(); } if (E.GetKey() == EKeys::Tab) { bAll = bOnlyAll || !bAll; return FReply::Handled(); } return FReply::Unhandled(); })
 								]
 							]
@@ -1422,7 +1473,7 @@ namespace
 	private:
 		TWeakObjectPtr<ABSPlayerController> Owner;
 		TFunction<void()> Close;
-		bool bAll = false, bOnlyAll = false;
+		bool bAll = false, bOnlyAll = false, bNote = false;
 	};
 }
 
@@ -1556,22 +1607,19 @@ SBSMenu::W SBSMenu::PageLoadout()
 	TArray<FBSOwned> Have = P->Items.FilterByPredicate([this](const FBSOwned& O) { const FBSSkin* S = UBSProfile::Find(O.Skin); return S && S->Weapon == Slot; });
 	Have.StableSort([](const FBSOwned& A, const FBSOwned& B) { return UBSProfile::RarityRank(UBSProfile::Find(A.Skin)->Rarity) > UBSProfile::RarityRank(UBSProfile::Find(B.Skin)->Rarity); });
 	TSet<FString> Seen;
-	FString Spare;
 	for (const FBSOwned& O : Have)
 	{
-		if (Seen.Contains(O.Skin))
-		{
-			Spare = O.Skin == Worn ? O.Uid : Spare;
-			continue;
-		}
-		Seen.Add(O.Skin);
+		// numbered ones lie on one pile, with the one he wears on top; a rare number stands by itself
+		const FString Kin = UBSProfile::Kin(O.Skin);
+		if (Seen.Contains(Kin) || (O.Skin != Worn && Have.ContainsByPredicate([&](const FBSOwned& Q) { return Q.Skin == Worn && UBSProfile::Kin(Q.Skin) == Kin; }))) { continue; }
+		Seen.Add(Kin);
 		const FBSSkin* S = UBSProfile::Find(O.Skin);
 		FString Base, Number;
 		O.Skin.Split(TEXT("#"), &Base, &Number);
-		const int32 N = Have.FilterByPredicate([&O](const FBSOwned& Q) { return Q.Skin == O.Skin; }).Num();
+		const int32 N = Have.FilterByPredicate([&Kin](const FBSOwned& Q) { return UBSProfile::Kin(Q.Skin) == Kin; }).Num();
 		const FString Id = O.Skin;
 		FItem T;
-		T.Pic = S->Id; T.Kicker = Title(Slot); T.Name = S->Name; T.bOn = Worn == Id; T.Badge = T.bOn ? TEXT("Using") : TEXT(""); T.Note = !Number.IsEmpty() ? TEXT("#") + Number : N > 1 ? FString::Printf(TEXT("x%d"), N) : FString(); T.Tint = UBSProfile::RarityColour(S->Rarity); T.High = 92.f;
+		T.Pic = UBSProfile::PicOf(Id); T.Kicker = Title(Slot); T.Name = UBSProfile::NameOf(Id); T.bOn = Worn == Id; T.Badge = T.bOn ? TEXT("Using") : TEXT(""); T.Note = (N > 1 ? FString::Printf(TEXT("x%d"), N) : FString()) + (Number.IsEmpty() ? FString() : (N > 1 ? TEXT("  #") : TEXT("#")) + Number); T.Tint = UBSProfile::RarityColour(S->Rarity); T.High = 92.f;
 		Mine.Add(Item(T, [this, Id]()
 		{
 			if (UBSProfile* Q = UBSProfile::Get(Owner.Get()))
@@ -1610,7 +1658,9 @@ SBSMenu::W SBSMenu::PageLoadout()
 	{
 		Keys->AddSlot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)[Button(TEXT("Look closer"), [this, Shown, Worn]() { Inspect(Worn, Shown); }, false, 150.f, 44.f)];
 	}
-	if (!Spare.IsEmpty() && UBSProfile::SellPrice(Worn) > 0)
+	const TArray<FString> Same = P->Spares(Slot).FilterByPredicate([P, &Worn](const FString& U) { const FBSOwned* O = P->Items.FindByPredicate([&U](const FBSOwned& Q) { return Q.Uid == U; }); return O && UBSProfile::Kin(O->Skin) == UBSProfile::Kin(Worn); });
+	const FString Spare = Same.Num() ? Same[0] : FString();
+	if (!Spare.IsEmpty())
 	{
 		Keys->AddSlot().AutoWidth()[Button(FString::Printf(TEXT("Sell a spare ~%d"), UBSProfile::SellPrice(Worn)), [this, Spare]() { if (UBSProfile* Q = UBSProfile::Get(Owner.Get())) { Q->Sell(Spare); Go(Loadout); } }, false, 190.f, 44.f)];
 	}
@@ -1619,7 +1669,7 @@ SBSMenu::W SBSMenu::PageLoadout()
 		+ SHorizontalBox::Slot().FillWidth(1.f)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Head(TEXT("Loadout"), SNew(SSpacer))]
+			+ SVerticalBox::Slot().AutoHeight()[Head(TEXT("Loadout"), SpareKey())]
 			+ SVerticalBox::Slot().FillHeight(1.f)
 			[
 				SNew(SBSRoll).Key(FString::FromInt(Loadout))
@@ -1648,7 +1698,7 @@ SBSMenu::W SBSMenu::PageLoadout()
 					[
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight()[Say((Shown >= 0 ? FString(BSGuns::List[Shown].Name) : Title(Slot)).ToUpper(), Get(14.f, C5, 80), BSHex(0x918e82))]
-						+ SVerticalBox::Slot().AutoHeight()[Say(Fin ? Fin->Name : TEXT("Default"), Get(36.f, C6, 10), Bright)]
+						+ SVerticalBox::Slot().AutoHeight()[Say(Fin ? UBSProfile::NameOf(Worn) : FString(TEXT("Default")), Get(36.f, C6, 10), Bright)]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 16.f)[Say(Fin ? UBSProfile::RarityName(Fin->Rarity) : TEXT("As issued"), Get(16.f, B5), Fin ? Tint(Worn) : Dim)]
 						+ SVerticalBox::Slot().AutoHeight()[bSticks ? Places() : SNullWidget::NullWidget]
 						+ SVerticalBox::Slot().AutoHeight()[Keys]
@@ -1656,6 +1706,24 @@ SBSMenu::W SBSMenu::PageLoadout()
 				]
 			]
 		];
+}
+
+/** Sells everything he has twice, over all guns and knives. The first press asks, the second does it. */
+SBSMenu::W SBSMenu::SpareKey()
+{
+	const UBSProfile* P = UBSProfile::Get(Owner.Get());
+	const TArray<FString> L = P ? P->Spares() : TArray<FString>();
+	if (!L.Num()) { return SNew(SSpacer); }
+	UBSProfile* Q = UBSProfile::Get(Owner.Get());
+	const int32 Sum = Q->SellAll(L, false);
+	return Button(bSure ? FString::Printf(TEXT("Sure? %d items for ~%d"), L.Num(), Sum) : FString::Printf(TEXT("Sell %d duplicates ~%d"), L.Num(), Sum), [this, L]()
+	{
+		if (!bSure) { bSure = true; Go(Loadout); return; }
+		bSure = false;
+		if (UBSProfile* X = UBSProfile::Get(Owner.Get())) { X->SellAll(L, true); }
+		Click(TEXT("ui_equip"));
+		Go(Loadout);
+	}, false, 290.f, 46.f);
 }
 
 SBSMenu::W SBSMenu::Places()
@@ -1804,6 +1872,27 @@ SBSMenu::W SBSMenu::PageStore()
 			}
 			Name = UBSProfile::RarityName(S.Rarity);
 			Col = UBSProfile::RarityColour(S.Rarity);
+			if (!S.Fam.IsEmpty())
+			{
+				// on any knife: its card shows how many of the kinds he has, and opens into all of them
+				const TArray<FString> All = Kinds(Id);
+				const int32 Got = All.FilterByPredicate([P](const FString& K) { return P->CountOf(K) > 0; }).Num();
+				if (Fam != Id)
+				{
+					FItem F;
+					F.Pic = Id; F.Kicker = TEXT("Any knife"); F.Name = S.Name; F.Tint = Col; F.Dim = Got ? 1.f : 0.72f; F.High = 112.f; F.Note = Got ? FString::Printf(TEXT("%d of %d"), Got, All.Num()) : FString();
+					Row.Add(Item(F, [this, Id]() { Click(); Fam = Id; Go(Store); }));
+					continue;
+				}
+				for (const FString& K : All)
+				{
+					const int32 N = P->CountOf(K);
+					FItem F;
+					F.Pic = K; F.Kicker = Title(UBSProfile::Skins()[K].Weapon); F.Name = S.Name; F.Tint = Col; F.Dim = N ? 1.f : 0.72f; F.High = 112.f; F.bOn = true; F.Note = N > 1 ? FString::Printf(TEXT("Owned x%d"), N) : N ? TEXT("Owned") : TEXT("");
+					Row.Add(Item(F, [this, K]() { Inspect(K); }));
+				}
+				continue;
+			}
 			const int32 N = P->CountOf(Id);
 			FItem T;
 			T.Pic = Id; T.Kicker = Title(S.Weapon); T.Name = S.Name; T.Tint = Col; T.Dim = N ? 1.f : 0.72f; T.High = 112.f; T.Note = N > 1 ? FString::Printf(TEXT("Owned x%d"), N) : N ? TEXT("Owned") : TEXT("");
@@ -1889,7 +1978,7 @@ void SBSMenu::Inspect(const FString& Id, int32 Item_)
 	}
 	else if (S)
 	{
-		const FSlateBrush* B = Picture(S->Id);
+		const FSlateBrush* B = Picture(UBSProfile::PicOf(Id));
 		const FSlateBrush* Glow = Picture(TEXT("glow"));
 		View = SNew(SBSDraw).Do([B, Glow, Col](FBSPen& P) { P.Box(0.f, 0.f, P.S.X, P.S.Y, BSHex(0x0b0c0d)); P.Pic(Glow, P.S.X * 0.1f, -P.S.Y * 0.1f, P.S.X * 0.8f, P.S.Y * 1.2f, BSFade(Col, 0.3f)); P.Next(); P.Fit(B, P.S.X * 0.22f, P.S.Y * 0.18f, P.S.X * 0.56f, P.S.Y * 0.56f); });
 	}
@@ -1909,7 +1998,7 @@ void SBSMenu::Inspect(const FString& Id, int32 Item_)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Say(It >= 0 ? FString(BSGuns::List[It].Name).ToUpper() : Title(S ? S->Weapon : FString(TEXT("glove"))).ToUpper(), Get(16.f, C5, 120), Soft)]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Say(S ? S->Name : TEXT("Default"), Get(54.f, C6, 10), Bright)]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Say(S ? UBSProfile::NameOf(Id) : FString(TEXT("Default")), Get(54.f, C6, 10), Bright)]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 22.f)[Say(S ? UBSProfile::RarityName(S->Rarity) : TEXT("As issued"), Get(18.f, B5), Col)]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Keys]
 		]);
@@ -1936,7 +2025,7 @@ void SBSMenu::OpenCase(const FString& Pretend)
 	{
 		EndT += 0.66f + I * 0.17f;
 	}
-	const FString Name = S->Name, Id = S->Id, Kind = UBSProfile::RarityName(S->Rarity), Weapon = Title(S->Weapon);
+	const FString Name = UBSProfile::NameOf(Won), Id = UBSProfile::PicOf(Won), Kind = UBSProfile::RarityName(S->Rarity), Weapon = Title(S->Weapon);
 	const FLinearColor Col = UBSProfile::RarityColour(S->Rarity);
 	FString Base, Number;
 	Won.Split(TEXT("#"), &Base, &Number);
@@ -2004,7 +2093,58 @@ void SBSMenu::OpenCase(const FString& Pretend)
 					Q.Pic(Glow, X - 1700.f, Y - 1100.f, 3400.f, 2200.f, BSFade(CaseLight[WonRank], F));
 					Q.Pic(Glow, X - 700.f, Y - 460.f, 1400.f, 920.f, BSFade(FLinearColor::White, F * (Box ? 1.f : 0.6f)));
 				}
+				if (Box) { return; }
+				// sparks and embers: every one follows from its number, so nothing has to be kept
+				Q.Next();
+				auto Lot = [](int32 I, float K) { return FMath::Frac(FMath::Abs(FMath::Sin(I * 12.9898f + K * 78.233f)) * 43758.5453f); };
+				for (int32 L = 0; L < 2; ++L)
+				{
+					// from each latch as it springs
+					const float T = ShowT - (L ? 1.38f : 1.07f);
+					for (int32 I = 0; T > 0.f && T < 0.6f && I < 16; ++I)
+					{
+						const float Life = 0.25f + 0.35f * Lot(I, 1.f + L);
+						if (T > Life) { continue; }
+						const float A = -PI * (0.1f + 0.8f * Lot(I, 2.f + L)), V = 260.f + 520.f * Lot(I, 3.f + L), Dx = FMath::Cos(A) * V, Dy = FMath::Sin(A) * V + 900.f * T;
+						const float Px = X + (L ? 0.17f : -0.17f) * Q.S.X + Dx * T, Py = Y + Q.S.Y * 0.05f + FMath::Sin(A) * V * T + 450.f * T * T;
+						Q.Slash(Px, Py, Px - Dx * 0.022f, Py - Dy * 0.022f, 1.6f, FLinearColor(1.f, 0.62f, 0.25f, 1.f - T / Life));
+					}
+				}
+				const bool bDark = WonRank == 4 && Climb == 3 && StepT > 0.55f;
+				if (Climb >= 0 && ShowT < EndT && !bDark)
+				{
+					// out of the crack, more with every step
+					for (int32 I = 0; I < 10 + Climb * 9; ++I)
+					{
+						const float Life = 1.1f + 1.3f * Lot(I, 7.f), T = FMath::Fmod(ShowT + Lot(I, 8.f) * Life, Life), K = T / Life;
+						if (ShowT - T < 2.05f) { continue; }
+						const float Px = X + (Lot(I, 9.f) - 0.5f) * Q.S.X * 0.5f + FMath::Sin(T * 2.4f + I) * 22.f, Py = Y - Q.S.Y * 0.02f - T * (70.f + 90.f * Lot(I, 10.f)), Rr = 2.f + 3.6f * Lot(I, 11.f);
+						Q.Pic(Glow, Px - Rr * 2.f, Py - Rr * 2.f, Rr * 4.f, Rr * 4.f, BSFade(FMath::Lerp(CaseLight[Climb], FLinearColor::White, 0.35f), FMath::Sin(K * PI) * 0.9f));
+					}
+				}
+				if (const float T = ShowT - EndT; T > 0.f && T < 3.2f)
+				{
+					const FLinearColor C = CaseLight[WonRank];
+					// one bright line across, gone at once
+					const float Ln = FMath::Exp(-T * 7.f);
+					if (WonRank >= 2 && Ln > 0.01f) { Q.Pic(Glow, X - Q.S.X * (0.5f + 0.5f * (1.f - Ln)), Y - 26.f * Ln, Q.S.X * (1.f + (1.f - Ln)), 52.f * Ln, BSFade(FMath::Lerp(C, FLinearColor::White, 0.6f), Ln)); Q.Next(); }
+					for (int32 I = 0; I < 44 + WonRank * 26; ++I)
+					{
+						const float Life = 0.9f + 2.2f * Lot(I, 21.f);
+						if (T > Life) { continue; }
+						// thrown out hard, soon slow, then drifting down
+						const float A = 2.f * PI * Lot(I, 22.f), V = 260.f + 900.f * Lot(I, 23.f), Go = (1.f - FMath::Exp(-T * 3.2f)) / 3.2f;
+						const float Px = X + FMath::Cos(A) * V * 1.35f * Go + FMath::Sin(T * 1.7f + I) * 14.f * T, Py = Y + FMath::Sin(A) * V * 0.8f * Go + 34.f * T * T, K = 1.f - T / Life, Tw = 0.7f + 0.3f * FMath::Sin(T * (9.f + 9.f * Lot(I, 24.f)) + I), Rr = 1.8f + 4.2f * Lot(I, 25.f);
+						Q.Pic(Glow, Px - Rr * 2.2f, Py - Rr * 2.2f, Rr * 4.4f, Rr * 4.4f, BSFade(FMath::Lerp(C, FLinearColor::White, 0.3f + 0.4f * Lot(I, 26.f)), K * K * Tw));
+					}
+				}
 			})
+		]
+		+ SOverlay::Slot()
+		[
+			// a click anywhere, and it is open
+			SNew(SBox).Visibility_Lambda([this]() { return ShowT < EndT - 0.1f ? EVisibility::Visible : EVisibility::Collapsed; })
+			[SNew(SBSPress).Base(FLinearColor::Transparent).Hot(FLinearColor::Transparent).Do([this]() { SkipCase(); })[SNew(SSpacer)]]
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 0.f, 48.f)
 		[
@@ -2020,6 +2160,16 @@ void SBSMenu::OpenCase(const FString& Pretend)
 				+ SHorizontalBox::Slot().AutoWidth().Padding(5.f, 0.f)[Button(TEXT("Close"), [this]() { Shut(); }, false, 160.f, 52.f)]
 			]
 		]);
+}
+
+/** Straight to what was in it. */
+void SBSMenu::SkipCase()
+{
+	if (Won.IsEmpty() || ShowT >= EndT) { return; }
+	const UBSAssets* Lib = UBSAssets::Get(Owner.Get());
+	// a finish that can't be drawn yet: up to the lid, which waits for it
+	if (Lib && Lib->LateCount()) { ShowT = FMath::Max(ShowT, EndT - 0.06f); } else { ShowT = EndT + 1.45f; }
+	Cue = WonRank + 5; // of the sounds only the last one
 }
 
 void SBSMenu::Tick(const FGeometry& G, const double Now, const float Dt)
@@ -2096,6 +2246,10 @@ void SBSMenu::Tick(const FGeometry& G, const double Now, const float Dt)
 	if (ABSShow* Studio = ABSShow::Get(Owner.Get()))
 	{
 		Studio->Light(Climb < 0 ? FLinearColor(0.1f, 0.1f, 0.09f) : CaseLight[FMath::Min(Climb, 4)]);
+		// before gold everything goes dark for a moment
+		float Last = 2.05f;
+		for (int32 I = 0; I < 4; ++I) { Last += 0.66f + I * 0.17f; }
+		Studio->Hush = WonRank == 4 && ShowT < Last ? FMath::Clamp((ShowT - (Last - 0.62f)) / 0.12f, 0.f, 1.f) : 0.f;
 		Studio->CrateAt(ShowT, EndT, Climb, StepT);
 	}
 	while (Cue < L.Num() && L[Cue].At <= ShowT)
@@ -2174,7 +2328,7 @@ SBSMenu::W SBSMenu::PageMarket()
 		if (S && UBSProfile::SellPrice(O.Skin) > 0)
 		{
 			FItem T;
-			T.Pic = S->Id; T.Kicker = Title(S->Weapon); T.Name = S->Name; T.Tint = UBSProfile::RarityColour(S->Rarity); T.High = 92.f; T.bOn = Selling == O.Uid; T.Badge = T.bOn ? TEXT("Selling") : TEXT("");
+			T.Pic = UBSProfile::PicOf(O.Skin); T.Kicker = Title(S->Weapon); T.Name = UBSProfile::NameOf(O.Skin); T.Tint = UBSProfile::RarityColour(S->Rarity); T.High = 92.f; T.bOn = Selling == O.Uid; T.Badge = T.bOn ? TEXT("Selling") : TEXT("");
 			Mine.Add(Item(T, [this, Uid = O.Uid, Sk = O.Skin]() { Selling = Uid; Asking = FMath::Max(10.f, UBSProfile::SellPrice(Sk) * 2.f); Go(Market); }));
 		}
 	}
@@ -2395,6 +2549,16 @@ void SBSMenu::Pictures()
 		]);
 }
 
+void SBSMenu::Watch(const FString& File, const FString& Map)
+{
+	UBSAssets* X = UBSAssets::Get(Owner.Get());
+	if (!X || !FBSMap::Find(Map)) { return; }
+	Click();
+	X->WatchFile = File;
+	X->bInMatch = true;
+	UGameplayStatics::OpenLevel(Owner.Get(), TEXT("/Game/BS/Maps/Arena"), true, TEXT("bsmap=") + Map);
+}
+
 void SBSMenu::Report(const FBSReport& R)
 {
 	const TSharedRef<FBSReport> Q = MakeShared<FBSReport>(R);
@@ -2434,6 +2598,8 @@ void SBSMenu::Report(const FBSReport& R)
 			P.Slash(Px - S, Py + S, Px + S, Py - S, 2.2f, C);
 		}
 	};
+	const UBSAssets* Lib = UBSAssets::Get(Owner.Get());
+	const FString Tape = Lib && !Lib->bInMatch && !Lib->bLobby ? FBSDemo::Find(R.Map, R.At) : FString();
 	int32 Sides_[2] = { 0, 0 };
 	float Longest = 1.f;
 	for (const FBSReport::FRound& D : R.Rounds) { ++Sides_[D.Won & 1]; Longest = FMath::Max(Longest, D.Secs); }
@@ -2500,7 +2666,9 @@ void SBSMenu::Report(const FBSReport& R)
 						[
 							SNew(SHorizontalBox)
 							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Say(FString(E->Name), Get(38.f, C6, 10), Bright)]
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Copy"), [Q]() { FPlatformApplicationMisc::ClipboardCopy(*Q->Words()); }, true, 110.f, 42.f)]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)[Tape.IsEmpty() ? W(SNew(SSpacer)) : W(Button(TEXT("Watch"), [this, Tape, Id = R.Map]() { Watch(Tape, Id); }, true, 120.f, 42.f))]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)[Button(TEXT("Copy today"), [this]() { if (const UBSReports* X = UBSReports::Get(Owner.Get())) { FPlatformApplicationMisc::ClipboardCopy(*X->Lately()); } }, false, 150.f, 42.f)]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Copy"), [Q]() { FPlatformApplicationMisc::ClipboardCopy(*Q->Words()); }, Tape.IsEmpty(), 90.f, 42.f)]
 						]
 						+ SVerticalBox::Slot().FillHeight(1.f)[SNew(SBSDraw).Do(Side)]
 					]
@@ -2784,7 +2952,13 @@ SBSMenu::W SBSMenu::SetVideo()
 	A.Add(Slide(TEXT("Field of view"), [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Fov : 70.f; }, [this](float V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Fov = FMath::RoundToFloat(V); } }, 60.f, 90.f));
 	A.Add(Choice(TEXT("Frame rate and ping"), { TEXT("Hide"), TEXT("Show") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->bFps ? 1 : 0; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->bFps = V == 1; } }));
 	A.Add(Choice(TEXT("Opening"), { TEXT("Short"), TEXT("Once a day"), TEXT("Full") }, [this]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X ? X->Intro : 1; }, [this](int32 V) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->Intro = V; } }));
-	B.Add(Choice(TEXT("All graphics"), Steps, [Gs]() { return Gs ? Gs->GetOverallScalabilityLevel() : 3; }, [Gs](int32 V) { if (Gs) { const float R = Gs->GetResolutionScaleNormalized(); Gs->SetOverallScalabilityLevel(V); Gs->SetResolutionScaleNormalized(R); Gs->ApplySettings(false); } }));
+	B.Add(Choice(TEXT("All graphics"), { TEXT("Competitive"), TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") }, [this, Gs]() { const UBSAssets* X = UBSAssets::Get(Owner.Get()); return X && X->bComp ? 0 : Gs ? Gs->GetOverallScalabilityLevel() + 1 : 4; }, [this, Gs](int32 V)
+	{
+		UBSAssets* X = UBSAssets::Get(Owner.Get());
+		if (X && Gs && V == 0) { X->Competitive(); Gs->ApplySettings(false); return; }
+		if (X && Gs && X->bComp) { X->bComp = false; Gs->SetResolutionScaleNormalized(1.f); }
+		--V;
+		if (Gs) { const float R = Gs->GetResolutionScaleNormalized(); Gs->SetOverallScalabilityLevel(V); Gs->SetResolutionScaleNormalized(R); Gs->ApplySettings(false); } }));
 	B.Add(Choice(TEXT("Lighting"), Steps, Quality(&UGameUserSettings::GetGlobalIlluminationQuality), [Gs](int32 V) { if (Gs) { Gs->SetGlobalIlluminationQuality(V); Gs->SetReflectionQuality(V); Gs->ApplySettings(false); } }));
 	B.Add(Choice(TEXT("Shadows"), Steps, Quality(&UGameUserSettings::GetShadowQuality), SetQ(&UGameUserSettings::SetShadowQuality)));
 	B.Add(Choice(TEXT("Effects"), Steps, Quality(&UGameUserSettings::GetVisualEffectQuality), SetQ(&UGameUserSettings::SetVisualEffectQuality)));

@@ -21,8 +21,20 @@ public:
 	void Save() const;
 	/** People against them, matches. */
 	int32 Won = 0, Lost = 0;
-	/** 0 easy .. 2 hard and a little past it: they train after a defeat. */
-	float Skill() const { return FMath::Clamp(1.f + 0.14f * (Won - Lost) + 0.02f * (Won + Lost), 0.6f, 2.3f); }
+	/** 2 is hard: they start there, train after a defeat, and never go back to being beginners. */
+	float Skill() const { return FMath::Clamp(2.f + 0.12f * (Season - 1) + 0.17f * (Won - Lost) + 0.03f * (Won + Lost), 1.75f, 3.f); }
+
+	/** A season goes to whoever wins five matches first. The next one starts with better opponents. */
+	enum { ToWin = 5 };
+	int32 Season = 1, SWon = 0, SLost = 0;
+	/** This season, against each of them: how often people killed him, and how often he killed people. */
+	int32 Fell_[Num] = {}, Got[Num] = {};
+	/** Whom each of them has it in for: the person who killed him most, last match. */
+	FString Hates[Num];
+	void SawDuel(int32 Who, const FString& Person, bool bHeDied);
+	/** The match is over. Returns 1 if the people have won the season with it, -1 if they have lost it, 0 otherwise. */
+	int32 EndMatch(bool bPeople);
+	FString Greeting() const { return Season == 1 && !SWon && !SLost ? FString(TEXT("Vex, Marrow, Tallow and Sable")) : FString::Printf(TEXT("Season %d.  You %d, them %d"), Season, SWon, SLost); }
 
 	// what they see; site 0 A, 1 B, 2 the middle; weight 1 is one round
 	void SawHold(const FBSMap& M, int32 Site);
@@ -70,6 +82,8 @@ private:
 		TMap<int32, float> Spots[2], Fell[2], Did[2], Util[3];
 	};
 	TMap<FString, FMemory> Maps;
+	/** This match only. */
+	TMap<FString, int32> Beat[Num];
 	static FString Key(const FBSMap& M);
 	const FMemory* Of(const FBSMap& M) const { return Maps.Find(Key(M)); }
 };

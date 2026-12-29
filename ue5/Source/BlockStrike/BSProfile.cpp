@@ -52,6 +52,7 @@ namespace
 			S.Name = O->GetStringField(TEXT("name"));
 			S.Rarity = O->GetStringField(TEXT("r"));
 			O->TryGetStringField(TEXT("cs"), S.Case);
+			O->TryGetStringField(TEXT("fam"), S.Fam);
 			O->TryGetBoolField(TEXT("anim"), S.bAnim);
 			O->TryGetBoolField(TEXT("gen"), S.bGen);
 			O->TryGetBoolField(TEXT("glow"), S.bGlow);
@@ -146,6 +147,134 @@ const FBSSkin* UBSProfile::Find(const FString& Id)
 	return Book().Skins.Find(Id.Split(TEXT("#"), &Base, &Number) ? Base : Id);
 }
 
+namespace
+{
+	/** A number between 0 and 1 that belongs to this number. Never change this: it is what people own. */
+	float Lot(int32 N, uint32 Of) { uint32 X = uint32(N) * 2654435761u ^ Of * 2246822519u; X ^= X >> 15; X *= 2246822519u; X ^= X >> 13; X *= 3266489917u; X ^= X >> 16; return float(X & 0xffffff) / 16777216.f; }
+	void Ink3(TArray<float>& C, int32 I, float R, float G, float B) { C[I * 3] = R; C[I * 3 + 1] = G; C[I * 3 + 2] = B; }
+}
+
+FBSLook UBSProfile::LookOf(const FString& Id)
+{
+	FBSLook L;
+	FString Base, Number;
+	const FBSSkin* S = Find(Id);
+	if (!S) { return L; }
+	L.C = S->C;
+	L.V = S->V;
+	if (!S->bGen || L.C.Num() < 12 || L.V.Num() < 4 || S->Q.Num() < 4 || !Id.Split(TEXT("#"), &Base, &Number)) { return L; }
+	const int32 N = FCString::Atoi(*Number);
+	const float A = Lot(N, 1), B = Lot(N, 2);
+	L.X = FMath::Floor(Lot(N, 3) * 40.f) * 0.7f;
+	L.Y = FMath::Floor(Lot(N, 4) * 40.f) * 0.7f;
+	auto Swap3 = [&L](int32 I, int32 J) { for (int32 K = 0; K < 3; ++K) { Swap(L.C[I * 3 + K], L.C[J * 3 + K]); } };
+	if (S->Fx == TEXT("lx_fade"))
+	{
+		// 80 to 100: how far down the blade the colours come
+		const int32 P = A > 0.985f ? 100 : 80 + FMath::FloorToInt32(A / 0.985f * 20.f);
+		L.V[3] /= FMath::Lerp(0.58f, 1.f, (P - 80) / 20.f);
+		L.Word = FString::Printf(TEXT("%d%%"), P);
+		L.bRare = P >= 99;
+		L.Worth = P == 100 ? 3.f : P == 99 ? 2.f : P >= 95 ? 1.3f : 1.f;
+		L.X = L.Y = 0.f;
+	}
+	else if (S->Fx == TEXT("lx_doppler"))
+	{
+		if (A >= 0.93f)
+		{
+			L.bRare = true;
+			const bool bRuby = A < 0.955f, bSapphire = !bRuby && A < 0.98f, bPearl = !bRuby && !bSapphire && A < 0.993f;
+			L.Word = bRuby ? TEXT("Ruby") : bSapphire ? TEXT("Sapphire") : bPearl ? TEXT("Black Pearl") : TEXT("Emerald");
+			L.Key = bRuby ? TEXT("ruby") : bSapphire ? TEXT("sapphire") : bPearl ? TEXT("pearl") : TEXT("emerald");
+			L.Worth = bRuby || bSapphire ? 4.f : bPearl ? 5.f : 8.f;
+			if (bRuby) { Ink3(L.C, 0, 0.16f, 0.f, 0.006f); Ink3(L.C, 1, 0.62f, 0.004f, 0.02f); Ink3(L.C, 2, 0.95f, 0.02f, 0.05f); Ink3(L.C, 3, 1.f, 0.22f, 0.2f); }
+			else if (bSapphire) { Ink3(L.C, 0, 0.f, 0.012f, 0.17f); Ink3(L.C, 1, 0.004f, 0.07f, 0.72f); Ink3(L.C, 2, 0.01f, 0.2f, 1.f); Ink3(L.C, 3, 0.2f, 0.62f, 1.f); }
+			else if (bPearl) { Ink3(L.C, 0, 0.006f, 0.005f, 0.012f); Ink3(L.C, 1, 0.05f, 0.016f, 0.1f); Ink3(L.C, 2, 0.22f, 0.06f, 0.36f); Ink3(L.C, 3, 0.42f, 0.36f, 0.62f); }
+			else { Ink3(L.C, 0, 0.f, 0.05f, 0.016f); Ink3(L.C, 1, 0.f, 0.32f, 0.08f); Ink3(L.C, 2, 0.02f, 0.72f, 0.16f); Ink3(L.C, 3, 0.4f, 1.f, 0.5f); }
+		}
+		else
+		{
+			const int32 P = A < 0.24f ? 1 : A < 0.48f ? 2 : A < 0.72f ? 3 : 4;
+			L.Word = FString::Printf(TEXT("Phase %d"), P);
+			if (P > 1) { L.Key = FString::Printf(TEXT("p%d"), P); }
+			if (P == 2) { Swap3(1, 2); for (int32 K = 3; K < 6; ++K) { L.C[K] = FMath::Min(1.f, L.C[K] * 1.5f); } }
+			if (P == 3) { Ink3(L.C, 1, 0.004f, 0.2f, 0.26f); Ink3(L.C, 2, 0.02f, 0.05f, 0.55f); Ink3(L.C, 3, 0.05f, 0.6f, 0.5f); }
+			if (P == 4) { Ink3(L.C, 0, 0.004f, 0.01f, 0.07f); Ink3(L.C, 1, 0.02f, 0.11f, 0.62f); Ink3(L.C, 3, 0.12f, 0.7f, 0.95f); }
+			L.Worth = P == 2 || P == 4 ? 1.3f : 1.f;
+		}
+	}
+	else if (S->Fx == TEXT("lx_marbled"))
+	{
+		if (A >= 0.96f)
+		{
+			L.bRare = true; L.Word = TEXT("Fire and Ice"); L.Key = TEXT("ice"); L.Worth = 4.f;
+			Ink3(L.C, 0, 0.8f, 0.012f, 0.012f); Ink3(L.C, 1, 0.012f, 0.085f, 0.86f); Ink3(L.C, 2, 0.8f, 0.012f, 0.012f); Ink3(L.C, 3, 0.55f, 0.5f, 0.75f);
+		}
+		else if (B < 0.33f) { Swap3(0, 1); }
+		else if (B < 0.66f) { Swap3(1, 2); }
+	}
+	else if (S->Fx == TEXT("lx_deepfield"))
+	{
+		if (A >= 0.96f)
+		{
+			L.bRare = true; L.Word = TEXT("Supernova"); L.Key = TEXT("nova"); L.Worth = 4.f;
+			Ink3(L.C, 1, 0.75f, 0.09f, 0.01f); Ink3(L.C, 2, 1.f, 0.42f, 0.05f); Ink3(L.C, 3, 1.f, 0.9f, 0.62f);
+		}
+		else
+		{
+			const int32 P = 20 + FMath::FloorToInt32(B * 80.f);
+			L.Word = FString::Printf(TEXT("%d%%"), P);
+			for (int32 K = 3; K < 12; ++K) { L.C[K] *= FMath::Lerp(0.55f, 1.3f, (P - 20) / 80.f); }
+			L.Worth = P >= 95 ? 1.5f : 1.f;
+		}
+	}
+	else if (S->Fx == TEXT("lx_casehard"))
+	{
+		// mostly gold and purple; now and then nearly all blue
+		const int32 P = A >= 0.98f ? 90 + FMath::FloorToInt32(B * 10.f) : 8 + FMath::FloorToInt32(FMath::Pow(A / 0.98f, 1.6f) * 62.f);
+		const float K = FMath::Clamp((P - 25) / 65.f, 0.f, 1.f);
+		for (int32 I = 1; I < 4; ++I) { for (int32 J = 0; J < 3; ++J) { L.C[I * 3 + J] = FMath::Lerp(L.C[I * 3 + J], L.C[J] * (I == 3 ? 1.7f : I == 2 ? 1.2f : 0.7f), K * (I == 1 ? 0.9f : 1.f)); } }
+		L.Word = FString::Printf(TEXT("%d%% blue"), P);
+		L.bRare = P >= 90;
+		if (L.bRare) { L.Key = TEXT("blue"); }
+		L.Worth = L.bRare ? 5.f : P >= 55 ? 1.5f : 1.f;
+	}
+	return L;
+}
+
+FString UBSProfile::NameOf(const FString& Id)
+{
+	const FBSSkin* S = Find(Id);
+	if (!S) { return FString(); }
+	const FString W = LookOf(Id).Word;
+	return W.IsEmpty() ? S->Name : S->Name + TEXT(" ") + W;
+}
+
+FString UBSProfile::PicOf(const FString& Id)
+{
+	const FBSSkin* S = Find(Id);
+	if (!S) { return Id; }
+	const FString K = LookOf(Id).Key;
+	return K.IsEmpty() ? S->Id : S->Id + TEXT("___") + K;
+}
+
+TArray<FString> UBSProfile::Looks()
+{
+	TArray<FString> L;
+	for (const FString& Id : Order())
+	{
+		const FBSSkin& S = Skins()[Id];
+		if (!S.bGen || !(S.Fx == TEXT("lx_doppler") || S.Fx == TEXT("lx_marbled") || S.Fx == TEXT("lx_deepfield") || S.Fx == TEXT("lx_casehard"))) { continue; }
+		TSet<FString> Seen;
+		for (int32 N = 1; N < 1000; ++N)
+		{
+			const FString One = FString::Printf(TEXT("%s#%d"), *Id, N), K = LookOf(One).Key;
+			if (!K.IsEmpty() && !Seen.Contains(K)) { Seen.Add(K); L.Add(One); }
+		}
+	}
+	return L;
+}
+
 int32 UBSProfile::RarityRank(const FString& R)
 {
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Rar); ++I)
@@ -164,7 +293,7 @@ FString UBSProfile::RarityName(const FString& R) { return RarName[RarityRank(R)]
 int32 UBSProfile::SellPrice(const FString& Id)
 {
 	const FBSSkin* S = Find(Id);
-	return S ? RarSell[RarityRank(S->Rarity)] * (S->Weapon == TEXT("sticker") ? 6 : 10) / 10 : 0;
+	return S ? FMath::RoundToInt32(RarSell[RarityRank(S->Rarity)] * (S->Weapon == TEXT("sticker") ? 0.6f : 1.f) * LookOf(Id).Worth) : 0;
 }
 
 int32 UBSProfile::Price(const FString& Case) { return Case == TEXT("stickers1") ? 60 : CasePrice; }
@@ -691,6 +820,62 @@ FString UBSProfile::Open(const FString& Case)
 	Items.Add({ FGuid::NewGuid().ToString().Left(12), Won });
 	Save();
 	return Won;
+}
+
+bool UBSProfile::Rare(const FString& Skin)
+{
+	FString Base, Number;
+	if (!Skin.Split(TEXT("#"), &Base, &Number)) { return false; }
+	const int32 N = FCString::Atoi(*Number);
+	return N <= 10 || N % 111 == 0 || LookOf(Skin).bRare; // the first ten, and 111, 222 and so on; and what its number makes of it
+}
+
+FString UBSProfile::Kin(const FString& Skin)
+{
+	FString Base, Number;
+	return Rare(Skin) || !Skin.Split(TEXT("#"), &Base, &Number) ? Skin : Base;
+}
+
+TArray<FString> UBSProfile::Spares(const FString& Weapon) const
+{
+	TMap<FString, int32> Left; // how many of each have to stay
+	for (const FBSOwned& O : Items)
+	{
+		const FBSSkin* S = Find(O.Skin);
+		if (!S) { continue; }
+		int32& N = Left.FindOrAdd(Kin(O.Skin));
+		N = FMath::Max(1, S->Weapon == TEXT("sticker") ? CountOf(O.Skin) - Loose(O.Skin) : 1);
+	}
+	TArray<FString> L;
+	for (int32 Turn = 0; Turn < 2; ++Turn)
+	{
+		// first the ones that are worn take their places, then the rest
+		for (const FBSOwned& O : Items)
+		{
+			const FBSSkin* S = Find(O.Skin);
+			if (!S || Rare(O.Skin) || SellPrice(O.Skin) <= 0) { continue; }
+			const bool bWorn = Worn(S->Weapon) == O.Skin;
+			if (bWorn != (Turn == 0)) { continue; }
+			int32& N = Left[Kin(O.Skin)];
+			if (N > 0) { --N; continue; }
+			if (Weapon.IsEmpty() || S->Weapon == Weapon) { L.Add(O.Uid); }
+		}
+	}
+	return L;
+}
+
+int32 UBSProfile::SellAll(const TArray<FString>& Uids, bool bReally)
+{
+	const TSet<FString> Set(Uids);
+	int32 Sum = 0;
+	for (const FBSOwned& O : Items) { Sum += Set.Contains(O.Uid) ? SellPrice(O.Skin) : 0; }
+	if (bReally && Sum > 0)
+	{
+		Items.RemoveAll([&Set](const FBSOwned& O) { return Set.Contains(O.Uid); });
+		Coins += Sum;
+		Save();
+	}
+	return Sum;
 }
 
 int32 UBSProfile::Sell(const FString& Uid)

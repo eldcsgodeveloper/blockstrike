@@ -35,6 +35,8 @@ public:
 	FString TakeSlow() { FString S = MoveTemp(Slow); Slow.Reset(); return S; }
 	/** A test: measure frame times. */
 	bool bProbe = false;
+	/** A test: what each part of the picture costs, one switch at a time. */
+	bool bCost = false;
 	/** A test: pictures of every move and of falls. */
 	bool bMotion = false;
 	/** Pictures of weapons at work, stopped at exact moments. */
@@ -72,6 +74,8 @@ public:
 
 	/** Set once a match has been chosen, so the menu doesn't open again after the level loads. */
 	bool bInMatch = false;
+	/** A recorded match is being watched: its file. */
+	FString WatchFile;
 	bool bHosting = false;
 	/** Playing with friends: the menu is the lobby until everybody is ready, and again after each match. */
 	bool bLobby = false;
@@ -97,6 +101,8 @@ public:
 	/** The same for a 16:9 camera, which is told its width. */
 	float FovWide() const { return FMath::RadiansToDegrees(2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Fov * 0.5f)) * 16.f / 9.f)); }
 	bool bFps = false, bWheelJumps = false;
+	/** The competitive look: frame rate first, nothing in the air, lamps that cost next to nothing. */
+	bool bComp = false;
 	/** Which one key crouches: Ctrl, or C. */
 	bool bCrouchC = false;
 	/** The opening: 0 never, 1 once a day in full and short otherwise, 2 always in full. Whether it is on the screen, and how long ago it ended. */
@@ -108,6 +114,8 @@ public:
 	/** Loudness of everything, and of the wind and machines on top. */
 	float Loudness = 1.f, Ambience = 1.f;
 	void SetVolume(float V);
+	/** Sets the engine's own quality steps for it; the caller applies them. */
+	void Competitive();
 	/** A menu picture from /Game/BS/UI, or null. */
 	const struct FSlateBrush* Picture(const FString& Name);
 	FString PublicIP;

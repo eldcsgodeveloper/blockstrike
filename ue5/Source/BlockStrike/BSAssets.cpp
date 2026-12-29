@@ -1,4 +1,5 @@
 #include "BSAssets.h"
+#include "GameFramework/GameUserSettings.h"
 #include "BSFace.h"
 #include "BSGame.h"
 #include "Camera/PlayerCameraManager.h"
@@ -35,6 +36,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "Sound/SoundAttenuation.h"
+#include "Curves/RichCurve.h"
 #include "Sound/SoundWave.h"
 
 UBSAssets* UBSAssets::Get(const UObject* Context)
@@ -77,6 +79,21 @@ void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 FString UBSAssets::Options(int32 Mmr) const
 {
 	return TEXT("bsmap=") + (PlayMode == House ? FString(TEXT("killhouse")) : MapId) + (PlayMode == Deathmatch ? FString(TEXT("?bsmode=dm")) : PlayMode == Rivals ? FString(TEXT("?bsmode=rivals")) : PlayMode == Ranked ? FString::Printf(TEXT("?bsrank=%d"), Mmr) : FString()) + FString::Printf(TEXT("?bslevel=%d"), Level);
+}
+
+void UBSAssets::Competitive()
+{
+	bComp = true;
+	if (UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+	{
+		G->SetGlobalIlluminationQuality(1);
+		G->SetReflectionQuality(1);
+		G->SetShadowQuality(1);
+		G->SetVisualEffectQuality(1);
+		G->SetPostProcessingQuality(1);
+		G->SetAntiAliasingQuality(1);
+		G->SetResolutionScaleNormalized(0.8f);
+	}
 }
 
 bool UBSAssets::WarmStep(float Ms)
@@ -287,23 +304,32 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 	const ABSGameState* State = Context->GetWorld() ? Context->GetWorld()->GetGameState<ABSGameState>() : nullptr;
 	FVector From = Loc;
 	float Dull = 0.f;
-	const bool bRound = Pc && Pc->PlayerCameraManager && State && State->Built && FVector::DistSquared(Loc, Pc->PlayerCameraManager->GetCameraLocation()) > 200.f * 200.f && State->Built->Bend(Pc->PlayerCameraManager->GetCameraLocation(), Loc, From, Dull);
-	const int32 Key = FMath::RoundToInt(Radius) * (bRound ? -1 : 1);
+	// steps are the exception: they come from where the man is, so one can point at him
+	const bool bStep = Name.StartsWith(TEXT("foot_"));
+	const bool bRound = !bStep && Pc && Pc->PlayerCameraManager && State && State->Built && FVector::DistSquared(Loc, Pc->PlayerCameraManager->GetCameraLocation()) > 200.f * 200.f && State->Built->Bend(Pc->PlayerCameraManager->GetCameraLocation(), Loc, From, Dull);
+	const int32 Key = FMath::RoundToInt(Radius) * (bRound ? -1 : 1) + (bStep ? 1 : 0);
 	TObjectPtr<USoundAttenuation>& At = Falloff.FindOrAdd(Key);
 	if (!At)
 	{
 		At = NewObject<USoundAttenuation>(this);
 		At->Attenuation.bAttenuate = true;
 		At->Attenuation.bSpatialize = true;
-		At->Attenuation.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
+		At->Attenuation.DistanceAlgorithm = bStep ? EAttenuationDistanceModel::Custom : EAttenuationDistanceModel::NaturalSound;
+		if (bStep)
+		{
+			// loud and clear up close, half as loud at a third of the way, and then a long quiet end
+			FRichCurve* Cv = At->Attenuation.CustomAttenuationCurve.GetRichCurve();
+			Cv->Reset();
+			for (const FVector2f& P : { FVector2f(0.f, 1.f), FVector2f(0.12f, 0.78f), FVector2f(0.33f, 0.47f), FVector2f(0.6f, 0.23f), FVector2f(0.85f, 0.08f), FVector2f(1.f, 0.f) }) { Cv->SetKeyInterpMode(Cv->AddKey(P.X, P.Y), RCIM_Linear); }
+		}
 		At->Attenuation.AttenuationShapeExtents = FVector(250.f, 0.f, 0.f);
 		At->Attenuation.FalloffDistance = Radius;
 		// through a wall: duller and a little quieter, but never gone, steps least of all
 		At->Attenuation.bEnableOcclusion = !bRound;
 		At->Attenuation.OcclusionTraceChannel = ECC_Visibility;
 		At->Attenuation.bUseComplexCollisionForOcclusion = true;
-		At->Attenuation.OcclusionLowPassFilterFrequency = Radius < 3000.f ? 1700.f : 1150.f;
-		At->Attenuation.OcclusionVolumeAttenuation = Radius < 3000.f ? 0.78f : 0.66f;
+		At->Attenuation.OcclusionLowPassFilterFrequency = bStep ? 3800.f : Radius < 3000.f ? 1700.f : 1150.f;
+		At->Attenuation.OcclusionVolumeAttenuation = bStep ? 0.72f : Radius < 3000.f ? 0.78f : 0.66f;
 		At->Attenuation.OcclusionInterpolationTime = 0.12f;
 		// the air takes the high tones over a distance
 		At->Attenuation.bAttenuateWithLPF = true;
@@ -335,20 +361,25 @@ UMaterialInstanceDynamic* UBSAssets::Finished(const FString& Skin, const FString
 	UMaterialInstanceDynamic* D = nullptr;
 	if (S)
 	{
-		const FString Key = S->Id + TEXT("|") + Gun;
+		const FBSLook Lk = S->bGen ? UBSProfile::LookOf(Skin) : FBSLook();
+		const FString Key = (S->bGen ? Skin : S->Id) + TEXT("|") + Gun;
 		TObjectPtr<UMaterialInstanceDynamic>& Kept_ = Paints.FindOrAdd(Key);
 		UMaterialInterface* Moving = Kept_ || S->Fx.IsEmpty() || S->C.Num() < 12 || S->V.Num() < 4 || S->Q.Num() < 4 || S->B.Num() < 4 || S->Off.Num() < 2 ? nullptr : Material(TEXT("M_Move_") + S->Fx);
 		if (Moving)
 		{
 			Kept_ = UMaterialInstanceDynamic::Create(Moving, this);
+			const TArray<float>& C = S->bGen ? Lk.C : S->C;
+			const TArray<float>& V = S->bGen ? Lk.V : S->V;
+			// its number moves the pattern under the blade, and whatever is measured along the blade with it
+			const float X = Lk.X, Y = Lk.Y;
 			for (int32 I = 0; I < 4; ++I)
 			{
-				Kept_->SetVectorParameterValue(FName(*FString::Printf(TEXT("C%d"), I)), FLinearColor(S->C[I * 3], S->C[I * 3 + 1], S->C[I * 3 + 2]));
+				Kept_->SetVectorParameterValue(FName(*FString::Printf(TEXT("C%d"), I)), FLinearColor(C[I * 3], C[I * 3 + 1], C[I * 3 + 2]));
 			}
-			Kept_->SetVectorParameterValue(TEXT("V"), FLinearColor(S->V[0], S->V[1], S->V[2], S->V[3]));
-			Kept_->SetVectorParameterValue(TEXT("Q"), FLinearColor(S->Q[0], S->Q[1], S->Q[2], S->Q[3]));
-			Kept_->SetVectorParameterValue(TEXT("B"), FLinearColor(S->B[0], S->B[1], S->B[2], S->B[3]));
-			Kept_->SetVectorParameterValue(TEXT("Off"), FLinearColor(S->Off[0], S->Off[1], 0.f, 0.f));
+			Kept_->SetVectorParameterValue(TEXT("V"), FLinearColor(V[0], V[1], V[2] > 3.f ? V[2] + X : V[2], V[3]));
+			Kept_->SetVectorParameterValue(TEXT("Q"), FLinearColor(S->Q[0] + X, S->Q[1] + Y, S->Q[2] + X, S->Q[3] + Y));
+			Kept_->SetVectorParameterValue(TEXT("B"), FLinearColor(S->B[0] + X, S->B[1] + Y, S->B[2] + X, S->B[3] + Y));
+			Kept_->SetVectorParameterValue(TEXT("Off"), FLinearColor(S->Off[0] + X, S->Off[1] + Y, 0.f, 0.f));
 			if (UTexture* Mk = Cast<UTexture>(Load(TEXT("/Game/BS/Tex/") + Gun + TEXT("_mask")))) { Kept_->SetTextureParameterValue(TEXT("Mask"), Mk); }
 			Kept_->SetScalarParameterValue(TEXT("Coat"), S->Coat);
 		}
@@ -385,8 +416,11 @@ void UBSAssets::Dress(UStaticMeshComponent* C, UMaterialInstanceDynamic* D)
 	}
 }
 
-bool UBSAssets::Ready(UStaticMesh* M, const FString& Skin, const FString& Gun, bool bFull)
+bool UBSAssets::Ready(UStaticMesh* M, const FString& Skin_, const FString& Gun, bool bFull)
 {
+	// whatever its number is, it is drawn by the same shader
+	const FBSSkin* Kind = UBSProfile::Find(Skin_);
+	const FString Skin = Kind ? Kind->Id : Skin_;
 	UMaterialInstanceDynamic* D = Finished(Skin, Gun);
 	if (!M || (!D && !Skin.IsEmpty()))
 	{
@@ -414,7 +448,7 @@ void UBSAssets::Paint(UStaticMeshComponent* C, const FString& Skin, const FStrin
 	}
 	Waiting.RemoveAll([C](const FWait& W) { return W.C.Get() == C || !W.C.IsValid(); });
 	const FBSSkin* S = Skin.IsEmpty() ? nullptr : UBSProfile::Find(Skin);
-	UMaterialInstanceDynamic* D = S ? Finished(S->Id, Gun) : nullptr;
+	UMaterialInstanceDynamic* D = S ? Finished(Skin, Gun) : nullptr;
 	// paint left on from the model that was here before would sit on the wrong parts
 	C->EmptyOverrideMaterials();
 	if (C->IsPSOPrecaching()) { C->CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest); }
@@ -432,7 +466,7 @@ void UBSAssets::Paint(UStaticMeshComponent* C, const FString& Skin, const FStrin
 	FWait& W = Waiting.AddDefaulted_GetRef();
 	W.C = C;
 	W.M = M;
-	W.Skin = S->Id;
+	W.Skin = Skin;
 	W.Gun = Gun;
 	W.Since = FPlatformTime::Seconds();
 }

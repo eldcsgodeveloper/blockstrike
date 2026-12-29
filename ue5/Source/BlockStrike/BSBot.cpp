@@ -80,7 +80,7 @@ void ABSBot::Brief(int32 Number)
 	JigT = -1.f;
 	NextJig = 0.f;
 	QuietT = PushStay = NextNade = RallyT = 0.f;
-	PushAfter = FMath::FRandRange(14.f, 42.f);
+	PushAfter = FMath::FRand() < 0.3f ? FMath::FRandRange(2.f, 7.f) : FMath::FRandRange(8.f, 26.f);
 	PopT = -1.f;
 	Mates = -1;
 	Crew = PushN = 0;
@@ -211,6 +211,9 @@ ABSCharacter* ABSBot::Look() const
 	ABSCharacter* Best = nullptr;
 	float Near = 9000.f;
 	const FVector Eye = Me->EyePos(), Fw = GetControlRotation().Vector();
+	const ABSGameMode* Mode_ = Rival >= 0 ? GetWorld()->GetAuthGameMode<ABSGameMode>() : nullptr;
+	const FString* Grudge = Mode_ && Mode_->bRivals && !Mode_->Rivals.Hates[Rival].IsEmpty() ? &Mode_->Rivals.Hates[Rival] : nullptr;
+	auto Owes = [](const ABSCharacter* C, const FString& Who) { const APlayerState* P = C->GetPlayerState(); return P && P->GetPlayerName() == Who; };
 	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->bDead || !Me->IsEnemy(*It))
@@ -218,7 +221,8 @@ ABSCharacter* ABSBot::Look() const
 			continue;
 		}
 		const FVector To = It->EyePos() - Eye;
-		const float Dist = To.Size();
+		// one he has a score to settle with counts as nearer than he is
+		const float Dist = To.Size() * (Grudge && Owes(*It, *Grudge) ? 0.55f : 1.f);
 		if (Dist >= Near || (*It != Foe.Get() && Dist > 250.f && (To.GetSafeNormal() | Fw) < 0.45f))
 		{
 			continue;
@@ -390,7 +394,7 @@ bool ABSBot::Venture(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At)
 		PushN = -1;
 	}
 	const bool bNoise = Now - HeardT < 1.5f && FVector::Dist2D(Heard, At) < 2000.f;
-	if (bNoise && PushAt.IsZero() && PushN >= 0) { QuietT = 0.f; PushAfter = FMath::FRandRange(7.f, 20.f); }
+	if (bNoise && PushAt.IsZero() && PushN >= 0) { QuietT = 0.f; PushAfter = FMath::FRandRange(4.f, 11.f); }
 	if (PushAt.IsZero())
 	{
 		QuietT += 0.3f;
@@ -402,6 +406,18 @@ bool ABSBot::Venture(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At)
 		{
 			PushAt = Gm->NearestOpen(Gm->CallAt[1]);
 			PushLook = Gm->CallAt[1];
+		}
+		else if (Gm->Map->Sites.Num() > 1 && PushN >= 0 && FMath::FRand() < 0.28f && Late < 85.f)
+		{
+			// quiet for too long here: over to the other side, through the middle, and he stays there
+			const int32 To = MySite < 2 ? 1 - MySite : FMath::RandRange(0, 1);
+			const TArray<FBSMap::FHold>& H = Gm->Map->CTHold[To];
+			if (!H.Num()) { PushAfter = 6.f; return false; }
+			const FBSMap::FHold& P = H[FMath::RandHelper(H.Num())];
+			MySite = To;
+			PushAt = P.At;
+			PushLook = P.Look;
+			bSneak = FMath::FRand() < 0.4f;
 		}
 		else
 		{
@@ -425,7 +441,7 @@ bool ABSBot::Venture(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At)
 		{
 			// nobody here either: a little further some other time, or back to his place for now
 			PushAt = FVector::ZeroVector;
-			PushAfter = PushN < 3 && FMath::FRand() < 0.5f ? FMath::FRandRange(0.3f, 2.f) : FMath::FRandRange(9.f, 22.f);
+			PushAfter = PushN < 3 && FMath::FRand() < 0.5f ? FMath::FRandRange(0.3f, 2.f) : FMath::FRandRange(3.f, 10.f);
 			bSneak = false;
 			return false;
 		}

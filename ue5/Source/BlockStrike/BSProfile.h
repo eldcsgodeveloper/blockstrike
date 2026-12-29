@@ -9,6 +9,8 @@
 struct FBSSkin
 {
 	FString Id, Weapon, Name, Rarity, Case;
+	/** The first of the same finish on other knives. */
+	FString Fam;
 	bool bAnim = false, bGen = false;
 	float Coat = 0.4f, Relief = 1.f, Wear = 0.2f, Brush = 0.f;
 	bool bGlow = false;
@@ -17,6 +19,17 @@ struct FBSSkin
 	TArray<float> C, V, Q, B, Off;
 };
 
+/** What the number of a finish makes of it: how much fade, which kind of Doppler, how blue. */
+struct FBSLook
+{
+	/** Has a picture of its own under this name; and what it is called. */
+	FString Key, Word;
+	float Worth = 1.f;
+	bool bRare = false;
+	TArray<float> C, V;
+	/** The part of the pattern the knife is cut from. */
+	float X = 0.f, Y = 0.f;
+};
 struct FBSCase { FString Id, Name; FLinearColor Colour; };
 struct FBSChallenge { FString Key, Skin; int32 Goal = 1; FString Name, How; };
 /** One line of the match history, and one Kill House run. */
@@ -51,6 +64,14 @@ public:
 	static const TArray<FBSChallenge>& Challenges();
 	/** A pattern number after a # belongs to the item, not the design. */
 	static const FBSSkin* Find(const FString& Id);
+	/** Always the same for the same number, on every PC. */
+	static FBSLook LookOf(const FString& Id);
+	/** "Fade 97%", "Doppler Ruby". */
+	static FString NameOf(const FString& Id);
+	/** Its picture: a rare look has one of its own. */
+	static FString PicOf(const FString& Id);
+	/** Every look that needs a picture of its own, as numbered ids. */
+	static TArray<FString> Looks();
 	static FLinearColor RarityColour(const FString& R);
 	static FString RarityName(const FString& R);
 	static int32 RarityRank(const FString& R); // 0 blue .. 4 gold, 5 challenge, 6 ranked, 7 the makers' own
@@ -80,6 +101,13 @@ public:
 	/** Pays for a case and draws from it. Returns an empty id when there aren't enough coins. */
 	FString Open(const FString& Case);
 	int32 Sell(const FString& Uid);
+	/** Two of the same: numbered finishes count as one, but not a rare number. */
+	static FString Kin(const FString& Skin);
+	static bool Rare(const FString& Skin);
+	/** Everything he has more than one of, one of each left: what is worn, on a gun, rare or can't be sold stays. */
+	TArray<FString> Spares(const FString& Weapon = FString()) const;
+	/** What they bring; sold in one go. */
+	int32 SellAll(const TArray<FString>& Uids, bool bReally);
 	void Equip(const FString& Skin);
 	void Unequip(const FString& Weapon);
 	FString Worn(const FString& Weapon) const { const FString* S = Equipped.Find(Weapon); return S ? *S : FString(); }

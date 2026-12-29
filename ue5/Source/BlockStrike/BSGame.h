@@ -379,6 +379,16 @@ public:
 	UFUNCTION(Client, Reliable) void ClientPing(const FString& Who, uint8 Kind, FVector_NetQuantize At);
 	UFUNCTION(Server, Reliable) void ServerHow(const FBSHow& How);
 	UFUNCTION(Client, Reliable) void ClientReport(const TArray<uint32>& P);
+	/** How the match was: one to five, or a few words, or both. */
+	UFUNCTION(Server, Reliable) void ServerRate(uint8 Stars, const FString& Text);
+	UFUNCTION(Client, Reliable) void ClientRate(const FString& Who, uint8 Stars, const FString& Text);
+	int32 MyStars = 0;
+	bool bNoted = false;
+	/** The match is over and this is the time to say so. */
+	bool CanRate() const;
+	void TickWatch(float Dt);
+	void LeaveWatch();
+	int32 WatchN = 0;
 	struct FHeard { FString Who, Text; uint8 Team = 0; bool bAll = false, bDead = false; float At = 0.f; };
 	TArray<FHeard> Heard;
 	/** Something a team mate has pointed at. */
@@ -465,6 +475,7 @@ private:
 	void TickSoak(float Dt);
 	void TickTaps();
 	void TickProbe(float Dt);
+	void TickCost(float Dt);
 	void TickMotion(float Dt);
 	void TickFilm(float Dt);
 	void TickCards(float Dt);
@@ -538,6 +549,8 @@ private:
 	void Talk(const class ABSPlayerController* Pc);
 	void Marks(const class ABSPlayerController* Pc, const class ABSGameState* Gs);
 	void Wheel(const class ABSPlayerController* Pc);
+	/** Watching a recorded match: whose eyes, the score, and the line of the round. */
+	void Reel(const class ABSCinema* C);
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> Tube;
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> Ground;
 	FString GroundOf;

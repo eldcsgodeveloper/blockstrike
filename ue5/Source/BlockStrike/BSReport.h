@@ -20,6 +20,9 @@ struct FBSReport
 	TArray<FDeath> Deaths;
 	TArray<FMan> Men;
 
+	/** What each person made of it: one to five, and a few words. */
+	struct FNote { FString Name; int32 Stars = 0; FString Text; };
+	TArray<FNote> Notes;
 	FMan& Man(const FString& Key);
 	FString Json() const;
 	bool Read(const FString& Text);
@@ -55,6 +58,10 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	void Keep(const FBSReport& R);
+	/** Somebody has said how the last match was. */
+	void Rate(const FString& Name, int32 Stars, const FString& Text);
+	/** Every match of the last twelve hours, in words. */
+	FString Lately() const;
 	/** The report of a match that ended about then on this map, or null. */
 	const FBSReport* Find(const FString& Map, int64 When) const;
 	/** Rounds won by each side on this map, over every report kept here. */
@@ -76,6 +83,7 @@ public:
 private:
 	TArray<FBSReport> All;
 	static FString Dir();
+	static void Write(const FBSReport& R);
 	static FString Flag();
 	uint32 Bins[400] = {};
 	uint32 N = 0;

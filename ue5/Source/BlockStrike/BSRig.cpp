@@ -461,7 +461,9 @@ void UBSRig::Step(float Dt)
 	const FClip* C = Now.IsNone() ? nullptr : Set->Clips.Find(Now);
 	if (C)
 	{
-		T += Dt * Speed;
+		// the karambit turns round the finger at a pace one can follow
+		const float Pace = Item != BSGuns::Karambit ? 1.f : Now == TEXT("draw") ? 0.74f : Now == TEXT("inspect") && T < 1.45f ? 0.72f : 1.f;
+		T += Dt * Speed * Pace;
 		if (T * 30.f >= C->Frames - 1)
 		{
 			Now = NAME_None;

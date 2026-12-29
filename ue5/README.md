@@ -181,3 +181,14 @@ Notes from the first builds:
 - Pointing (`TickPing`, `BSPoint`): the middle mouse button. A tap points, a double tap says enemy, holding opens the wheel. `ABSGameMode::Point` tells the side and its bots (`ABSBot::Asked`): Go, Wait and Help are obeyed, and one of them answers. An enemy counts only when he can really be seen, not through smoke.
 - Chat: `T` or Enter, Tab for everyone (`ServerSay`, `ClientHear`, the box is `SBSCall`).
 - `5 Test Online` also drops the friend in the middle of a round and brings him back: look for `seat kept` and `seat given back`.
+
+## Recorded matches, the season, looks by number, competitive graphics (1.15.0)
+- `BSDemo`: every PC writes the whole match down from the kill cam's tape (`FBSScribe`), twenty pictures a second, about 20 KB a round, in `Tapes/` in the save folder (the last twelve). On the PC with the project a copy of every tape and report also goes to `Saved/Matches`. `tools/tape.py <file>` tells a tape in words, `--json` gives all of it: use these to review real matches. `ABSCinema` plays one (`UBSAssets::WatchFile`, tour stop `<map>:watch` takes the newest one). `FBSDemo::Teach` lets every bot on that PC learn from the people in it.
+- Feedback: after a match every player gives one to five and may write a line (`ServerRate`, `FBSReport::Notes`).
+- `ABSKillCam` keeps the best stretch of a match (`Judge`, `FPlay`) and shows it at the end.
+- Rivals: a season is first to five matches (`FBSRivals::EndMatch`), each season starts harder; whoever kills one of them four times in a match is remembered (`Hates`).
+- A knife finish of a case comes on every knife: `tools/allknives.py` adds the missing ones as `<first id>__<knife>`, all with the same `fam`. Run it (or `lux4.py`, which calls it) after any change to `skins.json`, then take the cards: tour stop `dunes:new=` writes them to `Import/UI`, stage `ui` brings in the new ones and `pic:<id>` replaces an old one.
+- The number after `#` decides the look (`UBSProfile::LookOf`): how much fade, which phase or gem of a Doppler, how blue a case hardening is. `Lot` must never change, people own these numbers. A rare look has a card of its own, `<id>___<look>`.
+- Finishes of this version: `tools/lux4.py`.
+- Frame rate: tour stop `<map>:gpu` lists the passes of the graphics card in the log, `<map>:gpuc` the same in the competitive look, `<map>:cost` times each setting. What was slow were the lamps: with shadows they cost 2.6 ms on Foundry, Sandstorm and Harbor, and Dunes and Souk have none. On maps in daylight they now cast none and end at the walls round them. `UBSAssets::Competitive` is the setting for the frame rate.
+- The builder: `-UBANoDetour` in `2 Build Game.bat`, or the compiler can hang.

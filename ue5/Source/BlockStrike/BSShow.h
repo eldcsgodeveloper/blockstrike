@@ -43,6 +43,8 @@ public:
 	bool CrateFor(const FString& Case, bool bBare);
 	/** Where its opening has got to: seconds since the start, when the lid flies up, the step of the light (-1 before the first) and how long ago that step came. */
 	void CrateAt(float T, float End, int32 Climb, float Since);
+	/** The light in it goes out for a moment, 0 to 1: what comes next is worth holding one's breath for. */
+	float Hush = 0.f;
 	/** Takes it off the stage. */
 	void CrateAway();
 	const struct FSlateBrush* Brush() const { return Pic.Get(); }

@@ -1,4 +1,5 @@
 #include "BSKillCam.h"
+#include "BSDemo.h"
 #include "BSWorld.h"
 #include "BSNade.h"
 #include "BSAnim.h"
@@ -201,47 +202,99 @@ ABSKillCam* ABSKillCam::Get(const UObject* Context)
 
 void ABSKillCam::Note(ENote What, const FVector& P, ABSCharacter* By, bool bHead)
 {
-	if (!bOn) { Events.Add({ float(GetWorld()->GetTimeSeconds()), What, P, By, bHead }); }
+	if (Scribe && !bOn) { Scribe->Note(uint8(What), P, By ? By->GetUniqueID() : 0u, bHead, GetWorld()->GetTimeSeconds()); }
+	if (!bOn) { Events.Add({ float(GetWorld()->GetTimeSeconds()), What, P, By ? By->GetUniqueID() : 0u, bHead }); }
 }
 
-void ABSKillCam::Kill(ABSCharacter* By, ABSCharacter* Victim)
+void ABSKillCam::Kill(ABSCharacter* By, ABSCharacter* Victim, bool bHead, int32 With)
 {
 	if (!By || !Victim || By == Victim || bOn)
 	{
 		return;
 	}
 	Star = By;
+	StarId = By->GetUniqueID();
+	if (Scribe) { Scribe->Kill(StarId, Victim->GetUniqueID(), uint8(With), By->Team, bHead, GetWorld()->GetTimeSeconds()); }
+	{
+		// what it is worth: a person's more than a bot's, one against several most of all
+		int32 Mates = 0, Foes = 0;
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (!It->bDead && *It != By && *It != Victim) { ++(It->Team == By->Team ? Mates : Foes); } }
+		const APlayerState* Pl = By->GetPlayerState();
+		Kills.Add({ float(GetWorld()->GetTimeSeconds()), StarId, 1.f + (bHead ? 0.3f : 0.f) + (Pl && !Pl->IsABot() ? 0.7f : 0.f) + (!Mates ? 0.5f + 0.25f * Foes : 0.f) + (With >= BSGuns::Karambit ? 1.f : 0.f) });
+		JudgeAt = Kills.Last().T + 0.85f;
+	}
 	LastKill = GetWorld()->GetTimeSeconds();
+	bKeep = true;
 	const APlayerState* S = By->GetPlayerState();
 	Killer = S ? S->GetPlayerName() : FString();
 	KillerTeam = By->Team;
 }
 
+void ABSKillCam::Judge()
+{
+	JudgeAt = -1.f;
+	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+	if (!Kills.Num() || !Gs || Gs->Mode != EBSMode::Bomb || Tape.Num() < 20) { return; }
+	// back from his last one, as long as no gap is too long and it is still on the tape
+	const uint32 Id = Kills.Last().Id;
+	TArray<float> L;
+	float Sum = 0.f, Before_ = Kills.Last().T;
+	for (int32 I = Kills.Num() - 1; I >= 0; --I)
+	{
+		if (Kills[I].Id != Id) { continue; }
+		if (Before_ - Kills[I].T > 9.f || Kills[I].T - 1.5f < Tape[0].T) { break; }
+		Before_ = Kills[I].T;
+		L.Insert(Kills[I].T, 0);
+		Sum += Kills[I].Worth;
+	}
+	const float Score = Sum * (1.f + 0.35f * (L.Num() - 1));
+	if (!L.Num() || Score <= Best.Score) { return; }
+	Best.Score = Score; Best.Kills = L; Best.Id = Id; Best.Name = Killer; Best.Team = KillerTeam;
+	const float From = L[0] - 2.5f;
+	Best.Tape = Tape.FilterByPredicate([From](const FSnap& S) { return S.T >= From; });
+	Best.Events = Events.FilterByPredicate([From](const FEvent& E) { return E.T >= From; });
+}
+
+float ABSKillCam::Length() const
+{
+	if (Best.Tape.Num() < 20 || Best.Score <= (BSSave::IsTest() ? 0.5f : 2.4f)) { return 0.f; }
+	float S = Best.Kills.Last() + 1.f - Best.Tape[0].T;
+	for (int32 I = 0; I + 1 < Best.Kills.Num(); ++I) { S -= FMath::Max(0.f, Best.Kills[I + 1] - Best.Kills[I] - 3.f); }
+	return S;
+}
+
 void ABSKillCam::Play()
 {
+	if (const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>(); Gs && Gs->Phase == EBSPhase::Done) { return; }
 	const float Now = GetWorld()->GetTimeSeconds();
-	if (bOn || !Star.IsValid() || Now - LastKill > 1.5f || Tape.Num() < 20)
+	if (bOn || !Star.IsValid()) { return; }
+	if (Now - LastKill > 1.5f)
 	{
-		return;
+		// defused, gone off or out of time: the last kill is a while ago, and still what one wants to see
+		if (KeptTape.Num() < 20) { return; }
+		Tape = MoveTemp(KeptTape);
+		Events = MoveTemp(KeptEvents);
 	}
+	if (Tape.Num() < 20) { return; }
 	bWait = true;
 	WaitT = 0.9f;
+}
+
+void ABSKillCam::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (Scribe) { Scribe->Close(this); }
+	Super::EndPlay(Reason);
 }
 
 void ABSKillCam::Stop()
 {
 	bOn = false;
-	for (const auto& P : Men)
-	{
-		if (P.Value.IsValid())
-		{
-			P.Value->Destroy();
-		}
-		if (P.Key.IsValid())
-		{
-			P.Key->SetActorHiddenInGame(false);
-		}
-	}
+	for (const auto& P : Men) { if (P.Value.IsValid()) { P.Value->Destroy(); } }
+	for (const auto& C : Hidden) { if (C.IsValid()) { C->SetActorHiddenInGame(false); } }
+	Hidden.Reset();
+	KeptTape.Reset();
+	KeptEvents.Reset();
+	bBest = false;
 	Men.Reset();
 	APlayerController* Pc = GetWorld()->GetFirstPlayerController();
 	if (Pc && (!Pc->GetViewTarget() || Pc->GetViewTarget()->IsA<ABSPuppet>() || Pc->GetViewTarget() == Pc))
@@ -268,9 +321,37 @@ void ABSKillCam::Tick(float Dt)
 	{
 		return;
 	}
+	if (!Scribe) { Scribe = MakeShared<FBSScribe>(); }
+	Scribe->Watch(this, Gs);
 	if (!bOn)
 	{
-		if (Now >= NextSnap)
+		if (Gs->Phase == EBSPhase::Freeze) { KeptTape.Reset(); KeptEvents.Reset(); bKeep = false; LastKill = -99.f; Kills.Reset(); JudgeAt = -1.f; if (Gs->Round <= 1) { Best = FPlay(); } }
+		if (JudgeAt > 0.f && Now >= JudgeAt) { Judge(); }
+		if (Gs->Phase != EBSPhase::Done) { bShown = false; DoneT = 0.f; }
+		else if (!bShown && (DoneT += Dt) > 0.4f)
+		{
+			// the match is over: its best moment, once
+			bShown = true;
+			if (Best.Tape.Num() >= 20 && Best.Score > (BSSave::IsTest() ? 0.5f : 2.4f))
+			{
+				bWait = false; bOn = bBest = true;
+				Tape = MoveTemp(Best.Tape); Events = MoveTemp(Best.Events);
+				StarId = Best.Id; Killer = Best.Name; KillerTeam = Best.Team;
+				At = Start = Tape[0].T;
+				Until = Best.Kills.Last() + 1.f;
+				Before = Pc->GetViewTarget();
+				Best.Score = 0.f;
+				if (UBSAssets* As = UBSAssets::Get(this)) { As->Play(this, TEXT("ui_reveal"), FVector::ZeroVector, 0.6f, true); }
+				return;
+			}
+		}
+		if (bKeep && Now > LastKill + 0.8f)
+		{
+			bKeep = false;
+			KeptTape = Tape.FilterByPredicate([this](const FSnap& S) { return S.T > LastKill - 2.8f; });
+			KeptEvents = Events.FilterByPredicate([this](const FEvent& E) { return E.T > LastKill - 2.8f; });
+		}
+		if (!(bWait && Now > LastKill + 2.5f) && Now >= NextSnap)
 		{
 			NextSnap = Now + 0.05f;
 			FSnap& S = Tape.AddDefaulted_GetRef();
@@ -279,6 +360,7 @@ void ABSKillCam::Tick(float Dt)
 			{
 				FBSMan& M = S.Men.AddDefaulted_GetRef();
 				M.Who = *It;
+				M.Id = It->GetUniqueID();
 				M.P = It->GetActorLocation() - FVector(0.f, 0.f, It->GetSimpleCollisionHalfHeight());
 				M.Look = It->LookRot();
 				M.Held = It->Held;
@@ -292,11 +374,12 @@ void ABSKillCam::Tick(float Dt)
 				M.bReload = It->bReloading;
 				M.Finish = It->Wears(It->Held);
 			}
-			while (Tape.Num() && Now - Tape[0].T > 7.f)
+			Scribe->Snap(S, Gs);
+			while (Tape.Num() && Now - Tape[0].T > 24.f)
 			{
 				Tape.RemoveAt(0);
 			}
-			while (Events.Num() && Now - Events[0].T > 7.f)
+			while (Events.Num() && Now - Events[0].T > 24.f)
 			{
 				Events.RemoveAt(0);
 			}
@@ -306,9 +389,10 @@ void ABSKillCam::Tick(float Dt)
 			WaitT -= Dt;
 			if (WaitT <= 0.f)
 			{
+				if (JudgeAt > 0.f) { Judge(); }
 				bWait = false;
 				bOn = true;
-				At = FMath::Max(LastKill - 2.6f, Tape.Num() ? Tape[0].T : 0.f);
+				At = Start = FMath::Max(LastKill - 2.6f, Tape.Num() ? Tape[0].T : 0.f);
 				Until = LastKill + 0.7f;
 				Before = Pc->GetViewTarget();
 			}
@@ -317,6 +401,11 @@ void ABSKillCam::Tick(float Dt)
 	}
 	const float From = At;
 	At += Dt;
+	if (bBest)
+	{
+		// between two of them nothing happens: on to a moment before the next
+		for (int32 I = 0; I + 1 < Best.Kills.Num(); ++I) { if (At > Best.Kills[I] + 1.f && At < Best.Kills[I + 1] - 2.f) { At = Best.Kills[I + 1] - 2.f; } }
+	}
 	Mark = FMath::Max(0.f, Mark - Dt);
 	for (const FEvent& E : Events)
 	{
@@ -326,18 +415,20 @@ void ABSKillCam::Tick(float Dt)
 		if (!As || !Fx) { break; }
 		if (E.What == Hit)
 		{
-			Fx->Blood(E.At, E.By.IsValid() ? (E.At - E.By->GetActorLocation()).GetSafeNormal() : FVector::ForwardVector, E.bHead);
-			if (E.By == Star) { Mark = 0.2f; bMarkHead = E.bHead; As->Play(this, E.bHead ? TEXT("body_head") : TEXT("body_hit"), FVector::ZeroVector, E.bHead ? 0.8f : 0.4f, true); }
+			const TWeakObjectPtr<ABSPuppet>* Hand = Men.Find(E.By);
+			Fx->Blood(E.At, Hand && Hand->IsValid() ? (E.At - (*Hand)->GetActorLocation() - FVector(0.f, 0.f, 120.f)).GetSafeNormal() : FVector::ForwardVector, E.bHead);
+			if (E.By == StarId) { Mark = 0.2f; bMarkHead = E.bHead; As->Play(this, E.bHead ? TEXT("body_head") : TEXT("body_hit"), FVector::ZeroVector, E.bHead ? 0.8f : 0.4f, true); }
 		}
 		else if (E.What == Pop) { Fx->FlashPop(E.At); As->Play(this, TEXT("big_flash"), E.At, 0.9f, false, 8000.f); }
 		else if (E.What == He) { Fx->HeBlast(E.At); As->Play(this, TEXT("big_he"), E.At, 0.9f, false, 9000.f); }
 		else { As->Play(this, TEXT("nade_smoke"), E.At, 0.8f, false, 3000.f); }
 	}
-	if (At >= Until || !Star.IsValid() || Gs->Phase == EBSPhase::Freeze || Tape.Num() < 2)
+	if (At >= Until || Gs->Phase == EBSPhase::Freeze || Gs->Phase == EBSPhase::Lobby || Tape.Num() < 2)
 	{
 		Stop();
 		return;
 	}
+	for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (!It->IsHidden()) { It->SetActorHiddenInGame(true); Hidden.AddUnique(*It); } }
 	int32 I = 0;
 	while (I + 2 < Tape.Num() && Tape[I + 1].T <= At)
 	{
@@ -348,16 +439,11 @@ void ABSKillCam::Tick(float Dt)
 	const float K = FMath::Clamp((At - A.T) / FMath::Max(B.T - A.T, 0.001f), 0.f, 1.f);
 	for (const FBSMan& M : A.Men)
 	{
-		if (!M.Who.IsValid())
-		{
-			continue;
-		}
-		const FBSMan* N = B.Men.FindByPredicate([&M](const FBSMan& Q) { return Q.Who == M.Who; });
-		TWeakObjectPtr<ABSPuppet>& P = Men.FindOrAdd(M.Who);
+		const FBSMan* N = B.Men.FindByPredicate([&M](const FBSMan& Q) { return Q.Id == M.Id; });
+		TWeakObjectPtr<ABSPuppet>& P = Men.FindOrAdd(M.Id);
 		if (!P.IsValid())
 		{
 			P = GetWorld()->SpawnActor<ABSPuppet>();
-			M.Who->SetActorHiddenInGame(true);
 		}
 		FBSMan Now_ = M;
 		FVector V = FVector::ZeroVector;
@@ -368,7 +454,7 @@ void ABSKillCam::Tick(float Dt)
 			Now_.Look = FQuat::Slerp(M.Look.Quaternion(), N->Look.Quaternion(), K).Rotator();
 			Now_.Shots = K > 0.5f ? N->Shots : M.Shots;
 		}
-		const bool bEyes = M.Who == Star;
+		const bool bEyes = M.Id == StarId;
 		if (bEyes) { Scope = M.Scope; Glare = N ? FMath::Lerp(M.Glare, N->Glare, K) : M.Glare; }
 		P->Set(Now_, V, Dt, bEyes);
 		if (bEyes && Pc->GetViewTarget() != P.Get())

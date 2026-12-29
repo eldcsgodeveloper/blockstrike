@@ -58,6 +58,16 @@ void FBSRivals::Load()
 	}
 	J->TryGetNumberField(TEXT("won"), Won);
 	J->TryGetNumberField(TEXT("lost"), Lost);
+	J->TryGetNumberField(TEXT("season"), Season); Season = FMath::Clamp(Season, 1, 999);
+	J->TryGetNumberField(TEXT("swon"), SWon); SWon = FMath::Clamp(SWon, 0, ToWin - 1);
+	J->TryGetNumberField(TEXT("slost"), SLost); SLost = FMath::Clamp(SLost, 0, ToWin - 1);
+	for (int32 I = 0; I < Num; ++I)
+	{
+		const FString N = Name(I);
+		J->TryGetNumberField(N + TEXT("_fell"), Fell_[I]);
+		J->TryGetNumberField(N + TEXT("_got"), Got[I]);
+		J->TryGetStringField(N + TEXT("_hates"), Hates[I]);
+	}
 	const TSharedPtr<FJsonObject>* All;
 	if (!J->TryGetObjectField(TEXT("maps"), All))
 	{
@@ -99,6 +109,16 @@ void FBSRivals::Save() const
 	const TSharedRef<FJsonObject> J = MakeShared<FJsonObject>(), All = MakeShared<FJsonObject>();
 	J->SetNumberField(TEXT("won"), Won);
 	J->SetNumberField(TEXT("lost"), Lost);
+	J->SetNumberField(TEXT("season"), Season);
+	J->SetNumberField(TEXT("swon"), SWon);
+	J->SetNumberField(TEXT("slost"), SLost);
+	for (int32 I = 0; I < FBSRivals::Num; ++I)
+	{
+		const FString N = Name(I);
+		J->SetNumberField(N + TEXT("_fell"), Fell_[I]);
+		J->SetNumberField(N + TEXT("_got"), Got[I]);
+		J->SetStringField(N + TEXT("_hates"), Hates[I]);
+	}
 	auto Num = [](double V) { return MakeShared<FJsonValueNumber>(FMath::RoundToDouble(V * 100.0) / 100.0); };
 	for (const auto& P : Maps)
 	{
@@ -127,19 +147,49 @@ void FBSRivals::Save() const
 	if (FFileHelper::SaveStringToFile(Text, *New)) { IFileManager::Get().Move(*F, *New, true, true); }
 }
 
-void FBSRivals::SawHold(const FBSMap& M, int32 Site) { if (Site >= 0 && Site < 3) { FMemory& Me = Maps.FindOrAdd(Key(M)); Me.Hold[Site] += 1.f; Me.Hold2[Site] += 1.f; } }
-void FBSRivals::SawHit(const FBSMap& M, int32 Site) { if (Site >= 0 && Site < 2) { FMemory& Me = Maps.FindOrAdd(Key(M)); Me.Hit[Site] += 1.f; Me.Hit2[Site] += 1.f; } }
-void FBSRivals::SawKill(const FBSMap& M, uint8 Team, const FVector& From) { Maps.FindOrAdd(Key(M)).Spots[Team & 1].FindOrAdd(M.Cell(From)) += 1.f; }
-void FBSRivals::SawFell(const FBSMap& M, uint8 Team, const FVector& At) { Maps.FindOrAdd(Key(M)).Fell[Team & 1].FindOrAdd(M.Cell(At)) += 1.f; }
-void FBSRivals::SawDid(const FBSMap& M, uint8 Team, const FVector& At) { Maps.FindOrAdd(Key(M)).Did[Team & 1].FindOrAdd(M.Cell(At)) += 1.f; }
-void FBSRivals::SawNade(const FBSMap& M, int32 Kind, const FVector& At) { if (Kind >= 0 && Kind < 3) { Maps.FindOrAdd(Key(M)).Util[Kind].FindOrAdd(M.Cell(At)) += 1.f; } }
+void FBSRivals::SawDuel(int32 Who, const FString& Person, bool bHeDied)
+{
+	if (Who < 0 || Who >= Num) { return; }
+	++(bHeDied ? Fell_ : Got)[Who];
+	if (bHeDied) { ++Beat[Who].FindOrAdd(Person); }
+}
+
+int32 FBSRivals::EndMatch(bool bPeople)
+{
+	++(bPeople ? Won : Lost);
+	++(bPeople ? SWon : SLost);
+	for (int32 I = 0; I < Num; ++I)
+	{
+		// four times by the same man is something one doesn't forget; an old score is settled by a match without
+		int32 Most = 3;
+		FString Who;
+		for (const auto& P : Beat[I]) { if (P.Value > Most) { Most = P.Value; Who = P.Key; } }
+		Hates[I] = Who;
+		Beat[I].Reset();
+	}
+	if (SWon < ToWin && SLost < ToWin) { return 0; }
+	const int32 R = SWon >= ToWin ? 1 : -1;
+	++Season;
+	SWon = SLost = 0;
+	for (int32 I = 0; I < Num; ++I) { Fell_[I] = Got[I] = 0; }
+	return R;
+}
+
+/** What one round is worth: twice what it was, so that a habit shows after two or three. */
+static constexpr float Take = 2.f;
+void FBSRivals::SawHold(const FBSMap& M, int32 Site) { if (Site >= 0 && Site < 3) { FMemory& Me = Maps.FindOrAdd(Key(M)); Me.Hold[Site] += Take; Me.Hold2[Site] += Take; } }
+void FBSRivals::SawHit(const FBSMap& M, int32 Site) { if (Site >= 0 && Site < 2) { FMemory& Me = Maps.FindOrAdd(Key(M)); Me.Hit[Site] += Take; Me.Hit2[Site] += Take; } }
+void FBSRivals::SawKill(const FBSMap& M, uint8 Team, const FVector& From) { Maps.FindOrAdd(Key(M)).Spots[Team & 1].FindOrAdd(M.Cell(From)) += Take; }
+void FBSRivals::SawFell(const FBSMap& M, uint8 Team, const FVector& At) { Maps.FindOrAdd(Key(M)).Fell[Team & 1].FindOrAdd(M.Cell(At)) += Take; }
+void FBSRivals::SawDid(const FBSMap& M, uint8 Team, const FVector& At) { Maps.FindOrAdd(Key(M)).Did[Team & 1].FindOrAdd(M.Cell(At)) += Take; }
+void FBSRivals::SawNade(const FBSMap& M, int32 Kind, const FVector& At) { if (Kind >= 0 && Kind < 3) { Maps.FindOrAdd(Key(M)).Util[Kind].FindOrAdd(M.Cell(At)) += Take; } }
 void FBSRivals::SawTime(const FBSMap& M, float Seconds)
 {
 	FMemory& Me = Maps.FindOrAdd(Key(M));
 	Me.When[1] = FMath::Min(Me.When[1] + 1.f, 6.f);
 	Me.When[0] += (FMath::Clamp(Seconds, 1.f, 115.f) - Me.When[0]) / Me.When[1];
 }
-void FBSRivals::SawPlan(const FBSMap& M, int32 Site, int32 Way, int32 Tactic, bool bWon) { Maps.FindOrAdd(Key(M)).Plan[((Site & 1) * 12 + (Way & 3) * 3 + FMath::Clamp(Tactic, 0, 2)) * 2 + (bWon ? 0 : 1)] += 1.f; }
+void FBSRivals::SawPlan(const FBSMap& M, int32 Site, int32 Way, int32 Tactic, bool bWon) { Maps.FindOrAdd(Key(M)).Plan[((Site & 1) * 12 + (Way & 3) * 3 + FMath::Clamp(Tactic, 0, 2)) * 2 + (bWon ? 0 : 1)] += Take; }
 
 void FBSRivals::Fade(const FBSMap& M)
 {

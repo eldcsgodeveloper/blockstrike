@@ -60,11 +60,16 @@ private:
 	void Pictures();
 	/** How a match went: where people died, the rounds, and how it ran for everybody. */
 	void Report(const struct FBSReport& R);
+	/** Plays a recorded match. */
+	void Watch(const FString& File, const FString& Map);
 	void Upload();
 	FString FaceWord;
 	const FSlateBrush* MyFace() const;
 	/** Four places for stickers on the chosen gun, and the one being filled, or -1. */
 	W Places();
+	W SpareKey();
+	bool bSure = false;
+	void SkipCase();
 	int32 Place = -1;
 	/** A price or a sum with the ember beside it. */
 	W Money(const FString& Before, int32 Sum, float Size = 20.f);
@@ -122,6 +127,8 @@ private:
 	/** Which page of the settings. */
 	int32 Sub = 0;
 	FString Slot = TEXT("ak"), Case, CaseWas;
+	/** The finish on the case page whose knives are laid out. */
+	FString Fam;
 	bool bMaps = false, bOver = false;
 	/** The side whose knife is being chosen: 0 T, 1 CT. */
 	int32 KnifeSide = 1;

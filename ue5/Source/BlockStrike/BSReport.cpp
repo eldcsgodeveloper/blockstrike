@@ -58,6 +58,9 @@ FString FBSReport::Json() const
 	for (const FDeath& D : Deaths) { B.Add(MakeShared<FJsonValueArray>(FList{ Num(D.X / 10.f), Num(D.Y / 10.f), Num(D.Kx / 10.f), Num(D.Ky / 10.f), Num(D.Team), Num(D.Gun), Num(D.Bits), Num(D.Round), Num(D.T) })); }
 	for (const FMan& M : Men) { C.Add(MakeShared<FJsonValueArray>(FList{ Str(M.Name), Str(M.Pc), Num(M.Team), Num(M.bBot ? 1 : 0), Num(M.Kills), Num(M.Deaths), Num(M.Ping), Num(M.PingMax), Num(M.Fps), Num(M.Low), Num(M.Worst), Num(M.Hitches), Num(M.Stalls), Num(M.Drops), Num(M.Crashes) })); }
 	J->SetArrayField(TEXT("rounds"), A); J->SetArrayField(TEXT("deaths"), B); J->SetArrayField(TEXT("men"), C);
+	FList Nt;
+	for (const FNote& N : Notes) { Nt.Add(MakeShared<FJsonValueArray>(FList{ Str(N.Name), Num(N.Stars), Str(N.Text) })); }
+	J->SetArrayField(TEXT("notes"), Nt);
 	FString Out;
 	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> W = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
 	FJsonSerializer::Serialize(J, W);
@@ -82,6 +85,7 @@ bool FBSReport::Read(const FString& Text)
 	if (J->TryGetArrayField(TEXT("rounds"), L)) { for (const auto& E : *L) { if (Rounds.Num() < 60 && E.IsValid() && E->TryGetArray(Q)) { FTake K{ *Q }; FRound& R = Rounds.AddDefaulted_GetRef(); R.Won = uint8(int32(K.Num()) & 1); R.Why = K.Str(40); R.Secs = float(K.Num()); R.Site = int32(K.Num()); R.Planted = float(K.Num()); } } }
 	if (J->TryGetArrayField(TEXT("deaths"), L)) { for (const auto& E : *L) { if (Deaths.Num() < 600 && E.IsValid() && E->TryGetArray(Q)) { FTake K{ *Q }; FDeath& D = Deaths.AddDefaulted_GetRef(); D.X = float(K.Num()) * 10.f; D.Y = float(K.Num()) * 10.f; D.Kx = float(K.Num()) * 10.f; D.Ky = float(K.Num()) * 10.f; D.Team = uint8(int32(K.Num()) & 1); D.Gun = uint8(FMath::Clamp(int32(K.Num()), 0, 255)); D.Bits = uint8(int32(K.Num()) & 7); D.Round = uint8(FMath::Clamp(int32(K.Num()), 0, 255)); D.T = float(K.Num()); } } }
 	if (J->TryGetArrayField(TEXT("men"), L)) { for (const auto& E : *L) { if (Men.Num() < 24 && E.IsValid() && E->TryGetArray(Q)) { FTake K{ *Q }; FMan& M = Men.AddDefaulted_GetRef(); M.Name = K.Str(24); M.Pc = K.Str(80); M.Team = uint8(int32(K.Num()) & 1); M.bBot = K.Num() > 0.5; M.Kills = int32(K.Num()); M.Deaths = int32(K.Num()); M.Ping = float(K.Num()); M.PingMax = float(K.Num()); M.Fps = float(K.Num()); M.Low = float(K.Num()); M.Worst = float(K.Num()); M.Hitches = int32(K.Num()); M.Stalls = int32(K.Num()); M.Drops = int32(K.Num()); M.Crashes = int32(K.Num()); M.Key = M.Name; } } }
+	if (J->TryGetArrayField(TEXT("notes"), L)) { for (const auto& E : *L) { if (Notes.Num() < 24 && E.IsValid() && E->TryGetArray(Q)) { FTake K{ *Q }; FNote& N = Notes.AddDefaulted_GetRef(); N.Name = K.Str(24); N.Stars = FMath::Clamp(int32(K.Num()), 0, 5); N.Text = K.Str(1200); } } }
 	return !Map.IsEmpty();
 }
 
@@ -103,6 +107,7 @@ FString FBSReport::Words() const
 		if (!M.bBot) { S += FString::Printf(TEXT(", ping %.0f (most %.0f), %.0f fps (slowest 1%% %.0f, worst frame %.0f ms, %d hitches), %d stalls, %d drops, %d crashes, %s"), M.Ping, M.PingMax, M.Fps, M.Low, M.Worst, M.Hitches, M.Stalls, M.Drops, M.Crashes, *M.Pc); }
 		S += TEXT("\n");
 	}
+	for (const FNote& N : Notes) { S += FString::Printf(TEXT("Feedback from %s: %d of 5. %s\n"), *N.Name, N.Stars, *N.Text); }
 	S += TEXT("Deaths (metres x,y < from x,y, side, gun, round, seconds):\n");
 	for (const FDeath& D : Deaths) { S += FString::Printf(TEXT("%.0f,%.0f<%.0f,%.0f %s %s%s r%d %.0f\n"), D.X / 100.f, D.Y / 100.f, D.Kx / 100.f, D.Ky / 100.f, D.Team ? TEXT("CT") : TEXT("T"), D.Gun < BSGuns::Num ? BSGuns::List[D.Gun].Key : TEXT("bomb"), D.Bits & 1 ? TEXT("*") : TEXT(""), D.Round, D.T); }
 	return S;
@@ -205,8 +210,34 @@ void UBSReports::Keep(const FBSReport& R)
 {
 	if (R.Map.IsEmpty()) { return; }
 	All.Add(R);
+	Write(R);
+}
+
+void UBSReports::Rate(const FString& Name, int32 Stars, const FString& Text)
+{
+	if (!All.Num() || FMath::Abs(All.Last().At - FDateTime::UtcNow().ToUnixTimestamp()) > 180) { return; }
+	FBSReport& R = All.Last();
+	FBSReport::FNote* Nt = R.Notes.FindByPredicate([&Name](const FBSReport::FNote& Q) { return Q.Name == Name; });
+	if (!Nt) { Nt = &R.Notes.AddDefaulted_GetRef(); Nt->Name = Name; }
+	if (Stars > 0) { Nt->Stars = FMath::Clamp(Stars, 1, 5); }
+	if (!Text.IsEmpty()) { Nt->Text = (Nt->Text + (Nt->Text.IsEmpty() ? TEXT("") : TEXT(" / ")) + Text).Left(1200); }
+	Write(R);
+}
+
+FString UBSReports::Lately() const
+{
+	FString S;
+	for (const FBSReport& R : All) { if (FDateTime::UtcNow().ToUnixTimestamp() - R.At < 12 * 3600) { S += R.Words() + TEXT("\n"); } }
+	return S;
+}
+
+void UBSReports::Write(const FBSReport& R)
+{
 	const FString Name = FDateTime::FromUnixTimestamp(R.At).ToString(TEXT("%Y%m%d_%H%M%S_")) + FPaths::MakeValidFileName(R.Map) + TEXT(".json");
 	FFileHelper::SaveStringToFile(R.Json(), *(Dir() / Name), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	// on the PC the game is made on, a copy where it can be read and learned from
+	static const FString Home = TEXT("D:/Games/BlockStrikeUE/");
+	if (!BSSave::IsTest() && FPaths::FileExists(Home + TEXT("BlockStrikeUE.uproject"))) { FFileHelper::SaveStringToFile(R.Json(), *(Home + TEXT("Saved/Matches/") + Name), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
 }
 
 const FBSReport* UBSReports::Find(const FString& Map, int64 When) const

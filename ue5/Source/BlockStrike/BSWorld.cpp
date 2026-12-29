@@ -536,7 +536,7 @@ void ABSWorld::Light()
 		D->SetLightSourceAngle(Num(TEXT("sunSize"), 0.6));
 		D->SetVolumetricScatteringIntensity(Num(TEXT("sunFog"), 1.0));
 		// shafts: what shades the sun cuts them out of the haze; the glow of the sun itself runs down past roofs and through gaps
-		if (const float Shaft = Num(TEXT("shaft"), 0.0); Shaft > 0.f)
+		if (const float Shaft = Num(TEXT("shaft"), 0.0); Shaft > 0.f && !As->bComp)
 		{
 			D->SetEnableLightShaftBloom(true);
 			D->SetBloomScale(Shaft);
@@ -572,12 +572,12 @@ void ABSWorld::Light()
 	BS_SET(LocalExposureShadowContrastScale, Num(TEXT("lift"), 0.8));
 	BS_SET(LocalExposureHighlightContrastScale, 0.85f);
 	BS_SET(BloomIntensity, Num(TEXT("bloom"), 0.35));
-	BS_SET(VignetteIntensity, 0.15f);
+	BS_SET(VignetteIntensity, As->bComp ? 0.f : 0.15f);
 	// shade in a sunny street is full of light thrown back by the walls and the ground
 	BS_SET(LumenSkylightLeaking, Num(TEXT("leak"), 0.0));
 	BS_SET(LumenDiffuseColorBoost, Num(TEXT("bounce"), 1.0));
 	BS_SET(MotionBlurAmount, 0.f);
-	BS_SET(FilmGrainIntensity, 0.1f);
+	BS_SET(FilmGrainIntensity, As->bComp ? 0.f : 0.1f);
 	BS_SET(AmbientOcclusionIntensity, 0.45f);
 	BS_SET(WhiteTemp, Num(TEXT("temp"), 6500.0));
 	BS_SET(ColorSaturation, FVector4(1.f, 1.f, 1.f, Num(TEXT("sat"), 0.95)));
@@ -620,7 +620,24 @@ void ABSWorld::Light()
 			C->SetAttenuationRadius(bRoof ? Reach * 1.3f : Reach);
 			C->SetSourceRadius(Num(TEXT("lampSize"), 14.0));
 			C->SetLightColor(Warm);
-			C->SetCastShadows(true);
+			// in daylight, and under a bright moon, nobody sees a lamp's shadows, and they were a fifth of the frame: such a lamp ends where the walls round it are
+			const bool bCheap = As->bComp || SunK >= 1.7f;
+			if (bCheap)
+			{
+				TArray<float> Far;
+				for (int32 K = 0; K < 32; ++K)
+				{
+					const FVector D(FMath::Cos(K * PI / 16.f), FMath::Sin(K * PI / 16.f), 0.f);
+					float S = 100.f;
+					while (S < Reach && Map->At(FVector(At + D * S)) != TEXT('#')) { S += 50.f; }
+					Far.Add(S);
+				}
+				Far.Sort();
+				C->SetAttenuationRadius(FMath::Clamp(Far[24] + 120.f, 350.f, C->AttenuationRadius));
+				C->bAllowMegaLights = false;
+				C->SetIntensity(C->Intensity * 0.7f); // nothing stands in its way any more
+			}
+			C->SetCastShadows(!bCheap);
 			C->SetVolumetricScatteringIntensity(Num(TEXT("lampFog"), 1.2));
 			C->RegisterComponent();
 			LampLights.Add(C);
