@@ -1,4 +1,5 @@
 #include "BSDemo.h"
+#include "BSPlays.h"
 #include "BSAssets.h"
 #include "BSCharacter.h"
 #include "BSFx.h"
@@ -292,6 +293,7 @@ void FBSScribe::Close(const UObject* Context)
 			R.Save();
 		}
 	}
+	if (K->Men.ContainsByPredicate([](const FBSDemo::FMan& Q) { return !Q.bBot; })) { FBSPlays::Learn(*K); }
 	const FString Name = FString::Printf(TEXT("%lld_%s.tape"), K->At, *K->Map), To = FBSDemo::Dir();
 	const bool bCopy = !BSSave::IsTest() && FPaths::FileExists(TEXT("D:/Games/BlockStrikeUE/BlockStrikeUE.uproject"));
 	Async(EAsyncExecution::ThreadPool, [K, To, Name, bCopy]()

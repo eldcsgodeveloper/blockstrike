@@ -7,6 +7,7 @@
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "BSCamp.h"
 #include "BSMarket.h"
 #include "BSProfile.h"
 #include "BSRivals.h"
@@ -113,6 +114,12 @@ public:
 	/** This match counts for everyone's rank. */
 	UPROPERTY(Replicated) bool bRanked = false;
 	UPROPERTY(Replicated) bool bRivals = false;
+	/** The campaign: which mission, 255 is none; and the one the host has picked in the lobby. */
+	UPROPERTY(Replicated) uint8 Mission = 255;
+	UPROPERTY(Replicated) uint8 PlanMission = 0;
+	const FBSMission* Camp() const { return Mission < BSCamp::Num ? &BSCamp::Mission(Mission) : nullptr; }
+	/** The rifle this match allows him. */
+	int32 Allowed(int32 Gun) const;
 	/** Scars: everything this match has broken so far, in order. Whoever joins late gets the whole list. */
 	UPROPERTY(Replicated) TArray<uint16> Gone;
 	/** Until when a rifle can be picked, on the host's clock. */
@@ -152,7 +159,7 @@ public:
 	void Call(uint8 Team, const FVector& At);
 	void TakeBot(ABSPlayerController* Who, ABSCharacter* Bot);
 	/** The lobby: the host chooses, everybody says he is ready, and only then does the match begin. */
-	void Plan(const FString& InMap, int32 InMode, int32 InLevel);
+	void Plan(const FString& InMap, int32 InMode, int32 InLevel, int32 InMission);
 	virtual void PostLogin(APlayerController* New) override;
 	bool IsLobby() const { return bLobby; }
 
@@ -165,6 +172,13 @@ public:
 	int32 Level = 1; // how good the bots are: 0 easy, 1 normal, 2 hard
 	/** The same without steps, a little past hard at the top. Ranked matches set it from the host's rating. */
 	float Skill = 1.f;
+	/** Where Skill began: in a casual match it moves a little with how the people are doing. */
+	float SkillFrom = 1.f;
+	int32 SumKills = 0, SumDeaths = 0;
+	void Pace();
+	/** Real players' rounds in use this round, and how often one was, for the tests. */
+	TSet<int32> Taken;
+	int32 Copied = 0, Prowls = 0;
 	/** What the other side is worth when ratings are worked out. */
 	int32 Rating = 1050;
 	/** This round's plan: the site the attackers go for, and which way. */
@@ -217,11 +231,31 @@ public:
 	/** The test match: today's bots against the ones before. Kills and rounds of each. */
 	int32 Duel[2] = { 0, 0 }, DuelR[2] = { 0, 0 };
 	int32 PostOf(int32 Number);
+	/** The campaign: the mission being played, or none. */
+	const FBSMission* Camp = nullptr;
+	int32 CampN = -1;
+	/** For the fast test: rounds won by the people's side, and by the others; and how they ended. */
+	int32 CampR[2] = { 0, 0 };
+	TMap<FString, int32> CampWhy;
+	/** This bot is the captain a mission is about. */
+	bool IsBoss(const class ABSBot* B) const { return Camp && Camp->Kind == FBSMission::Hunt && B && B == Boss.Get(); }
 	/** Only one bot goes for the wires. */
 	TWeakObjectPtr<ABSCharacter> Defuser;
 
 private:
 	int32 PerSide = 5;
+	/** How many belong on this side. */
+	int32 Places(uint8 Team) const { return !Camp ? PerSide : Team == Home ? Camp->Mates : Camp->Foes; }
+	TWeakObjectPtr<class ABSBot> Boss;
+	/** Last stand: the ones who are still on their way, and when the next come. */
+	TArray<TWeakObjectPtr<class ABSBot>> Later;
+	int32 Came = 0, MayCome = 0;
+	float NextCome = 0.f;
+	void Come();
+	/** A spot on this round's site for the side that is already there. */
+	bool OnSite(uint8 Team, FTransform& Out) const;
+	void Speak(const TCHAR* Text);
+	void AfterMission(bool bWon);
 	FString MapId;
 	void SetUp(const FString& Options);
 	void Tell();
@@ -293,8 +327,13 @@ public:
 	/** In a test match one side plays as bots did before 1.11. */
 	bool bOld = false, bSorted = false;
 	/** What he can do, switched one by one in a test match. */
-	enum { Hand = 1, Hides = 2, Joins = 4, Ways = 8, Eyes = 16, Mind = 32 };
-	int32 Brain = 63;
+	enum { Hand = 1, Hides = 2, Joins = 4, Ways = 8, Eyes = 16, Mind = 32, Aims = 64, Copies = 128, Roams = 256 };
+	int32 Brain = 511;
+	/** What sort of player he is, the same all match: first in, long gun, heads only, stays put, or a bit of everything. */
+	enum { Even, Entry, Sniper, Tapper, Anchor, Kinds };
+	int32 Style = Even;
+	/** Never better than this, whatever the match is: the people's own men in a campaign. */
+	float Cap = 9.f;
 	bool Can(int32 What) const { return (Brain & What) != 0; }
 	/** Which of the named three this is, or -1. */
 	int32 Rival = -1;
@@ -338,6 +377,15 @@ private:
 	int32 Post(const TArray<FVector>& At, const ABSGameMode* Gm, uint8 Team);
 	/** Into the fight a mate is in, from another side. */
 	bool Assist(ABSCharacter* Me, ABSGameMode* Gm, const FVector& At);
+	void Copy(ABSGameMode* Gm, uint8 Team);
+	bool Follow(ABSCharacter* Me, ABSGameMode* Gm);
+	void Prowl(ABSCharacter* Me, ABSGameMode* Gm);
+	/** A real player's round: what is left of his way, where it ends, and how long to stay there. */
+	TArray<FVector> Script, Lately;
+	FVector ScriptAt = FVector::ZeroVector;
+	float ScriptYaw = 0.f, ScriptHold = 0.f, RestAt = 0.f, GoalBy = 0.f, LatelyT = -99.f;
+	int32 Fired = -1;
+	TWeakObjectPtr<ABSCharacter> Lost;
 	/** Out of a man's sight, to reload or because he is losing. */
 	bool Cover(ABSCharacter* Me, ABSGameMode* Gm, const ABSCharacter* From);
 	FVector HoldAt = FVector::ZeroVector, Peep = FVector::ZeroVector, CoverAt = FVector::ZeroVector;

@@ -127,6 +127,9 @@ public:
 	bool Redeem(const FString& Code);
 	void Count(const FString& Challenge, int32 N = 1);
 	int32 Done(const FBSChallenge& C) const;
+	/** The campaign: how well mission I went, 0 to 3. */
+	int32 Stars(int32 I) const { const int32* V = Counts.Find(FString::Printf(TEXT("cm%d"), I)); return V ? *V : 0; }
+	bool MayPlay(int32 I) const { return I <= 0 || Stars(I - 1) > 0; }
 	void EndMatch(bool bWon, int32 Theirs, float Margin, bool bRanked);
 	void Note(const FBSLog& L);
 	void Run(const FBSRun& R);

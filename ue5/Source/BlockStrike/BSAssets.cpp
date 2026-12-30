@@ -1,4 +1,5 @@
 #include "BSAssets.h"
+#include "BSCamp.h"
 #include "GameFramework/GameUserSettings.h"
 #include "BSFace.h"
 #include "BSGame.h"
@@ -59,7 +60,9 @@ void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 	GConfig->GetString(TEXT("BlockStrike"), TEXT("Map"), MapId, BSSave::Ini());
 	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Mode"), PlayMode, BSSave::Ini());
 	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Level"), Level, BSSave::Ini());
-	PlayMode = FMath::Clamp(PlayMode, 0, 4);
+	PlayMode = FMath::Clamp(PlayMode, 0, 5);
+	GConfig->GetInt(TEXT("BlockStrike"), TEXT("Mission"), Mission, BSSave::Ini());
+	Mission = FMath::Clamp(Mission, 0, BSCamp::Num - 1);
 	FString When;
 	if (!BSSave::IsTest() && GConfig->GetString(TEXT("BlockStrike"), TEXT("BackAt"), When, BSSave::Ini()) && FDateTime::UtcNow().ToUnixTimestamp() - FCString::Atoi64(*When) < 50 * 60)
 	{
@@ -80,6 +83,7 @@ void UBSAssets::Initialize(FSubsystemCollectionBase& Collection)
 
 FString UBSAssets::Options(int32 Mmr) const
 {
+	if (PlayMode == Campaign) { return FString::Printf(TEXT("bsmap=%s?bsmode=camp?bsmission=%d?bsease=%d"), BSCamp::Mission(Mission).Map, Mission, Ease); }
 	return TEXT("bsmap=") + (PlayMode == House ? FString(TEXT("killhouse")) : MapId) + (PlayMode == Deathmatch ? FString(TEXT("?bsmode=dm")) : PlayMode == Rivals ? FString(TEXT("?bsmode=rivals")) : PlayMode == Ranked ? FString::Printf(TEXT("?bsrank=%d"), Mmr) : FString()) + FString::Printf(TEXT("?bslevel=%d"), Level);
 }
 

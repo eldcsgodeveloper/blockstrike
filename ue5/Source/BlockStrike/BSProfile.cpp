@@ -609,7 +609,7 @@ bool UBSProfile::Read(const FString& Path, bool bMore)
 		if (Name.IsEmpty()) { Name = O->Name; }
 		for (const FBSOwned& I : O->Items) { if (!Items.ContainsByPredicate([&I](const FBSOwned& Q) { return Q.Uid == I.Uid; })) { Items.Add(I); } }
 		for (const auto& E : O->Equipped) { if (!Equipped.Contains(E.Key)) { Equipped.Add(E.Key, E.Value); } }
-		for (const auto& E : O->Counts) { int32& V = Counts.FindOrAdd(E.Key); V = E.Key == TEXT("khw") ? FMath::Max(V, E.Value) : V + E.Value; }
+		for (const auto& E : O->Counts) { int32& V = Counts.FindOrAdd(E.Key); V = E.Key == TEXT("khw") || E.Key.StartsWith(TEXT("cm")) ? FMath::Max(V, E.Value) : V + E.Value; }
 		Log.Append(O->Log); Log.StableSort([](const FBSLog& A, const FBSLog& B) { return A.When > B.When; });
 		Runs.Append(O->Runs); Runs.StableSort([](const FBSRun& A, const FBSRun& B) { return A.Wave != B.Wave ? A.Wave > B.Wave : A.Kills > B.Kills; });
 		Receipts.Append(O->Receipts);

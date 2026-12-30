@@ -1035,7 +1035,7 @@ void ABSHUD::Scores(float Top_, float Al)
 	Ramp(X, Y, Wb, H, Hx(0x0b0c0a, 0.94f * Al), Hx(0x0b0c0a, 0.87f * Al), false);
 	DrawRect(A_(Gold, Al), X, Y, Wb, 2.f * U);
 	const FBSMap::FEntry* M = FBSMap::Find(Gs->MapId);
-	Text(Gs->Mode == EBSMode::Bomb ? (Gs->bRanked ? TEXT("RANKED") : TEXT("BOMB DEFUSAL")) : bKill ? TEXT("KILL HOUSE") : bOne ? TEXT("DEATHMATCH") : TEXT("TEAM MATCH"), X + 24.f * U, Y + 15.f * U, A_(Ink, Al), Get(22.f * U, C6, 200));
+	Text(Gs->Mode == EBSMode::Bomb ? (Gs->bRanked ? TEXT("RANKED") : Gs->Camp() ? Gs->Camp()->Name() : TEXT("BOMB DEFUSAL")) : bKill ? TEXT("KILL HOUSE") : bOne ? TEXT("DEATHMATCH") : TEXT("TEAM MATCH"), X + 24.f * U, Y + 15.f * U, A_(Ink, Al), Get(22.f * U, C6, 200));
 	FString Say_ = M ? FString(M->Name) : FString();
 	if (const UBSOnline* On = UBSOnline::Get(this); On && !On->Code.IsEmpty()) { Say_ = FString(TEXT("Code ")) + On->Code + TEXT("     ") + Say_; }
 	Text(Say_, X + Wb - 24.f * U, Y + 18.f * U, A_(Dim, Al), Get(17.f * U, C5, 60), 2);

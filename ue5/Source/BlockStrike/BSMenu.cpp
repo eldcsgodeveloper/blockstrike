@@ -513,6 +513,7 @@ void SBSMenu::Construct(const FArguments& Args)
 		As->MapId = TEXT("dunes");
 	}
 	if (As && !bIn && As->PlayMode == UBSAssets::Ranked && !FBSMap::IsRanked(As->MapId)) { As->MapId = TEXT("dunes"); }
+	if (As && !bIn && !As->bLobby && As->PlayMode == UBSAssets::Campaign) { As->MapId = BSCamp::Mission(As->Mission).Map; }
 	Sub = As ? As->MenuSub : 0;
 	Tab = bIn ? int32(Settings) : As ? As->MenuTab : int32(Play);
 
@@ -873,25 +874,30 @@ SBSMenu::W SBSMenu::PagePlay()
 	auto Mode = [&Modes](const TCHAR* Name, const FString& What, int32 Id) { SBSModes::FMode M; M.Name = Name; M.What = What; M.Id = Id; Modes.Add(M); };
 	Mode(TEXT("RANKED"), TEXT("4v4, first to 8"), UBSAssets::Ranked);
 	Mode(TEXT("CASUAL"), TEXT("4v4, not rated"), UBSAssets::Casual);
+	const UBSProfile* Mine = UBSProfile::Get(Owner.Get());
+	int32 Beaten = 0;
+	for (int32 I = 0; I < BSCamp::Num; ++I) { Beaten += Mine && Mine->Stars(I) > 0 ? 1 : 0; }
+	Mode(TEXT("CAMPAIGN"), FString::Printf(TEXT("%d of %d"), Beaten, BSCamp::Num), UBSAssets::Campaign);
 	Mode(TEXT("RIVALS"), Told, UBSAssets::Rivals);
 	Mode(TEXT("KILL HOUSE"), TEXT("Co-op waves"), UBSAssets::House);
 	Mode(TEXT("DEATHMATCH"), TEXT("5 minutes"), UBSAssets::Deathmatch);
-	const bool bHouse = As && As->PlayMode == UBSAssets::House;
+	const bool bHouse = As && As->PlayMode == UBSAssets::House, bCamp = As && As->PlayMode == UBSAssets::Campaign, bFixed = bHouse || bCamp;
 	const FBSMap::FEntry* M = As ? FBSMap::Find(bHouse ? FString(TEXT("killhouse")) : As->MapId) : nullptr;
 	const FSlateBrush* Pic = Picture(TEXT("map_") + (bHouse ? FString(TEXT("killhouse")) : As ? As->MapId : FString()));
-	const FString Spot = M ? FString(M->Name) : FString();
+	const FString Spot = bCamp ? FString(BSCamp::Mission(As->Mission).Name()) : M ? FString(M->Name) : FString(), Where = bCamp && M ? FString(M->Name) : FString();
 	TSharedRef<SVerticalBox> Right = SNew(SVerticalBox);
 	Right->AddSlot().AutoHeight()
 	[
 		SNew(SBox).WidthOverride(Wide).HeightOverride(248.f).Clipping(EWidgetClipping::ClipToBounds)
 		[
-			SNew(SBSPress).Hot(FLinearColor::Transparent).Do([this, bHouse]() { if (!bHouse && !Guest()) { Click(); bMaps = !bMaps; } })
-			.Back([Pic, bHouse](FBSPen& P, float Heat) { const float K = 1.f + (bHouse ? 0.f : 0.05f * Heat); P.Pic(Pic, P.S.X * (1.f - K) * 0.5f, P.S.Y * (1.f - K) * 0.5f, P.S.X * K, P.S.Y * K); P.Next(); P.Ramp(0.f, P.S.Y * 0.45f, P.S.X, P.S.Y * 0.55f, BSHex(0x050607, 0.f), BSHex(0x050607, 0.86f), false); })
-			.Front([bHouse, Spot](FBSPen& P, float Heat)
+			SNew(SBSPress).Hot(FLinearColor::Transparent).Do([this, bFixed]() { if (!bFixed && !Guest()) { Click(); bMaps = !bMaps; } })
+			.Back([Pic, bFixed](FBSPen& P, float Heat) { const float K = 1.f + (bFixed ? 0.f : 0.05f * Heat); P.Pic(Pic, P.S.X * (1.f - K) * 0.5f, P.S.Y * (1.f - K) * 0.5f, P.S.X * K, P.S.Y * K); P.Next(); P.Ramp(0.f, P.S.Y * 0.45f, P.S.X, P.S.Y * 0.55f, BSHex(0x050607, 0.f), BSHex(0x050607, 0.86f), false); })
+			.Front([bFixed, Spot, Where](FBSPen& P, float Heat)
 			{
+				if (!Where.IsEmpty()) { P.Say(Where, P.S.X - 20.f, P.S.Y - 40.f, Get(20.f, C5, 30), BSHex(0xd9d5c8), 2); }
 				P.Say(Spot.ToUpper(), 20.f, P.S.Y - 50.f, Get(32.f, C7, 40), Bright);
 				P.Frame(0.f, 0.f, P.S.X, P.S.Y, 1.f, BSHex(0xe3dfd3, 0.16f));
-				if (!bHouse)
+				if (!bFixed)
 				{
 					// four small squares: there are more
 					for (int32 I = 0; I < 4; ++I) { P.Box(P.S.X - 40.f + (I % 2) * 11.f, P.S.Y - 41.f + (I / 2) * 11.f, 8.f, 8.f, BSMix(BSHex(0xd9d5c8), SandHot, Heat)); }
@@ -902,7 +908,7 @@ SBSMenu::W SBSMenu::PagePlay()
 			[SNew(SSpacer)]
 		]
 	];
-	if (As && As->PlayMode != UBSAssets::Ranked && As->PlayMode != UBSAssets::Rivals)
+	if (As && As->PlayMode != UBSAssets::Ranked && As->PlayMode != UBSAssets::Rivals && !bCamp)
 	{
 		TSharedRef<SHorizontalBox> Bots = SNew(SHorizontalBox);
 		static const TCHAR* Names[] = { TEXT("EASY BOTS"), TEXT("NORMAL"), TEXT("HARD") };
@@ -951,6 +957,54 @@ SBSMenu::W SBSMenu::PagePlay()
 			})]
 		];
 	}
+	if (bCamp)
+	{
+		// five squads, three missions each: what is won is lit, what can't be played yet is dark
+		TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+		for (int32 Q = 0; Q < BSCamp::Squads; ++Q)
+		{
+			const FBSSquad& Sq = BSCamp::Squad(Q);
+			const FLinearColor Col = BSHex(Sq.Colour);
+			const bool bOpen = Mine && Mine->MayPlay(Q * BSCamp::Each);
+			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(18.f, 0.f, 0.f, 0.f)[Say(Sq.Name, Get(18.f, C6, 60), bOpen ? Col : BSHex(0x6d6b62))];
+			for (int32 I = 0; I < BSCamp::Each; ++I)
+			{
+				const int32 N = Q * BSCamp::Each + I, St = Mine ? Mine->Stars(N) : 0;
+				const bool bMay = Mine && Mine->MayPlay(N);
+				const FBSMap::FEntry* E = FBSMap::Find(BSCamp::Mission(N).Map);
+				const FSlateBrush* Shot = Picture(TEXT("map_") + FString(BSCamp::Mission(N).Map));
+				Row->AddSlot().AutoWidth().Padding(3.f)
+				[
+					SNew(SBox).WidthOverride(84.f).HeightOverride(42.f).ToolTipText(FText::FromString(E && bMay ? FString(E->Name) : FString()))
+					[
+						SNew(SBSPress).Hot(FLinearColor::Transparent).Do([this, N, bMay]()
+						{
+							UBSAssets* X = UBSAssets::Get(Owner.Get());
+							if (!X || !bMay || Guest() || X->Mission == N) { return; }
+							Click();
+							X->Mission = N;
+							X->Ease = 0;
+							X->MapId = BSCamp::Mission(N).Map;
+							Owner->ShowMap();
+							Go(Play);
+						})
+						.Back([Shot, bMay](FBSPen& P, float Heat) { const float V = bMay ? 0.62f + 0.4f * Heat : 0.12f; P.Box(0.f, 0.f, P.S.X, P.S.Y, BSHex(0x15171a)); P.Next(); P.Pic(Shot, 0.f, 0.f, P.S.X, P.S.Y, FLinearColor(V, V, V, 1.f)); })
+						.Front([this, N, St, bMay, Col](FBSPen& P, float)
+						{
+							const UBSAssets* X = UBSAssets::Get(Owner.Get());
+							if (bMay) { for (int32 K = 0; K < 3; ++K) { P.Box(8.f + K * 24.f, P.S.Y - 9.f, 20.f, 4.f, K < St ? SandHot : BSHex(0x0a0b0c, 0.75f)); } }
+							P.Next();
+							P.Frame(0.f, 0.f, P.S.X, P.S.Y, X && X->Mission == N ? 2.f : 1.f, X && X->Mission == N ? Bright : St ? BSFade(Col, 0.8f) : BSHex(0xe3dfd3, 0.12f));
+						})
+						[SNew(SSpacer)]
+					]
+				];
+			}
+			Rows->AddSlot().AutoHeight()[Row];
+		}
+		Right->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[SNew(SBox).WidthOverride(Wide)[SNew(SBorder).BorderImage(White()).BorderBackgroundColor(Glass).Padding(FMargin(0.f, 5.f, 6.f, 5.f))[Rows]]];
+	}
 	const bool bLob = As && As->bLobby;
 	auto Set = [this]() { const ABSPlayerState* S = Owner.IsValid() ? Owner->GetPlayerState<ABSPlayerState>() : nullptr; return S && S->bReady; };
 	if (bLob) { Right->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[SNew(SBox).WidthOverride(Wide)[People()]]; }
@@ -986,6 +1040,7 @@ SBSMenu::W SBSMenu::PagePlay()
 				if (!X || X->PlayMode == Id || Guest()) { return; }
 				Click(TEXT("ui_switch"));
 				X->PlayMode = Id;
+				if (Id == UBSAssets::Campaign) { X->MapId = BSCamp::Mission(X->Mission).Map; Owner->ShowMap(); }
 				if (Id == UBSAssets::Ranked && !FBSMap::IsRanked(X->MapId)) { X->MapId = TEXT("dunes"); Owner->ShowMap(); }
 				if (Id == UBSAssets::Rivals && X->MapId == TEXT("duel")) { X->MapId = TEXT("dunes"); Owner->ShowMap(); }
 				if (X->bLobby) { Owner->ShowMap(); }
@@ -1928,6 +1983,7 @@ void SBSMenu::Test(const FString& What)
 	else if (Kind == TEXT("set")) { Sub = FCString::Atoi(*Id); Go(Settings); }
 	else if (Kind == TEXT("maps")) { Go(Play); bMaps = true; }
 	else if (Kind == TEXT("ranked")) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = UBSAssets::Ranked; } Go(Play); bMaps = true; }
+	else if (Kind == TEXT("campaign")) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = UBSAssets::Campaign; X->Mission = 7; X->MapId = BSCamp::Mission(7).Map; Owner->ShowMap(); } Go(Play); bMaps = false; }
 	else if (Kind == TEXT("rivals")) { if (UBSAssets* X = UBSAssets::Get(Owner.Get())) { X->PlayMode = UBSAssets::Rivals; } Go(Play); bMaps = false; }
 	else if (Kind == TEXT("slot")) { Slot = Id; Go(Loadout); }
 	else if (Kind == TEXT("place")) { Slot = Id; Place = 1; Go(Loadout); }
@@ -3064,6 +3120,7 @@ void SBSMenu::Start(bool bHost)
 			X->LastProblem.Empty();
 			GConfig->SetString(TEXT("BlockStrike"), TEXT("Map"), *X->MapId, BSSave::Ini());
 			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Mode"), X->PlayMode, BSSave::Ini());
+			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Mission"), X->Mission, BSSave::Ini());
 			GConfig->SetInt(TEXT("BlockStrike"), TEXT("Level"), X->Level, BSSave::Ini());
 			GConfig->Flush(false, BSSave::Ini());
 const UBSProfile* P = UBSProfile::Get(Who.Get());

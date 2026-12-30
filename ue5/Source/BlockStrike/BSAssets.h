@@ -98,7 +98,9 @@ public:
 	int32 DuelOf = 63;
 	bool bRivalTest = false;
 	/** What the menu starts: ranked, casual, deathmatch, Kill House. */
-	enum EPlay { Ranked, Casual, Deathmatch, House, Rivals };
+	enum EPlay { Ranked, Casual, Deathmatch, House, Rivals, Campaign };
+	/** The mission picked in the campaign, and how much easier it has become after failing it. */
+	int32 Mission = 0, Ease = 0;
 	int32 PlayMode = Ranked;
 	FBSCross Cross;
 	/** Loudness of each kind of sound: weapons, footsteps, bomb and grenades, hits, music, menu. */

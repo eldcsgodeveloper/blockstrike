@@ -195,3 +195,18 @@ Notes from the first builds:
 - Kill cam (`BSKillCam`, 1.15.2): the tape is written 60 times a second (the match file still 20). `Plan` picks the last three kills, `Rate` is the slow motion, `BSGlide` lays a line through the tape round each moment so hand and network steps don't shake the view. Falls are recorded bones (`FBSPose`), shown by a poseable mesh (`ABSPuppet::Lie`). While it plays the actor ticks in `TG_PrePhysics`: the camera is worked out before `TG_PostUpdateWork`, and moving men later puts the gun a frame behind the view. Slow motion also goes to `ABSFx::Slow` and `UBSAssets::Tempo`. Space skips (`ServerSkip`): the next round starts once everybody has. The soak tour (`+`) films the last kill as `kc_*.png`.
 - Head shots (`tools/dinklab.py`, 1.15.3): `body_head` is the knock of a helmet, `body_crunch` the same with the skull under it for one that kills, played at once on the shooter's PC if the shot is enough; `Crunched` keeps the host's answer from playing it twice. They live at 2-7 kHz, where a rifle leaves room, and the own rifle steps back a little on a head.
 - Loudness is measured, not guessed: tour stop `dunes:ear` records what comes out of the speakers to `Saved/ear.wav` (rifle, rifle with each hit, steps from behind at 5 to 20 m). A flat sound (`PlaySound2D`) never gets louder than 1, so `UBSAssets::Play` stacks it. `Limit` puts a limiter on everything. An enemy's steps are louder than a friend's, and `HushUntil` turns the wind down while one runs close.
+
+## Bots that play like people (1.16.0)
+
+- `BSPlays`: real players' rounds. `Content/Data/plays.json` ships 100 of them with 242 angles, made from match tapes by `tools/plays.py`; whatever is played on this PC is added to `Plays.json` in the save folder (`FBSScribe::Close`). A bot takes one (`Copy`), walks it, holds where the player held (`Follow`) and then carries on with his normal job. Modes without sites use the angles (`Prowl`).
+- `Sharp_` in `BSBot.cpp` holds what each level can do, `Grade` picks between them. Normal is meant to be a match for a decent player: bots one to one with the old ones were beaten two to one by people. Each bot also has a `Style` (first in, long gun, heads only, stays put, all-round).
+- `Pace`: in casual matches the level drifts between rounds with how the people are doing. Ranked and the campaign never drift.
+- `<map>:duel<n>+`: today's bots against the ones before. n is a sum of what the new ones may use (511 everything, 64 aim, 128 copied rounds, 256 roaming), plus 1024 for normal instead of hard; 1087 is old against old, a check on the test itself.
+
+## Campaign (1.16.0)
+
+- `BSCamp` is the whole list: fifteen missions, five squads. A mission is a map, a kind (`Attack`, `Defend`, `Retake`, `Hold`, `Hunt`, `Stand`), men on each side, a skill, and a rule (`Pistols`, `Snipers`). People are all on side `Home`; first to `Need` rounds, no change of sides.
+- `Retake` and `Hold` start with the bomb down (`Down`), and whoever is already there starts on the site (`OnSite`). `Hunt` ends the round when the captain (`Boss`) falls. `Stand` lets the squad in a few at a time (`Later`, `Come`).
+- The people's own bots never get better than `Cap`. Each defeat in a row makes the squad a little weaker (`?bsease=`), up to four times.
+- What was won is in `Counts` as `cm<mission>` (1 to 3, by rounds lost). All three of a squad give its finish (`cp_*` in `skins.json`, rarity `ch`: can't be sold).
+- `<any map>:fast<mission>+` plays a mission with bots only at ten times speed and logs `MISSION ...` with how the rounds ended. Run all fifteen after touching bots or missions. `:camp<mission>+` is the same at three times speed with pictures.
