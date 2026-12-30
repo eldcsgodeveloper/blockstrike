@@ -20,6 +20,8 @@
 #include "PSOPrecacheComponent.h"
 #include "Misc/App.h"
 #include "AudioDevice.h"
+#include "AudioMixerBlueprintLibrary.h"
+#include "SubmixEffects/AudioMixerSubmixEffectDynamicsProcessor.h"
 #include "Engine/Texture2D.h"
 #include "Styling/SlateBrush.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -296,7 +298,8 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 	const float Pitch = FMath::FRandRange(0.97f, 1.03f) * Tempo;
 	if (bFlat)
 	{
-		UGameplayStatics::PlaySound2D(Context, S, Volume, Pitch);
+		// a flat sound never gets louder than itself (measured with the :ear tour), so the rest is played on top of it
+		for (float Left = Volume; Left > 0.01f; Left -= 1.f) { UGameplayStatics::PlaySound2D(Context, S, FMath::Min(Left, 1.f), Pitch); }
 		return;
 	}
 	// what has no straight way to the ear is heard from the corner it comes round, not through the wall
@@ -317,10 +320,10 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 		At->Attenuation.DistanceAlgorithm = bStep ? EAttenuationDistanceModel::Custom : EAttenuationDistanceModel::NaturalSound;
 		if (bStep)
 		{
-			// loud and clear up close, half as loud at a third of the way, and then a long quiet end
+			// loud all the way across a street, then down quickly: whoever is close enough to matter is heard
 			FRichCurve* Cv = At->Attenuation.CustomAttenuationCurve.GetRichCurve();
 			Cv->Reset();
-			for (const FVector2f& P : { FVector2f(0.f, 1.f), FVector2f(0.12f, 0.78f), FVector2f(0.33f, 0.47f), FVector2f(0.6f, 0.23f), FVector2f(0.85f, 0.08f), FVector2f(1.f, 0.f) }) { Cv->SetKeyInterpMode(Cv->AddKey(P.X, P.Y), RCIM_Linear); }
+			for (const FVector2f& P : { FVector2f(0.f, 1.f), FVector2f(0.12f, 0.94f), FVector2f(0.33f, 0.74f), FVector2f(0.6f, 0.42f), FVector2f(0.85f, 0.15f), FVector2f(1.f, 0.f) }) { Cv->SetKeyInterpMode(Cv->AddKey(P.X, P.Y), RCIM_Linear); }
 		}
 		At->Attenuation.AttenuationShapeExtents = FVector(250.f, 0.f, 0.f);
 		At->Attenuation.FalloffDistance = Radius;
@@ -328,8 +331,8 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 		At->Attenuation.bEnableOcclusion = !bRound;
 		At->Attenuation.OcclusionTraceChannel = ECC_Visibility;
 		At->Attenuation.bUseComplexCollisionForOcclusion = true;
-		At->Attenuation.OcclusionLowPassFilterFrequency = bStep ? 3800.f : Radius < 3000.f ? 1700.f : 1150.f;
-		At->Attenuation.OcclusionVolumeAttenuation = bStep ? 0.72f : Radius < 3000.f ? 0.78f : 0.66f;
+		At->Attenuation.OcclusionLowPassFilterFrequency = bStep ? 5200.f : Radius < 3000.f ? 1700.f : 1150.f;
+		At->Attenuation.OcclusionVolumeAttenuation = bStep ? 0.82f : Radius < 3000.f ? 0.78f : 0.66f;
 		At->Attenuation.OcclusionInterpolationTime = 0.12f;
 		// the air takes the high tones over a distance
 		At->Attenuation.bAttenuateWithLPF = true;
@@ -348,7 +351,7 @@ void UBSAssets::Play(const UObject* Context, const FString& Name, const FVector&
 		const float Back = FMath::Clamp(-float(To.GetSafeNormal2D() | Pc->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D()), 0.f, 1.f), Floor = FMath::Clamp((FMath::Abs(float(To.Z) + 80.f) - 180.f) / 200.f, 0.f, 1.f);
 		if (bRound || (To.Size() > 150.f && (Back > 0.25f || Floor > 0.f)))
 		{
-			const float Shell = FMath::Lerp(15000.f, 5200.f, FMath::Max(FMath::Square(Back), Floor));
+			const float Shell = FMath::Lerp(15000.f, bStep && Floor < 0.3f ? 9500.f : 5200.f, FMath::Max(FMath::Square(Back), Floor));
 			C->SetLowPassFilterEnabled(true);
 			C->SetLowPassFilterFrequency(bRound ? FMath::Min(Shell, FMath::Lerp(8500.f, 2200.f, FMath::Sqrt(Dull))) : Shell);
 		}
@@ -621,6 +624,27 @@ const FSlateBrush* UBSAssets::Picture(const FString& Name)
 	}
 	Pictures.Add(Name, B);
 	return B.Get();
+}
+
+void UBSAssets::Limit(const UObject* Context)
+{
+	if (!Top)
+	{
+		Top = NewObject<USubmixEffectDynamicsProcessorPreset>(this);
+		FSubmixEffectDynamicsProcessorSettings S;
+		S.DynamicsProcessorType = ESubmixEffectDynamicsProcessorType::Limiter;
+		S.PeakMode = ESubmixEffectDynamicsPeakMode::Peak;
+		S.LinkMode = ESubmixEffectDynamicsChannelLinkMode::Peak;
+		S.ThresholdDb = -4.f;
+		S.KneeBandwidthDb = 4.f;
+		S.LookAheadMsec = 3.f;
+		S.AttackTimeMsec = 0.5f;
+		S.ReleaseTimeMsec = 60.f;
+		S.bAnalogMode = false;
+		Top->SetSettings(S);
+	}
+	UAudioMixerBlueprintLibrary::RemoveMasterSubmixEffect(Context, Top);
+	UAudioMixerBlueprintLibrary::AddMasterSubmixEffect(Context, Top);
 }
 
 void UBSAssets::SetVolume(float V)

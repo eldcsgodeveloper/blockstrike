@@ -71,6 +71,11 @@ public:
 
 	/** Lower than 1: everything sounds slowed down. */
 	static inline float Tempo = 1.f;
+	/** Until when the wind and the machines hold their breath, because an enemy is running close by. */
+	double HushUntil = 0.0;
+	/** Nothing is ever cut off flat at the top, however much goes on at once. */
+	void Limit(const UObject* Context);
+	UPROPERTY() TObjectPtr<class USubmixEffectDynamicsProcessorPreset> Top;
 	/** Plays a random take of a sound, such as "own_ak". Loc is ignored when bFlat. */
 	void Play(const UObject* Context, const FString& Name, const FVector& Loc, float Volume = 1.f, bool bFlat = false, float Radius = 4000.f);
 

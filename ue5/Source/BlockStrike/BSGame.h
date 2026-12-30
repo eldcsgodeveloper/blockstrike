@@ -482,6 +482,7 @@ private:
 	void TickTaps();
 	void TickProbe(float Dt);
 	void TickCost(float Dt);
+	void TickEar(float Dt);
 	void TickMotion(float Dt);
 	void TickFilm(float Dt);
 	void TickCards(float Dt);

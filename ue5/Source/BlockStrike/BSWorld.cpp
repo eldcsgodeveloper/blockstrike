@@ -1281,7 +1281,8 @@ void ABSWorld::Tick(float Dt)
 	}
 	if (UBSAssets* As = Air ? UBSAssets::Get(this) : nullptr)
 	{
-		AirNow = FMath::FInterpTo(AirNow, AirK * As->Ambience, Dt, 1.2f);
+		const bool bHush = GetWorld()->GetTimeSeconds() < As->HushUntil;
+		AirNow = FMath::FInterpTo(AirNow, AirK * As->Ambience * (bHush ? 0.4f : 1.f), Dt, bHush ? 9.f : 1.2f);
 		Air->SetVolumeMultiplier(FMath::Max(AirNow, 0.001f));
 		if (Map.IsValid() && Map->Id == TEXT("tramline_rain") && (ThunderT -= Dt) <= 0.f)
 		{

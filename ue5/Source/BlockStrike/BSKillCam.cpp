@@ -594,7 +594,7 @@ void ABSKillCam::Show(float Dt, const ABSGameState* Gs, APlayerController* Pc)
 				Mark = 0.2f;
 				bMarkHead = E.bHead;
 				const bool bEnds = Now_.Kills.ContainsByPredicate([&E](float T) { return FMath::Abs(T - E.T) < 0.15f; });
-				As->Play(this, E.bHead ? (bEnds ? TEXT("body_crunch") : TEXT("body_head")) : TEXT("body_hit"), FVector::ZeroVector, E.bHead ? 0.9f : 0.45f, true);
+				As->Play(this, E.bHead ? (bEnds ? TEXT("body_crunch") : TEXT("body_head")) : TEXT("body_hit"), FVector::ZeroVector, E.bHead ? 1.3f : 0.45f, true);
 				if (bEnds) { As->Play(this, TEXT("body_drop"), FVector::ZeroVector, 0.7f, true); }
 			}
 		}

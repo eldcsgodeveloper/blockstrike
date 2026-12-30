@@ -748,7 +748,7 @@ FBSPath ABSCharacter::Trace(const FVector& O, const FVector& D, float Max, int32
 	return P;
 }
 
-void ABSCharacter::HearShot(const FVector& At)
+void ABSCharacter::HearShot(const FVector& At, float Own)
 {
 	UBSAssets* As = UBSAssets::Get(this);
 	if (!As)
@@ -769,8 +769,8 @@ void ABSCharacter::HearShot(const FVector& At)
 	};
 	if (IsMine())
 	{
-		Tail(1.f, true, 0.f);
-		As->Play(this, TEXT("own_") + Snd, FVector::ZeroVector, Snd == TEXT("m4") ? 0.7f : 1.f, true);
+		Tail(Own, true, 0.f);
+		As->Play(this, TEXT("own_") + Snd, FVector::ZeroVector, (Snd == TEXT("m4") ? 0.7f : 1.f) * Own, true);
 		if (Def().bSniper)
 		{
 			As->Play(this, Held == BSGuns::R700 ? TEXT("hand_bolt_r700") : TEXT("hand_bolt_awp"), FVector::ZeroVector, 0.42f, true);
@@ -842,7 +842,8 @@ void ABSCharacter::Shoot(const FVector& O, const FBSPath& P)
 	++ShotCount;
 	FlashT = 0.045f;
 	CaseT = G.bSniper ? 0.62f : 0.03f;
-	HearShot(O);
+	// on a head the rifle steps back a little, so that the hit is what one hears
+	HearShot(O, P.Victim && P.Part == 2 && !P.Walls.Num() ? 0.62f : 1.f);
 	// a bullet that passes close by your head
 	const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
 	if (!bSeen && Pc && Pc->PlayerCameraManager)
@@ -950,9 +951,9 @@ void ABSCharacter::Fire()
 		if (bFatal && Me)
 		{
 			// on the host his kill has already been counted, and heard
-			if (!HasAuthority()) { As->Play(this, TEXT("body_crunch"), FVector::ZeroVector, 1.f, true); Me->CrunchT = Now; ++Me->Crunched; }
+			if (!HasAuthority()) { As->Play(this, TEXT("body_crunch"), FVector::ZeroVector, 1.5f, true); Me->CrunchT = Now; ++Me->Crunched; }
 		}
-		else { As->Play(this, bHitHead ? TEXT("body_head") : TEXT("body_hit"), FVector::ZeroVector, bHitHead ? 0.9f : 0.4f, true); }
+		else { As->Play(this, bHitHead ? TEXT("body_head") : TEXT("body_hit"), FVector::ZeroVector, bHitHead ? 1.2f : 0.4f, true); }
 		As->Play(this, TEXT("body_thud"), FVector::ZeroVector, bHitHead ? 0.8f : 0.62f, true);
 	}
 }
@@ -1297,7 +1298,7 @@ void ABSCharacter::Landed(const FHitResult& Hit)
 	LandT = GetWorld()->GetTimeSeconds();
 	if (UBSAssets* As = UBSAssets::Get(this))
 	{
-		As->Play(this, [this]() { const FString S = Surface(); return FString(TEXT("foot_land_")) + (S == TEXT("wood") || S == TEXT("metal") || S == TEXT("snow") ? *S : S == TEXT("sand") || S == TEXT("gravel") || S == TEXT("carpet") ? TEXT("soft") : TEXT("hard")); }(), GetActorLocation(), 0.45f, IsSeen(), 1500.f);
+		As->Play(this, [this]() { const FString S = Surface(); return FString(TEXT("foot_land_")) + (S == TEXT("wood") || S == TEXT("metal") || S == TEXT("snow") ? *S : S == TEXT("sand") || S == TEXT("gravel") || S == TEXT("carpet") ? TEXT("soft") : TEXT("hard")); }(), GetActorLocation(), IsSeen() ? 0.3f : 1.1f, IsSeen(), 2600.f);
 		if (ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>())
 		{
 			Gm->Noise(this, GetActorLocation(), 900.f);
@@ -1689,7 +1690,12 @@ void ABSCharacter::TickBody(float Dt)
 		if (StepT <= 0.f)
 		{
 			StepT = 0.36f;
-			As->Play(this, TEXT("foot_") + Surface(), GetActorLocation() - FVector(0.f, 0.f, 85.f), bMine ? 0.16f : 1.15f, bMine, 2900.f);
+			// an enemy's steps matter, a friend's don't; and while one is close the wind keeps quiet
+			const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+			const ABSCharacter* Ear = Pc ? Cast<ABSCharacter>(Pc->GetViewTarget()) : nullptr;
+			const bool bFoe = Ear && IsEnemy(Ear);
+			if (bFoe && FVector::DistSquared(Ear->GetActorLocation(), GetActorLocation()) < FMath::Square(2200.f)) { As->HushUntil = GetWorld()->GetTimeSeconds() + 0.8; }
+			As->Play(this, TEXT("foot_") + Surface(), GetActorLocation() - FVector(0.f, 0.f, 85.f), bMine ? 0.09f : bFoe ? 1.1f : 0.4f, bMine, 2900.f);
 			if (FMath::FRand() < 0.35f)
 			{
 				As->Play(this, TEXT("foot_gear"), GetActorLocation(), bMine ? 0.04f : 0.22f, bMine, 1100.f);

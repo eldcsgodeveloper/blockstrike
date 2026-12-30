@@ -55,6 +55,8 @@
 #include "RenderTimer.h"
 #include "DynamicRHI.h"
 #include "UnrealClient.h"
+#include "AudioMixerBlueprintLibrary.h"
+#include "Camera/CameraActor.h"
 #include "Widgets/SWeakWidget.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/WidgetPath.h"
@@ -2024,6 +2026,8 @@ static int32 GOnly = -1;
 static bool GPasses = false;
 /** A soak that starts at 7 to 7: how a match ends. */
 static bool GLast = false;
+/** Records what comes out of the speakers. */
+static bool GEar = false;
 static FString TourStop(UBSAssets* As)
 {
 	FString M, How;
@@ -2036,6 +2040,7 @@ static FString TourStop(UBSAssets* As)
 	As->bCost = How == TEXT("cost") || How.StartsWith(TEXT("gpu"));
 	GPasses = How.StartsWith(TEXT("gpu"));
 	GLast = How == TEXT("last");
+	GEar = How == TEXT("ear");
 	// "gpuc" and "comp": the same in the competitive look. Whatever this PC is set to comes back at the end
 	{
 		static const bool bMine = As->bComp;
@@ -2195,6 +2200,7 @@ void ABSPlayerController::LoadMouse()
 		GConfig->GetBool(TEXT("BlockStrike"), TEXT("CrouchC"), As->bCrouchC, BSSave::Ini());
 		GConfig->GetInt(TEXT("BlockStrike"), TEXT("Intro"), As->Intro, BSSave::Ini());
 		As->SetVolume(FMath::Clamp(V, 0.f, 1.f));
+		As->Limit(this);
 	}
 	Rifle = FMath::Clamp(Rifle, 0, int32(BSGuns::R700));
 	for (int32& Kn : Knives) { Kn = FMath::Clamp(Kn, int32(BSGuns::Karambit), int32(BSGuns::Kestrel)); }
@@ -2862,7 +2868,7 @@ void ABSPlayerController::ClientKill_Implementation(bool bHead, uint8 Gun, uint8
 		if (Now - CrunchT > 0.8f) { Crunched = 0; }
 		if (!bHead) { As->Play(this, TEXT("body_kill"), FVector::ZeroVector, 0.42f, true); }
 		else if (Crunched > 0) { --Crunched; }
-		else { As->Play(this, TEXT("body_crunch"), FVector::ZeroVector, 1.f, true); CrunchT = Now; }
+		else { As->Play(this, TEXT("body_crunch"), FVector::ZeroVector, 1.5f, true); CrunchT = Now; }
 		As->Play(this, TEXT("body_drop"), FVector::ZeroVector, bHead ? 0.55f : 0.8f, true);
 	}
 }
@@ -3721,6 +3727,75 @@ void ABSPlayerController::TickProbe(float Dt)
 }
 
 /** One spot, one switch after another: how many milliseconds of the graphics card each part takes. */
+/** The same few moments every time, recorded to Saved/ear.wav: a rifle, the rifle with each hit, and somebody running up from behind. */
+void ABSPlayerController::TickEar(float Dt)
+{
+	UBSAssets* As = UBSAssets::Get(this);
+	static int32 Did = 0;
+	static FVector At, Back;
+	const float Was = ShotT;
+	ShotT += Dt;
+	if (Was == 0.f)
+	{
+		Did = 0;
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (!It->IsPlayerControlled()) { It->SetActorTickEnabled(false); It->SetActorHiddenInGame(true); } }
+	}
+	if (ABSCharacter* Me = Cast<ABSCharacter>(GetPawn())) { Me->Health = 100.f; }
+	constexpr float From = 12.f, Each = 1.6f;
+	if (ShotT < From) { return; }
+	if (Was < From)
+	{
+		// the longest clear way there is: he comes from there, and we look the other way
+		At = PlayerCameraManager->GetCameraLocation();
+		float Best = 0.f;
+		for (int32 I = 0; I < 36; ++I)
+		{
+			const FVector D = FRotator(0.f, I * 10.f, 0.f).Vector();
+			FHitResult H;
+			const float L = GetWorld()->LineTraceSingleByChannel(H, At, At + D * 3000.f, ECC_Visibility) ? H.Distance : 3000.f;
+			if (L > Best) { Best = L; Back = D; }
+		}
+		SetControlRotation((-Back).Rotation());
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: EAR clear for %.0f, crunch %d head %d step %d takes, sliders %.2f %.2f %.2f"), Best, FPackageName::DoesPackageExist(TEXT("/Game/BS/Sounds/body_crunch_0")), FPackageName::DoesPackageExist(TEXT("/Game/BS/Sounds/body_head_4")), FPackageName::DoesPackageExist(TEXT("/Game/BS/Sounds/foot_stone_0")), As->Kinds[0], As->Kinds[1], As->Kinds[3]);
+		UAudioMixerBlueprintLibrary::StartRecordingOutput(this, 40.f);
+		return;
+	}
+	SetControlRotation((-Back).Rotation());
+	const float T = ShotT - From;
+	auto Shot = [&](float Own, const TCHAR* Hit, float V)
+	{
+		As->Play(this, TEXT("tail_alley_ak"), FVector::ZeroVector, Own * 0.7f, true);
+		As->Play(this, TEXT("own_ak"), FVector::ZeroVector, Own, true);
+		if (Hit) { As->Play(this, Hit, FVector::ZeroVector, V, true); As->Play(this, TEXT("body_thud"), FVector::ZeroVector, 0.8f, true); }
+	};
+	// 0-4: rifle alone, a head shot, one that kills, the three alone; then steps at 5, 10, 15, 20 m and 10 m under fire
+	const int32 Part = FMath::FloorToInt32(T / Each);
+	const int32 Beat = Part < 5 ? Part : 100 + FMath::FloorToInt32(T / 0.36f);
+	if (Beat != Did && T > 0.8f)
+	{
+		Did = Beat;
+		if (Part == 1) { Shot(1.f, nullptr, 0.f); }
+		else if (Part == 2) { Shot(0.62f, TEXT("body_head"), 1.2f); }
+		else if (Part == 3) { Shot(0.62f, TEXT("body_crunch"), 1.5f); }
+		else if (Part == 4) { As->Play(this, TEXT("body_crunch"), FVector::ZeroVector, 1.5f, true); }
+		else if (Part >= 5 && Part < 15)
+		{
+			static const float M[] = { 500.f, 1000.f, 1500.f, 2000.f, 1000.f };
+			As->Play(this, TEXT("foot_stone"), PlayerCameraManager->GetCameraLocation() + Back * M[(Part - 5) / 2] - FVector(0.f, 0.f, 150.f), 1.1f, false, 2900.f);
+			As->HushUntil = GetWorld()->GetTimeSeconds() + 0.8;
+			if (Part >= 13) { Shot(1.f, nullptr, 0.f); }
+		}
+	}
+	if (Part >= 16)
+	{
+		UAudioMixerBlueprintLibrary::StopRecordingOutputToAnyPath(this, EAudioRecordingExportType::WavFile, TEXT("ear"), FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
+		UE_LOG(LogTemp, Display, TEXT("Block Strike: EAR done"));
+		GEar = false;
+		NextOnTour();
+	}
+}
+
 void ABSPlayerController::TickCost(float Dt)
 {
 	static const TCHAR* L[] = {
@@ -4498,6 +4573,7 @@ void ABSPlayerController::TickShots(float Dt)
 		}
 		if (Dt < 0.f) { return; }
 	}
+	if (GEar) { TickEar(Dt); return; }
 	if (As->bCost) { TickCost(Dt); return; }
 	ShotT += Dt;
 	++Frames;

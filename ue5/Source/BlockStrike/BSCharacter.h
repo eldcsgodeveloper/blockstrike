@@ -184,7 +184,7 @@ private:
 	void Dress();
 	void Swing(bool bHard);
 	void ShowHeld();
-	void HearShot(const FVector& At);
+	void HearShot(const FVector& At, float Own = 1.f);
 	void Pattern(float S, float& Pitch, float& Yaw) const;
 	FString Surface() const;
 	UFUNCTION() void OnRep_Held() { ShowHeld(); }

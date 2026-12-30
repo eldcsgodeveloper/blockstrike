@@ -2,6 +2,7 @@
 The recorded steps had nine tenths of their energy under 500 Hz, where an ear can't tell where a sound comes from. Here the boom is taken down, what is there between 1 and 6 kHz is brought up, and each step gets the heel, the toe and the grit of its own floor. -> Import/Sounds (and nothing else)."""
 import json,subprocess,os,sys,numpy as np,soundfile as sf,scipy.signal as ss
 R=48000; O=sys.argv[1] if len(sys.argv)>1 else '/tmp/foot/Import/Sounds/'; os.makedirs(O,exist_ok=True); rng=np.random.default_rng(11)
+from dinklab import lim
 s=open('/home/claude/blockstrike/dev/pc/public/index.html').read(); i=s.index('SNDX = ')+7; D,_=json.JSONDecoder().raw_decode(s[i:])
 def takes(k,mono=True):
     for b in D:
@@ -39,7 +40,7 @@ def step(x,k,land=False):
     c=g*unit(grains(n,at+.004,.13 if not soft else .16,160 if k in('gravel','sand','snow') else 60,1300,7500 if k!='snow' else 5000))
     z=y+.6*(a+b+c)
     if r: z=z+r[2]*unit(ring(n,at,r[0],r[1]))+.5*r[2]*unit(ring(n,at+.066,r[0],r[1]*.7))
-    z=np.tanh(1.15*z/np.abs(z).max())/np.tanh(1.15); z*=10**((-15.5 if not land else -11.5)/20)/loud(z); m=np.abs(z).max(); z=z if m<.97 else np.tanh(z/m*1.6)/np.tanh(1.6)*.97
+    z=np.tanh(1.8*z/np.abs(z).max())/np.tanh(1.8); z=lim(z*10**((-10 if not land else -9)/20)/loud(z))
     k_=int(.012*R); z[-k_:]*=np.linspace(1,0,k_); return z
 if __name__=='__main__':
     keys=[k for b in D for k in D[b] if k.startswith('foot.') and 'gear' not in k]
