@@ -14,14 +14,15 @@ TSharedPtr<FBSSense> FBSSense::Of(const FBSMap& M)
 	// what stands higher than a man's eyes, in squares of half a metre
 	constexpr int32 Q = 4;
 	const int32 Fw = M.W * Q, Fh = M.H * Q;
-	TArray<bool> Wall;
-	Wall.Init(false, Fw * Fh);
-	for (int32 Y = 0; Y < Fh; ++Y) { for (int32 X = 0; X < Fw; ++X) { Wall[Y * Fw + X] = M.At(X / Q, Y / Q) == TEXT('#'); } }
+	// how high it is there, in cm: a man on a raised floor looks over what is lower than his line of sight
+	TArray<float> Wall;
+	Wall.Init(0.f, Fw * Fh);
+	for (int32 Y = 0; Y < Fh; ++Y) { for (int32 X = 0; X < Fw; ++X) { Wall[Y * Fw + X] = M.At(X / Q, Y / Q) == TEXT('#') ? 2000.f : 0.f; } }
 	for (const FBox& B : M.Boxes)
 	{
 		if (B.Max.Z < 150.f || B.Min.Z > 140.f) { continue; }
 		const int32 X0 = FMath::Clamp(FMath::FloorToInt32(B.Min.X / 50.f + 0.4f), 0, Fw - 1), X1 = FMath::Clamp(FMath::CeilToInt32(B.Max.X / 50.f - 0.4f), X0 + 1, Fw), Y0 = FMath::Clamp(FMath::FloorToInt32(B.Min.Y / 50.f + 0.4f), 0, Fh - 1), Y1 = FMath::Clamp(FMath::CeilToInt32(B.Max.Y / 50.f - 0.4f), Y0 + 1, Fh);
-		for (int32 Y = Y0; Y < Y1; ++Y) { for (int32 X = X0; X < X1; ++X) { Wall[Y * Fw + X] = true; } }
+		for (int32 Y = Y0; Y < Y1; ++Y) { for (int32 X = X0; X < X1; ++X) { float& Wh = Wall[Y * Fw + X]; Wh = FMath::Max(Wh, float(B.Max.Z)); } }
 	}
 	S->Idx.Init(-1, M.W * M.H);
 	const TArray<bool>& Open = M.OpenNew.Num() ? M.OpenNew : M.Open;
@@ -40,7 +41,7 @@ TSharedPtr<FBSSense> FBSSense::Of(const FBSMap& M)
 			for (int32 I = 1; I < Steps && bClear; ++I)
 			{
 				const float T = float(I) / Steps;
-				bClear = !Wall[int32(Ay + (By - Ay) * T) * Fw + int32(Ax + (Bx - Ax) * T)];
+				bClear = Wall[int32(Ay + (By - Ay) * T) * Fw + int32(Ax + (Bx - Ax) * T)] < FMath::Lerp(M.Lift(S->Cells[A]), M.Lift(S->Cells[B]), T) + 149.f;
 			}
 			if (bClear) { Mark(A, B); Mark(B, A); }
 		}
@@ -82,7 +83,7 @@ bool FBSSense::Path(const FBSMap& M, int32 From, int32 To, TFunctionRef<float(in
 			const int32 Nx = X + DX[D], Ny = Y + DY[D];
 			if (Nx < 0 || Ny < 0 || Nx >= W || Ny >= H) { continue; }
 			const int32 K = Ny * W + Nx;
-			if (!M.Open[K] || (D > 3 && (!M.Open[Y * W + Nx] || !M.Open[Ny * W + X]))) { continue; }
+			if (!M.Open[K] || !M.Step(Q.K, K) || (D > 3 && !(M.Step(Q.K, Y * W + Nx) && M.Step(Q.K, Ny * W + X))) || (D > 3 && (!M.Open[Y * W + Nx] || !M.Open[Ny * W + X]))) { continue; }
 			const float C = Cost[Q.K] + (D > 3 ? 1.41f : 1.f) + Extra(K);
 			if (C < Cost[K]) { Cost[K] = C; Prev[K] = Q.K; Heap.HeapPush({ C + Left(K), K }); }
 		}
@@ -105,7 +106,7 @@ void FBSSense::Around(const FBSMap& M, int32 From, int32 Steps, TArray<TPair<int
 		for (int32 D = 0; D < 8; ++D)
 		{
 			const int32 Nx = X + DX[D], Ny = Y + DY[D], Q = Ny * W + Nx;
-			if (Nx < 0 || Ny < 0 || Nx >= W || Ny >= H || !M.Open[Q] || Been.Contains(Q) || (D > 3 && (!M.Open[Y * W + Nx] || !M.Open[Ny * W + X]))) { continue; }
+			if (Nx < 0 || Ny < 0 || Nx >= W || Ny >= H || !M.Open[Q] || !M.Step(K, Q) || Been.Contains(Q) || (D > 3 && (!M.Open[Y * W + Nx] || !M.Open[Ny * W + X]))) { continue; }
 			Been.Add(Q);
 			Out.Emplace(Q, S + 1);
 		}

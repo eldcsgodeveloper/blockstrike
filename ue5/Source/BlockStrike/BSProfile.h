@@ -125,6 +125,8 @@ public:
 	void SetPhoto(const TArray<uint8>& Jpeg);
 	/** A code that opens something, once. */
 	bool Redeem(const FString& Code);
+	/** Codes made after this version came out: asks the list on GitHub, which holds only what codes turn into. Coins, once for each profile. */
+	void RedeemOnline(const FString& Code, TFunction<void(bool)> Then);
 	void Count(const FString& Challenge, int32 N = 1);
 	int32 Done(const FBSChallenge& C) const;
 	/** The campaign: how well mission I went, 0 to 3. */

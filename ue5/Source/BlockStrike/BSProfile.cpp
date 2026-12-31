@@ -7,6 +7,9 @@
 #include "Engine/World.h"
 #include "Async/Async.h"
 #include "HAL/FileManager.h"
+#include "HttpModule.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -424,6 +427,38 @@ bool UBSProfile::Redeem(const FString& Code)
 	Notes.Add({ TEXT("Developer stickers"), 6.f });
 	Save();
 	return true;
+}
+
+void UBSProfile::RedeemOnline(const FString& Code, TFunction<void(bool)> Then)
+{
+	const FString Clean = Code.TrimStartAndEnd().ToUpper();
+	if (Clean.Len() < 12) { Then(false); return; }
+	// slow on purpose, so that nobody finds a code by trying them all
+	FString Got;
+	{
+		const FTCHARToUTF8 T(*(TEXT("scarline:") + Clean));
+		uint8 H[FSHA1::DigestSize];
+		FSHA1::HashBuffer(T.Get(), T.Length(), H);
+		for (int32 I = 0; I < 200000; ++I) { FSHA1::HashBuffer(H, FSHA1::DigestSize, H); }
+		Got = BytesToHex(H, FSHA1::DigestSize);
+	}
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Rq = FHttpModule::Get().CreateRequest();
+	Rq->SetURL(TEXT("https://raw.githubusercontent.com/eldcsgodeveloper/blockstrike/main/ue5/codes.json"));
+	Rq->SetVerb(TEXT("GET"));
+	Rq->SetTimeout(12.f);
+	Rq->OnProcessRequestComplete().BindWeakLambda(this, [this, Got, Then](FHttpRequestPtr, FHttpResponsePtr Rs, bool bOk)
+	{
+		TSharedPtr<FJsonObject> J;
+		const TSharedPtr<FJsonObject>* E = nullptr;
+		FString Mark;
+		double N = 0.0;
+		const bool bGood = bOk && Rs.IsValid() && Rs->GetResponseCode() == 200 && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Rs->GetContentAsString()), J) && J.IsValid()
+			&& J->TryGetObjectField(Got, E) && (*E)->TryGetStringField(TEXT("mark"), Mark) && Mark.StartsWith(TEXT("code:")) && (*E)->TryGetNumberField(TEXT("coins"), N) && N > 0.0 && N <= 50000.0;
+		const bool bPaid = bGood && Gift(Mark, int32(N), TEXT("Code"));
+		if (bPaid) { Save(); }
+		Then(bPaid);
+	});
+	Rq->ProcessRequest();
 }
 
 /** Second models share their finishes with the gun they stand for. */

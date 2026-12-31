@@ -2476,7 +2476,21 @@ SBSMenu::W SBSMenu::PageProfile()
 		UBSProfile* Q = UBSProfile::Get(Owner.Get());
 		if (!Q || Typed->IsEmpty()) { return; }
 		const int32 Had = Q->Coins;
-		FaceWord = !Q->Redeem(*Typed) ? TEXT("That code doesn't open anything, or you have used it.") : Q->Coins > Had ? TEXT("Coins added.") : TEXT("Added to your inventory.");
+		if (!Q->Redeem(*Typed))
+		{
+			FaceWord = TEXT("Checking...");
+			Go(Profile);
+			Q->RedeemOnline(*Typed, [Weak = TWeakPtr<SBSMenu>(SharedThis(this))](bool bPaid)
+			{
+				if (const TSharedPtr<SBSMenu> Me = Weak.Pin())
+				{
+					Me->FaceWord = bPaid ? TEXT("Coins added.") : TEXT("That code doesn't open anything, or you have used it.");
+					if (Me->Tab == Profile) { Me->Go(Profile); }
+				}
+			});
+			return;
+		}
+		FaceWord = Q->Coins > Had ? TEXT("Coins added.") : TEXT("Added to your inventory.");
 		Go(Profile);
 	};
 	return SNew(SVerticalBox)

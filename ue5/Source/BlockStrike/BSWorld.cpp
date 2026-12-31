@@ -1,4 +1,5 @@
 #include "BSWorld.h"
+#include "BSMovement.h"
 #include "BSAssets.h"
 #include "BSCharacter.h"
 #include "BSFx.h"
@@ -213,7 +214,7 @@ TSharedPtr<FBSMap> FBSMap::Get(const FString& Id)
 	M->Open.Init(true, M->W * M->H);
 	for (const FBox& Bx : M->Boxes)
 	{
-		if (Bx.Max.Z < 25.f)
+		if (Bx.Max.Z < 25.f || Bx.Min.Z > 170.f) // too low to stop him, or over his head
 		{
 			continue;
 		}
@@ -224,6 +225,32 @@ TSharedPtr<FBSMap> FBSMap::Get(const FString& Id)
 			{
 				M->Open[K] = false;
 			}
+		}
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Rs;
+	if (M->Json->TryGetArrayField(TEXT("up"), Rs))
+	{
+		M->Floor.Init(0.f, M->W * M->H);
+		for (const TSharedPtr<FJsonValue>& V : *Rs)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& A = V->AsArray();
+			const int32 K = int32(A[1]->AsNumber()) * M->W + int32(A[0]->AsNumber());
+			if (!M->Floor.IsValidIndex(K)) { continue; }
+			M->Floor[K] = float(A[2]->AsNumber()) * 100.f;
+			M->Open[K] = true;
+			if (A.Num() > 3) { M->Steps.Add(K); }
+		}
+		for (TArray<FHold>* Hs : { &M->THold[0], &M->THold[1], &M->CTHold[0], &M->CTHold[1], &M->CTHold[2] })
+		{
+			for (FHold& Hd : *Hs) { Hd.At.Z += M->Lift(M->Cell(Hd.At)); Hd.Look.Z += M->Lift(M->Cell(Hd.Look)); }
+		}
+	}
+	if (M->Json->TryGetArrayField(TEXT("ladders"), Rs))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Rs)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& A = V->AsArray();
+			M->Ladders.Add({ FVector(A[0]->AsNumber() * 100.0, A[1]->AsNumber() * 100.0, 0.0), FVector(A[2]->AsNumber(), A[3]->AsNumber(), 0.0), float(A[4]->AsNumber()) * 100.f });
 		}
 	}
 	M->OpenNew = M->Open;
@@ -258,6 +285,8 @@ void ABSWorld::Build(const FString& Id)
 	}
 	Map->Open = Map->OpenNew;
 	Map->Pen = Map->PenNew;
+	UBSMovement::Ladders.Reset();
+	for (const FBSMap::FLadder& L : Map->Ladders) { UBSMovement::Ladders.Add({ L.At, L.To, L.Top }); }
 	Blocks();
 	Light();
 	Shell();

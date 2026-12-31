@@ -1427,7 +1427,7 @@ void ABSCharacter::Tick(float Dt)
 		Tag = FMath::Max(0.f, Tag - Dt / 0.45f);
 		GetCharacterMovement()->MaxWalkSpeed = Def().Speed * (1.f - 0.45f * Tag);
 	}
-	Spread = (Def().Base + Mv * Def().Move + (GetCharacterMovement()->IsFalling() ? Def().Air : 0.f) + FMath::Min(Shot, 12.f) * 0.04f) * (IsCrouched() ? 0.7f : 1.f);
+	Spread = (Def().Base + Mv * Def().Move + (!GetCharacterMovement()->IsMovingOnGround() ? Def().Air : 0.f) + FMath::Min(Shot, 12.f) * 0.04f) * (IsCrouched() ? 0.7f : 1.f);
 	TickView(Dt);
 	TickBody(Dt);
 }
@@ -1683,6 +1683,18 @@ void ABSCharacter::TickBody(float Dt)
 	if (!As || bDead)
 	{
 		return;
+	}
+	if (GetCharacterMovement()->MovementMode == MOVE_Flying && FMath::Abs(V.Z) > 60.f)
+	{
+		// rung by rung
+		StepT -= Dt;
+		if (StepT <= 0.f)
+		{
+			StepT = 0.3f;
+			const TSharedPtr<FBSMap> M = GetWorld()->GetGameState<ABSGameState>() ? FBSMap::Get(GetWorld()->GetGameState<ABSGameState>()->MapId) : nullptr;
+			As->Play(this, M.IsValid() && M->Id == TEXT("foundry") ? TEXT("foot_metal") : TEXT("foot_wood"), GetActorLocation() - FVector(0.f, 0.f, 60.f), bMine ? 0.14f : 1.f, bMine, 2900.f);
+			if (ABSGameMode* Gm = GetWorld()->GetAuthGameMode<ABSGameMode>()) { Gm->Noise(this, GetActorLocation(), 1300.f); }
+		}
 	}
 	if (bGround && Speed > 380.f)
 	{

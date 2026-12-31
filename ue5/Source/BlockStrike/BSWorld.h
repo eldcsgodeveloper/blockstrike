@@ -46,7 +46,21 @@ struct FBSMap
 	TCHAR At(int32 X, int32 Y) const { return Grid.IsValidIndex(Y) && Grid[Y].IsValidIndex(X) ? Grid[Y][X] : TEXT('#'); }
 	TCHAR At(const FVector& P) const { return At(FMath::FloorToInt32(P.X / 200.f), FMath::FloorToInt32(P.Y / 200.f)); }
 	int32 Cell(const FVector& P) const { return FMath::Clamp(FMath::FloorToInt32(P.Y / 200.f), 0, H - 1) * W + FMath::Clamp(FMath::FloorToInt32(P.X / 200.f), 0, W - 1); }
-	FVector Mid(int32 K, float Z = 90.f) const { return FVector((K % W) * 200.f + 100.f, (K / W) * 200.f + 100.f, Z); }
+	FVector Mid(int32 K, float Z = 90.f) const { return FVector((K % W) * 200.f + 100.f, (K / W) * 200.f + 100.f, Z + Lift(K)); }
+	/** Raised squares: how high the floor is there, in cm; and the ones that are steps, which are only walked along x. */
+	TArray<float> Floor;
+	TSet<int32> Steps;
+	float Lift(int32 K) const { return Floor.IsValidIndex(K) ? Floor[K] : 0.f; }
+	/** Whether a man walks from one square to the one beside it: not up a wall, and onto steps only at their ends. */
+	bool Step(int32 A, int32 B) const
+	{
+		if (!Floor.Num() || (Lift(A) == 0.f && Lift(B) == 0.f)) { return true; }
+		if ((Steps.Contains(A) || Steps.Contains(B)) && A / W != B / W) { return false; }
+		return FMath::Abs(Lift(A) - Lift(B)) < 130.f;
+	}
+	/** Ladders: where a man hangs, which way the wall is, how high it goes. */
+	struct FLadder { FVector At, To; float Top; };
+	TArray<FLadder> Ladders;
 
 	static TSharedPtr<FBSMap> Get(const FString& Id);
 	struct FEntry { const TCHAR* Id; const TCHAR* Name; bool bBomb; int32 Team; bool bListed; };

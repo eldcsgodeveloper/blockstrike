@@ -2187,7 +2187,7 @@ bool ABSGameMode::FindPath(const FVector& From, const FVector& To, TArray<FVecto
 				continue;
 			}
 			const int32 K = Ny * W + Nx;
-			if (Prev[K] >= 0 || (Built && K != S && Built->Shut(K)) || (!Open[K] && K != S) || (D > 3 && (!Open[Y * W + Nx] || !Open[Ny * W + X])))
+			if (Prev[K] >= 0 || (Built && K != S && Built->Shut(K)) || (!Open[K] && K != S) || !Map->Step(C, K) || (D > 3 && !(Map->Step(C, Y * W + Nx) && Map->Step(C, Ny * W + X))) || (D > 3 && (!Open[Y * W + Nx] || !Open[Ny * W + X])))
 			{
 				continue;
 			}
@@ -3573,7 +3573,31 @@ void ABSPlayerController::TickNet(float Dt)
 	{
 		Spectate(Dt);
 	}
-	if (Me && !Me->bDead && Gs->Phase != EBSPhase::Freeze)
+	const bool bLadder = Lobbies >= 2 && T > 12.f && Gs->Map().IsValid() && Gs->Map()->Ladders.Num();
+	if (bLadder && Me && !Me->bDead)
+	{
+		// both of them up a ladder: the friend's machine foresees his climb, the host has the last word
+		const FBSMap::FLadder& L = Gs->Map()->Ladders[0];
+		if (HasAuthority() && T < 12.f + Dt * 1.5f)
+		{
+			int32 N = 0;
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+			{
+				if (!It->IsPlayerControlled()) { continue; }
+				It->Health = 9000.f;
+				It->TeleportTo(FVector(L.At.X, L.At.Y, 96.f) - L.To * (130.f + 130.f * N++), L.To.Rotation(), false, true);
+			}
+		}
+		SetControlRotation(FRotator(0.f, L.To.Rotation().Yaw, 0.f));
+		if (T > 13.f && T < 17.f) { Me->AddMovementInput(L.To, 1.f); }
+		if (int32(T * 5.f) != int32((T - Dt) * 5.f) && T < 18.f)
+		{
+			FString S;
+			for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It) { if (It->GetPlayerState<ABSPlayerState>() && !It->GetPlayerState<ABSPlayerState>()->IsABot()) { S += FString::Printf(TEXT(" [%s feet %.0f, %.0f from it, way %d]"), *It->GetPlayerState<ABSPlayerState>()->GetPlayerName(), It->GetActorLocation().Z - It->GetSimpleCollisionHalfHeight(), float((L.At - It->GetActorLocation()) | L.To), int32(It->GetCharacterMovement()->MovementMode)); } }
+			UE_LOG(LogTemp, Display, TEXT("Scarline: ladder %s %.1f s:%s"), Who, T, *S);
+		}
+	}
+	if (Me && !Me->bDead && Gs->Phase != EBSPhase::Freeze && !bLadder)
 	{
 		// a small round of everything a player does
 		const float C = FMath::Fmod(T, 24.f);

@@ -210,3 +210,11 @@ Notes from the first builds:
 - The people's own bots never get better than `Cap`. Each defeat in a row makes the squad a little weaker (`?bsease=`), up to four times.
 - What was won is in `Counts` as `cm<mission>` (1 to 3, by rounds lost). All three of a squad give its finish (`cp_*` in `skins.json`, rarity `ch`: can't be sold).
 - `<any map>:fast<mission>+` plays a mission with bots only at ten times speed and logs `MISSION ...` with how the rounds ended. Run all fifteen after touching bots or missions. `:camp<mission>+` is the same at three times speed with pictures.
+
+## Rebuilt layouts (1.17.0)
+
+- `tools/maps17/maps17.py` changes Souk, Sandstorm, Foundry and Hanok. It starts from the older map files (`tools/plans/base`), cuts openings into the wall pieces (`cut`), builds what is new with `kit/geo.py` and writes `Import/Meshes/X17_<map>.glb` plus `Content/Data/Maps/<map>.json`. The table `P` at the top is the layout; change it there, run it, look with `maps17/views.sh`, import with stages `maps glbs:X17_`. It prints squares nobody can reach.
+- Changed wall pieces get new names (`X17_...`), so the older ones never need importing again.
+- Raised floors: `up` in a map file lists squares with their height in metres, a fourth number marks steps, walked along x only. `FBSMap::Lift`, `Step` and `Mid` know them; every search for a way must ask `Step`. A square is closed by a box unless it starts above 1.7 m.
+- Ladders: `ladders` in a map file. `UBSMovement` climbs in the flying mode, worked out the same on both machines, so it is foreseen on the friend's side. Bots use steps, never ladders. The two-player test climbs one on Souk and logs `ladder`.
+- Codes: `tools/newcode.py WORD COINS` makes a coin code that works at once: its fingerprint goes to `ue5/codes.json` on `main`, which the game asks when it doesn't know a code. Never write a code itself into the repo.
