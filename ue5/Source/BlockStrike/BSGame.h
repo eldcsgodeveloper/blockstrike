@@ -231,6 +231,9 @@ public:
 	/** The test match: today's bots against the ones before. Kills and rounds of each. */
 	int32 Duel[2] = { 0, 0 }, DuelR[2] = { 0, 0 };
 	int32 PostOf(int32 Number);
+	/** The last screen: longer while somebody writes, over at once when everybody has had enough. */
+	void Linger();
+	float DoneAt = -1.f;
 	/** The campaign: the mission being played, or none. */
 	const FBSMission* Camp = nullptr;
 	int32 CampN = -1;
@@ -396,6 +399,7 @@ private:
 	float OrderT = -99.f;
 	bool bArrived = false;
 	bool bHeadShot = false, bThrown = false, bHolding = false, bCrouchy = false, bWary = false;
+	float DuckT = 0.f;
 };
 
 UCLASS()
@@ -428,9 +432,21 @@ public:
 	UFUNCTION(Server, Reliable) void ServerHow(const FBSHow& How);
 	UFUNCTION(Client, Reliable) void ClientReport(const TArray<uint32>& P);
 	/** How the match was: one to five, or a few words, or both. */
-	UFUNCTION(Server, Reliable) void ServerRate(uint8 Stars, const FString& Text);
-	UFUNCTION(Client, Reliable) void ClientRate(const FString& Who, uint8 Stars, const FString& Text);
+	UFUNCTION(Server, Reliable) void ServerRate(uint8 Stars, uint8 About, const FString& Text);
+	UFUNCTION(Client, Reliable) void ClientRate(const FString& Who, uint8 Stars, uint8 About, const FString& Text);
 	int32 MyStars = 0;
+	/** What his words are about, 255 not said. */
+	uint8 MyAbout = 255;
+	/** He is still writing: the last screen waits for him. */
+	UFUNCTION(Server, Reliable) void ServerWriting(bool bOn);
+	bool bWriting = false;
+	float SaidAt = -99.f;
+	/** On arriving: feedback written elsewhere goes to the PC the game is made on, if that is one of the two. */
+	UFUNCTION(Server, Reliable) void ServerHello(bool bHome);
+	UFUNCTION(Client, Reliable) void ClientAskNotes();
+	UFUNCTION(Server, Reliable) void ServerNotes(const FString& Lines);
+	UFUNCTION(Client, Reliable) void ClientNotes(const FString& Lines);
+	bool bHello = false, bHelloed = false, bGaveNotes = false;
 	/** He has seen enough of the replay; the next round starts once everybody has. */
 	UFUNCTION(Server, Reliable) void ServerSkip();
 	bool bSkip = false;

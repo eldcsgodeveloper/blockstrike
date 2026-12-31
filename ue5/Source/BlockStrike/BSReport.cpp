@@ -171,6 +171,11 @@ void UBSReports::Initialize(FSubsystemCollectionBase& Collection)
 		FBSReport R;
 		if (FFileHelper::LoadFileToString(S, *(Dir() / F)) && R.Read(S)) { All.Add(MoveTemp(R)); }
 	}
+	{
+		TArray<FString> Ls;
+		FFileHelper::LoadFileToStringArray(Ls, *(Dir() / TEXT("Feedback.txt")));
+		for (const FString& S : Ls) { FBSNote Q; if (Q.Read(S)) { Said.Add(Q); } }
+	}
 	if (BSSave::IsTest() || GIsEditor) { return; }
 	// a note from a copy that is no longer running: it didn't get as far as closing
 	const FString List = Dir() / TEXT("Crashes.txt"), Mine = GameVersion();
@@ -213,8 +218,107 @@ void UBSReports::Keep(const FBSReport& R)
 	Write(R);
 }
 
-void UBSReports::Rate(const FString& Name, int32 Stars, const FString& Text)
+const TCHAR* UBSReports::Abouts[6] = { TEXT("Map"), TEXT("Bots"), TEXT("Guns"), TEXT("Sound"), TEXT("Lag"), TEXT("Other") };
+
+FString FBSNote::Json() const
 {
+	const TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
+	J->SetNumberField(TEXT("at"), double(At)); J->SetStringField(TEXT("who"), Who); J->SetStringField(TEXT("version"), Version); J->SetStringField(TEXT("map"), Map); J->SetStringField(TEXT("kind"), Kind);
+	J->SetNumberField(TEXT("stars"), Stars); J->SetStringField(TEXT("about"), About); J->SetStringField(TEXT("text"), Text); J->SetBoolField(TEXT("given"), bGiven);
+	FString Out;
+	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> W = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Out);
+	FJsonSerializer::Serialize(J, W);
+	return Out;
+}
+
+bool FBSNote::Read(const FString& Line)
+{
+	TSharedPtr<FJsonObject> J;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Line), J) || !J.IsValid()) { return false; }
+	double V = 0.0;
+	*this = FBSNote();
+	if (J->TryGetNumberField(TEXT("at"), V)) { At = int64(FMath::Clamp(V, 0.0, 1.0e11)); }
+	if (J->TryGetNumberField(TEXT("stars"), V)) { Stars = FMath::Clamp(int32(V), 0, 5); }
+	J->TryGetStringField(TEXT("who"), Who); J->TryGetStringField(TEXT("version"), Version); J->TryGetStringField(TEXT("map"), Map); J->TryGetStringField(TEXT("kind"), Kind); J->TryGetStringField(TEXT("about"), About); J->TryGetStringField(TEXT("text"), Text);
+	J->TryGetBoolField(TEXT("given"), bGiven);
+	Who = Who.Left(24); Version = Version.Left(20); Map = Map.Left(40); Kind = Kind.Left(20); About = About.Left(60); Text = Text.Left(1600);
+	return At > 0 && !Who.IsEmpty() && (Stars > 0 || !Text.IsEmpty());
+}
+
+bool UBSReports::IsHome()
+{
+	static const bool b = FPaths::FileExists(TEXT("D:/Games/BlockStrikeUE/BlockStrikeUE.uproject"));
+	return b;
+}
+
+void UBSReports::SaveNotes() const
+{
+	FString S;
+	for (const FBSNote& Q : Said) { S += Q.Json() + TEXT("\n"); }
+	FFileHelper::SaveStringToFile(S, *(Dir() / TEXT("Feedback.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	if (IsHome() && !BSSave::IsTest()) { FFileHelper::SaveStringToFile(S, TEXT("D:/Games/BlockStrikeUE/Saved/Matches/Feedback.txt"), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
+}
+
+/** The same man on the same map within ten minutes is the same note: two PCs have both written it down. */
+void UBSReports::Put(const FBSNote& Nt)
+{
+	FBSNote* Old = Said.FindByPredicate([&Nt](const FBSNote& Q) { return Q.Who == Nt.Who && Q.Map == Nt.Map && Q.Kind == Nt.Kind && FMath::Abs(Q.At - Nt.At) < 600; });
+	if (!Old) { Said.Add(Nt); if (Said.Num() > 2000) { Said.RemoveAt(0, Said.Num() - 2000); } return; }
+	if (Nt.Stars > 0 && Nt.Stars != Old->Stars) { Old->Stars = Nt.Stars; Old->bGiven = false; }
+	if (!Nt.About.IsEmpty() && !Old->About.Contains(Nt.About)) { Old->About = (Old->About.IsEmpty() ? Nt.About : Old->About + TEXT(", ") + Nt.About).Left(60); Old->bGiven = false; }
+	if (!Nt.Text.IsEmpty() && !Old->Text.Contains(Nt.Text))
+	{
+		Old->Text = Old->Text.IsEmpty() || Nt.Text.Contains(Old->Text) ? Nt.Text : (Old->Text + TEXT(" / ") + Nt.Text).Left(1600);
+		Old->bGiven = false;
+	}
+}
+
+FString UBSReports::Unsent()
+{
+	FString S;
+	for (int32 I = Said.Num() - 1; I >= 0; --I)
+	{
+		if (Said[I].bGiven) { continue; }
+		const FString L = Said[I].Json();
+		if (S.Len() + L.Len() > 7000) { break; }
+		S += L + TEXT("\n");
+		Said[I].bGiven = true;
+	}
+	if (!S.IsEmpty()) { SaveNotes(); }
+	return S;
+}
+
+void UBSReports::TakeNotes(const FString& Lines)
+{
+	TArray<FString> L;
+	Lines.Left(8000).ParseIntoArrayLines(L);
+	int32 Had = 0;
+	for (const FString& S : L)
+	{
+		FBSNote Q;
+		if (++Had > 80 || !Q.Read(S)) { continue; }
+		Q.bGiven = true;
+		Put(Q);
+	}
+	if (L.Num()) { UE_LOG(LogTemp, Display, TEXT("Scarline: %d notes came, %d kept here"), L.Num(), Said.Num()); SaveNotes(); }
+}
+
+void UBSReports::RateOld(const FString& Name, const FBSReport& R, const FString& Text)
+{
+	FBSNote Q;
+	Q.At = R.At; Q.Who = Name.Left(24); Q.Version = R.Version; Q.Map = R.Map; Q.Kind = R.Kind; Q.Text = Text.Left(500);
+	Put(Q);
+	SaveNotes();
+}
+
+void UBSReports::Rate(const FString& Name, int32 Stars, const FString& About, const FString& Text, const FString& Map, const FString& Kind)
+{
+	{
+		FBSNote Q;
+		Q.At = FDateTime::UtcNow().ToUnixTimestamp(); Q.Who = Name.Left(24); Q.Version = GameVersion(); Q.Map = Map; Q.Kind = Kind; Q.Stars = FMath::Clamp(Stars, 0, 5); Q.About = About; Q.Text = Text;
+		Put(Q);
+		SaveNotes();
+	}
 	if (!All.Num() || FMath::Abs(All.Last().At - FDateTime::UtcNow().ToUnixTimestamp()) > 180) { return; }
 	FBSReport& R = All.Last();
 	FBSReport::FNote* Nt = R.Notes.FindByPredicate([&Name](const FBSReport::FNote& Q) { return Q.Name == Name; });

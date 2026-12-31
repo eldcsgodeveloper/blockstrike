@@ -67,6 +67,8 @@ private:
 	FName Now;
 	FString Worn, Gloves;
 	float T = 0.f, Speed = 1.f, Blend = 0.f;
+	/** The next pose grows out of the one that is on now. */
+	void Keep();
 	bool bSide = false, bShown = true;
 	int32 Counted = -1, LateSeen = 0;
 	/** The arms in new gloves, kept aside until they can be drawn. */

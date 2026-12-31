@@ -1334,7 +1334,9 @@ void ABSBot::Tick(float Dt)
 	{
 		Me->AddMovementInput(Go, Pace);
 	}
-	bDuck ? Me->Crouch() : Me->UnCrouch();
+	// once down he stays down between two bursts: up and down with every one of them looks like a twitch
+	DuckT = bDuck ? 0.55f : DuckT - Dt;
+	DuckT > 0.f ? Me->Crouch() : Me->UnCrouch();
 	Me->WantFire(bShoot && Me->UseSince <= 0.f);
 	if (Me->Def().bSniper) { Me->Scope = Me->ReloadLeft <= 0.f && ((Foe.IsValid() && !Foe->bDead && FVector::Dist(Foe->GetActorLocation(), Me->GetActorLocation()) > 700.f) || (Can(Aims) && !Foe.IsValid() && !Path.Num() && !Watch.IsZero() && Me->GetVelocity().Size2D() < 30.f && FVector::Dist2D(Watch, Me->GetActorLocation()) > 800.f)) ? 1 : 0; }
 	if (Me->Def().Slot < 3)

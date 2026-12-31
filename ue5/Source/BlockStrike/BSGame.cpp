@@ -1695,11 +1695,30 @@ void ABSGameMode::StartWave()
 	S->MultiSay(FString::Printf(TEXT("Wave %d"), S->Wave), FString(), 0, TEXT("ui_equip"));
 }
 
+void ABSGameMode::Linger()
+{
+	ABSGameState* S = Gs();
+	if (!S || S->Phase != EBSPhase::Done || !bOpen || bEmpty) { DoneAt = -1.f; return; }
+	const float Now = S->Clock();
+	if (DoneAt < 0.f)
+	{
+		DoneAt = Now;
+		for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It) { It->bSkip = It->bWriting = false; }
+		if (!Soak()) { S->EndsAt += 16.f; }
+	}
+	int32 All = 0, Done = 0;
+	bool bBusy = false;
+	for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It) { if (!It->bKept) { ++All; Done += It->bSkip ? 1 : 0; bBusy = bBusy || It->bWriting; } }
+	if (bBusy && Now < DoneAt + 180.f) { S->EndsAt = FMath::Max(S->EndsAt, Now + 4.f); }
+	else if (All && Done == All) { S->EndsAt = FMath::Min(S->EndsAt, Now); }
+}
+
 void ABSGameMode::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	ABSGameState* S = Gs();
 	if (S && S->Phase == EBSPhase::Lobby) { TickLobby(); return; }
+	Linger();
 	if (S && bLobby && S->Phase == EBSPhase::Done && S->Clock() >= S->EndsAt) { ToLobby(); return; }
 	if (!S || !bOpen || bEmpty) // the menu's empty map is no match: it has no end, no winner and no coins
 	{
@@ -1954,6 +1973,39 @@ void ABSGameMode::Guard(float Dt)
 			UE_LOG(LogTemp, Display, TEXT("Block Strike: ODD %s %s, team %d, %s, at %.0f %.0f %.0f, cell %d %d"), *MapId, What, C->Team, *It->Tell(), At.X, At.Y, At.Z, K % Map->W, K / Map->W);
 			M.Still = M.Off = -20.f;
 		}
+	}
+	// soldiers whose limbs jump: a joint that isn't where its last two pictures say it should be
+	{
+		struct FLimb { FVector P[2][6]; int32 N = 0; float Yaw = 0.f, D = 0.f; };
+		static TMap<TWeakObjectPtr<ABSCharacter>, FLimb> Limbs;
+		static int32 Told = 0, Seen = 0, Bad = 0, Flick = 0;
+		static float Next = 0.f;
+		static const FName Joints[6] = { TEXT("Hips"), TEXT("Head"), TEXT("LeftHand"), TEXT("RightHand"), TEXT("LeftFoot"), TEXT("RightFoot") };
+		for (TActorIterator<ABSCharacter> It(GetWorld()); It; ++It)
+		{
+			const USkeletalMeshComponent* M = It->GetMesh();
+			FLimb& L = Limbs.FindOrAdd(*It);
+			if (!bOn || It->bDead || !M || Dt > 0.0125f || Dt < 0.0005f) { L.N = 0; continue; }
+			const float Yaw = float(It->GetActorRotation().Yaw);
+			if (L.N >= 2) { Flick += FMath::Abs(FMath::FindDeltaAngleDegrees(L.Yaw, Yaw)) > 2400.f * Dt ? 1 : 0; }
+			for (int32 I = 0; I < 6; ++I)
+			{
+				const FVector P = M->GetSocketLocation(Joints[I]);
+				if (L.N >= 8)
+				{
+					++Seen;
+					const float Off = float((P - L.P[0][I] - (L.P[0][I] - L.P[1][I]) * (Dt / L.D)).Size());
+					if (Off > 3.f + 260.f * Dt)
+					{
+						++Bad;
+						if (++Told < 400) { UE_LOG(LogTemp, Display, TEXT("Block Strike: JOLT %s %.1f cm in %.0f ms, %s, gun %d, speed %.0f, ground %d, crouch %d, %s"), *Joints[I].ToString(), Off, Dt * 1000.f, *(P - L.P[0][I] - (L.P[0][I] - L.P[1][I]) * (Dt / L.D)).ToCompactString(), It->Held, It->GetVelocity().Size2D(), It->GetCharacterMovement()->IsMovingOnGround() ? 1 : 0, It->bIsCrouched ? 1 : 0, *It->GetName()); }
+					}
+				}
+				L.P[1][I] = L.P[0][I]; L.P[0][I] = P;
+			}
+			L.D = Dt; L.Yaw = Yaw; ++L.N;
+		}
+		if ((Next -= Dt) < 0.f) { Next = 20.f; UE_LOG(LogTemp, Display, TEXT("Block Strike: smooth: %d joints looked at, %d jumped, %d sudden turns"), Seen, Bad, Flick); }
 	}
 	if (Mode == EBSMode::Kill)
 	{
@@ -2537,7 +2589,7 @@ void ABSPlayerController::ClientReport_Implementation(const TArray<uint32>& P)
 bool ABSPlayerController::CanRate() const
 {
 	const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
-	return Gs && Gs->Phase == EBSPhase::Done && Gs->Mode == EBSMode::Bomb;
+	return Gs && Gs->Phase == EBSPhase::Done;
 }
 
 void ABSPlayerController::ServerSkip_Implementation()
@@ -2545,18 +2597,47 @@ void ABSPlayerController::ServerSkip_Implementation()
 	bSkip = true;
 }
 
-void ABSPlayerController::ServerRate_Implementation(uint8 Stars, const FString& Text)
+void ABSPlayerController::ServerWriting_Implementation(bool bOn) { bWriting = bOn; }
+
+void ABSPlayerController::ServerHello_Implementation(bool bHome)
 {
-	if (!CanRate() || !PlayerState || Stars > 5) { return; }
-	FString T;
-	for (const TCHAR C : Text.Left(300)) { T.AppendChar(C < 32 ? TEXT(' ') : C); }
-	for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It) { if (!It->bKept) { It->ClientRate(PlayerState->GetPlayerName(), Stars, T); } }
+	UBSReports* R = UBSReports::Get(this);
+	if (!R || bHelloed) { return; }
+	bHelloed = true;
+	if (bHome) { const FString S = R->Unsent(); if (!S.IsEmpty()) { ClientNotes(S); } }
+	else if (UBSReports::IsHome()) { ClientAskNotes(); }
 }
 
-void ABSPlayerController::ClientRate_Implementation(const FString& Who, uint8 Stars, const FString& Text)
+void ABSPlayerController::ClientAskNotes_Implementation() { if (UBSReports* R = UBSReports::Get(this)) { const FString S = R->Unsent(); if (!S.IsEmpty()) { ServerNotes(S); } } }
+
+void ABSPlayerController::ServerNotes_Implementation(const FString& Lines)
+{
+	if (bGaveNotes || !UBSReports::IsHome()) { return; }
+	bGaveNotes = true;
+	if (UBSReports* R = UBSReports::Get(this)) { R->TakeNotes(Lines); }
+}
+
+void ABSPlayerController::ClientNotes_Implementation(const FString& Lines) { if (UBSReports* R = UBSReports::IsHome() ? UBSReports::Get(this) : nullptr) { R->TakeNotes(Lines); } }
+
+void ABSPlayerController::ServerRate_Implementation(uint8 Stars, uint8 About, const FString& Text)
+{
+	if (!CanRate() || !PlayerState || Stars > 5) { return; }
+	const float Now = float(GetWorld()->GetTimeSeconds());
+	if (!Text.IsEmpty()) { if (Now - SaidAt < 3.f) { return; } SaidAt = Now; }
+	FString T;
+	for (const TCHAR C : Text.Left(500)) { T.AppendChar(C < 32 ? TEXT(' ') : C); }
+	for (TActorIterator<ABSPlayerController> It(GetWorld()); It; ++It) { if (!It->bKept) { It->ClientRate(PlayerState->GetPlayerName(), Stars, About, T); } }
+}
+
+void ABSPlayerController::ClientRate_Implementation(const FString& Who, uint8 Stars, uint8 About, const FString& Text)
 {
 	if (NetRole_) { UE_LOG(LogTemp, Display, TEXT("Scarline: rated by %s, %d, %s"), *Who, Stars, *Text); }
-	if (UBSReports* R = UBSReports::Get(this)) { R->Rate(Who, Stars, Text); }
+	if (UBSReports* R = UBSReports::Get(this)) 
+	{
+		const ABSGameState* Gs = GetWorld()->GetGameState<ABSGameState>();
+		const FString Kind = !Gs ? FString() : Gs->Mode == EBSMode::Free ? FString(TEXT("Deathmatch")) : Gs->Mode == EBSMode::Kill ? FString(TEXT("Kill House")) : Gs->Mission != 255 ? FString::Printf(TEXT("Mission %d"), Gs->Mission + 1) : Gs->bRanked ? FString(TEXT("Ranked")) : Gs->bRivals ? FString(TEXT("Rivals")) : FString(TEXT("Casual"));
+		R->Rate(Who, Stars, About < 6 ? UBSReports::Abouts[About] : TEXT(""), Text, Gs ? Gs->MapId : FString(), Kind);
+	}
 }
 
 /** How this PC gets on with the match, and whether the host is still there. */
@@ -2567,13 +2648,15 @@ void ABSPlayerController::TickHow(float Dt)
 	const UNetDriver* D = GetNetMode() == NM_Client ? GetWorld()->GetNetDriver() : nullptr;
 	Quiet = D && D->ServerConnection ? float(FPlatformTime::Seconds() - D->ServerConnection->LastReceiveRealtime) : 0.f;
 	if (!Gs || !R) { return; }
+	if (D && !bHello) { bHello = true; ServerHello(UBSReports::IsHome()); }
 	const bool bOn = Gs->Phase == EBSPhase::Live || Gs->Phase == EBSPhase::Planted;
 	if (bOn && Curtain < 0.f) { R->Frame(float(FApp::GetDeltaTime())); }
 	if (Quiet > 1.f && !bStall) { ++R->Stalls; }
 	bStall = Quiet > 1.f;
 	if (uint8(Gs->Phase) == HowPhase) { return; }
 	HowPhase = uint8(Gs->Phase);
-	if (Gs->Phase == EBSPhase::Freeze && Gs->Round <= 1) { R->Fresh(); MyStars = 0; bNoted = false; }
+	if (Gs->Phase == EBSPhase::Freeze && Gs->Round <= 1) { R->Fresh(); }
+	if (Gs->Phase == EBSPhase::Done) { MyStars = 0; MyAbout = 255; bNoted = false; }
 	if (Gs->Phase == EBSPhase::Over) { ServerHow(R->How()); }
 }
 
@@ -2644,6 +2727,7 @@ void ABSPlayerController::QuickTalk(bool bOpen, bool bTeam)
 {
 	if (!GEngine || !GEngine->GameViewport) { return; }
 	if (Quick.IsValid()) { GEngine->GameViewport->RemoveViewportWidgetContent(Quick.ToSharedRef()); Quick.Reset(); }
+	if (CanRate()) { ServerWriting(bOpen); }
 	if (bOpen)
 	{
 		FlushPressedKeys();
@@ -3309,11 +3393,17 @@ void ABSPlayerController::PlayerTick(float Dt)
 	bScores = !bMenu && IsInputKeyDown(EKeys::Tab);
 	if (!bMenu && !Quick.IsValid() && WasInputKeyJustPressed(EKeys::Y)) { QuickTalk(true); return; }
 	if (!bMenu && !Quick.IsValid() && (WasInputKeyJustPressed(EKeys::T) || WasInputKeyJustPressed(EKeys::Enter))) { QuickTalk(true, true); return; }
-	if (WasInputKeyJustPressed(EKeys::SpaceBar)) { if (ABSKillCam* Reel = ABSKillCam::Get(this)) { const bool bEnd = Reel->bBest; if (Reel->Skip() && !bEnd) { ServerSkip(); } } }
+	if (WasInputKeyJustPressed(EKeys::SpaceBar)) { ABSKillCam* Reel = ABSKillCam::Get(this); const bool bEnd = Reel && Reel->bBest; if (Reel && Reel->Skip()) { if (!bEnd) { ServerSkip(); } } else if (!bMenu && !Quick.IsValid() && CanRate()) { bSkip = true; ServerSkip(); } }
 	if (!bMenu && !Quick.IsValid() && CanRate())
 	{
-		static const FKey Digits[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five };
-		for (int32 I = 0; I < 5; ++I) { if (WasInputKeyJustPressed(Digits[I]) && MyStars != I + 1) { MyStars = I + 1; ServerRate(uint8(MyStars), FString()); } }
+		static const FKey Digits[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
+		// first how good it was, then what about, and the line to write on opens by itself
+		for (int32 I = 0; I < 6; ++I)
+		{
+			if (!WasInputKeyJustPressed(Digits[I])) { continue; }
+			if (MyStars) { MyAbout = uint8(I); bNoted = false; QuickTalk(true, true); return; }
+			if (I < 5) { MyStars = I + 1; ServerRate(uint8(MyStars), 255, FString()); break; }
+		}
 	}
 	TickPing();
 	if (!bMenu && WasInputKeyJustPressed(EKeys::M))
@@ -3555,7 +3645,7 @@ void ABSPlayerController::TickNet(float Dt)
 		return;
 	}
 	const float Beat = FMath::Fmod(T, 9.f);
-	if (Gs->Phase == EBSPhase::Done && !bNoted) { bNoted = true; MyStars = NetRole_ == 1 ? 4 : 5; ServerRate(uint8(MyStars), NetRole_ == 1 ? TEXT("Steps are easier to place now") : TEXT("More rounds please")); }
+	if (Gs->Phase == EBSPhase::Done && !bNoted) { bNoted = true; MyStars = NetRole_ == 1 ? 4 : 5; ServerRate(uint8(MyStars), NetRole_ == 1 ? 0 : 5, NetRole_ == 1 ? TEXT("Steps are easier to place now") : TEXT("More rounds please")); }
 	if (T > 9.f && Beat > 4.f && Beat < 4.f + Dt * 1.01f && Gs->Mode == EBSMode::Bomb)
 	{
 		// something to say and something to point at, before every picture
@@ -4591,6 +4681,14 @@ void ABSPlayerController::TickSoak(float Dt)
 		if (Took == 0 && bBest && Cam->Part() > 0.3f) { Snap(TEXT("best_0.png")); }
 		else if (Took == 1 && bBest && Cam->Part() > 0.85f) { Snap(TEXT("best_1.png")); }
 		else if (Took && !bBest && G->Phase == EBSPhase::Done && (Since += Dt) > 2.5f && Took < 3) { Took = 2; Snap(TEXT("best_end.png")); }
+		else if (Took == 3 && G->Phase == EBSPhase::Done)
+		{
+			// and what is asked after it
+			ABSPlayerController* Pc = nullptr;
+			for (TActorIterator<ABSPlayerController> It(GetWorld()); It && !Pc; ++It) { Pc = *It; }
+			if (Pc && (Since += Dt) > 3.2f) { Pc->MyStars = 4; }
+			if (Since > 4.f) { Snap(TEXT("best_rate.png")); }
+		}
 	}
 	{
 		// a strip of the replay

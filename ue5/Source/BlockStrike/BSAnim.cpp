@@ -335,7 +335,12 @@ void UBSAnim::NativeUpdateAnimation(float DeltaSeconds)
 	Advance(Kneel, DeltaSeconds);
 	Advance(Over, DeltaSeconds);
 	Advance(Hurt, DeltaSeconds);
-	if (Hurt.Seq && Hurt.Time >= Hurt.Seq->GetPlayLength() - 0.02f) { Hurt.W = 0.f; }
+	Advance(Ache, DeltaSeconds);
+	Ache.W = FMath::Max(0.f, Ache.W - DeltaSeconds * 9.f);
+	// a hit throws him over a few hundredths of a second, not from one picture to the next
+	if (bJolt) { Jolt = FMath::Min(1.f, Jolt + DeltaSeconds * 32.f); bJolt = Jolt < 1.f; }
+	JoltDir += (JoltTo - JoltDir) * FMath::Min(1.f, DeltaSeconds * 34.f);
+	if (Hurt.Seq && Hurt.Time >= Hurt.Seq->GetPlayLength() - 0.16f) { Hurt.W = FMath::Max(0.f, Hurt.W - DeltaSeconds * 8.f); }
 	if (Over.W > 0.f)
 	{
 		Over.W = Over.Time > 1.15f ? FMath::Max(0.f, Over.W - DeltaSeconds * 3.5f) : FMath::Min(1.f, Over.W + DeltaSeconds * 14.f);
@@ -358,9 +363,11 @@ void UBSAnim::NativeUpdateAnimation(float DeltaSeconds)
 
 void UBSAnim::Flinch(UBSAssets* As, bool bCT, bool bHead, const FVector& Dir)
 {
-	Jolt = 1.f;
+	bJolt = true;
 	bJoltHead = bHead;
-	JoltDir = FVector2f(float(Dir.X), float(Dir.Y)).GetSafeNormal();
+	JoltTo = FVector2f(float(Dir.X), float(Dir.Y)).GetSafeNormal();
+	if (Jolt < 0.05f) { JoltDir = JoltTo; }
+	if (Hurt.Seq && Hurt.W > 0.f) { Ache = Hurt; }
 	// and the recorded wince on top of whatever he is doing
 	static const TCHAR* Front[] = { TEXT("hit1"), TEXT("hit2"), TEXT("hit3"), TEXT("hit4") };
 	if (UAnimSequence* Seq = As ? As->Clip(bCT, Dir.X > 0.35f ? TEXT("hitB") : bHead ? TEXT("hitH") : Front[FMath::RandRange(0, 3)]) : nullptr)
@@ -378,7 +385,7 @@ void FBSAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 	{
 		return;
 	}
-	Layers = I->Layers; Over = I->Over; Kneel = I->Kneel; Hurt = I->Hurt;
+	Layers = I->Layers; Over = I->Over; Kneel = I->Kneel; Hurt = I->Hurt; Ache = I->Ache;
 	ToWorld = I->GetSkelMeshComponent()->GetComponentTransform();
 	Dt = FMath::Min(0.1f, Dt + DeltaSeconds);
 	Speed = I->Speed; bRun = I->bFast; Item = FMath::Max(0, I->Item); Reload = I->Reload; HandK = I->HandK * (1.f - I->Over.W) * (1.f - I->Daze); Daze = I->bLimp ? 0.f : I->Daze; bLimp = I->bLimp;
@@ -498,9 +505,11 @@ bool FBSAnimProxy::Evaluate(FPoseContext& Output)
 		FAnimationRuntime::BlendTwoPosesTogether(DA, DB, Sum / (Sum + W), Out);
 		Sum += W;
 	};
+	// from one move into the next without a kink at either end
+	const auto Soft = [](float W) { const float K = FMath::Clamp(W, 0.f, 1.f); return K * K * (3.f - 2.f * K); };
 	for (const FBSLayer& L : Layers)
 	{
-		Mix(L, L.W);
+		Mix(L, Soft(L.W));
 	}
 	if (Sum <= 0.f)
 	{
@@ -534,20 +543,21 @@ bool FBSAnimProxy::Evaluate(FPoseContext& Output)
 			}
 		}
 	}
-	if (Hurt.Seq && Hurt.W > 0.f && !bLimp)
+	for (const FBSLayer* Pain : { &Ache, &Hurt })
 	{
+		if (!Pain->Seq || Pain->W <= 0.f || bLimp) { continue; }
 		// what the wince changes, from the waist up, added to the pose
 		FPoseContext A0(Output), A1(Output);
 		FAnimationPoseData D0(A0), D1(A1);
-		Hurt.Seq->GetAnimationPose(D0, FAnimExtractContext(0.0, false));
-		Hurt.Seq->GetAnimationPose(D1, FAnimExtractContext((double)Hurt.Time, false));
+		Pain->Seq->GetAnimationPose(D0, FAnimExtractContext(0.0, false));
+		Pain->Seq->GetAnimationPose(D1, FAnimExtractContext((double)Pain->Time, false));
 		static const FName Up[] = { TEXT("Spine"), TEXT("Spine1"), TEXT("Spine2"), TEXT("Neck"), TEXT("Head"), TEXT("LeftShoulder"), TEXT("RightShoulder"), TEXT("LeftArm"), TEXT("RightArm"), TEXT("LeftForeArm"), TEXT("RightForeArm") };
 		for (const FName& N : Up)
 		{
 			const FCompactPoseBoneIndex I = B.Get(N);
 			if (I.IsValid())
 			{
-				const FQuat Q = FQuat::Slerp(FQuat::Identity, (A0.Pose[I].GetRotation().Inverse() * A1.Pose[I].GetRotation()).GetNormalized(), Hurt.W);
+				const FQuat Q = FQuat::Slerp(FQuat::Identity, (A0.Pose[I].GetRotation().Inverse() * A1.Pose[I].GetRotation()).GetNormalized(), Pain->W);
 				Output.Pose[I].SetRotation((Output.Pose[I].GetRotation() * Q).GetNormalized());
 			}
 		}
@@ -586,32 +596,36 @@ bool FBSAnimProxy::Evaluate(FPoseContext& Output)
 		}
 		const FVector Fc = B.At(F).GetLocation(), W = ToWorld.TransformPosition(Fc);
 		const float H = float(Fc.Z) - Sink, Most = bRun ? 34.f : 24.f;
-		if (!bFeet)
-		{
-			L.bOn = false;
-		}
+		// what is left of the last spot he stood on, given up over a fifth of a second
+		const auto Left = [&L]() { return L.Off * (L.K * L.K * (3.f - 2.f * L.K)); };
+		if (FVector::DistSquared2D(W, L.Last) > 90.0 * 90.0) { L.bOn = false; L.K = 0.f; } // he has been put somewhere else
+		L.Last = W;
 		L.Low = FMath::Min(H, L.Low + Step * 2.f);
 		const bool bDown = bFeet && H < L.Low + (bRun ? 4.5f : 3.f) && (Speed < 0.4f || H <= L.Was + 0.4f);
 		L.Was = H;
 		if (!L.bOn && bDown)
 		{
+			// put down where it is drawn, not where the move has it: anything else is a jump
 			L.bOn = true;
-			L.At = W;
+			L.At = W + Left();
 		}
-		if (L.bOn && (H > L.Low + 7.5f || FVector::DistSquared2D(W, L.At) > Most * Most))
+		// let go early in the step, while it is still slow
+		if (L.bOn && (!bFeet || H > L.Low + (bRun ? 6.f : 4.6f) || FVector::DistSquared2D(W, L.At) > Most * Most))
 		{
 			L.bOn = false;
+			L.K = 1.f;
+			L.Off = FVector(L.At.X - W.X, L.At.Y - W.Y, 0.0);
 		}
-		L.K += ((L.bOn ? 1.f : 0.f) - L.K) * FMath::Min(1.f, Step * (L.bOn ? 24.f : 13.f));
 		if (L.bOn)
 		{
+			L.K = 1.f;
 			L.Off = FVector(L.At.X - W.X, L.At.Y - W.Y, 0.0);
 		}
 		else
 		{
-			L.Off *= FMath::Max(0.f, 1.f - Step * 11.f);
+			L.K = FMath::Max(0.f, L.K - Step * 5.f);
 		}
-		const FVector Add = L.Off * L.K + FVector(0.0, 0.0, Floor[I] - Sink);
+		const FVector Add = Left() + FVector(0.0, 0.0, Floor[I] - Sink);
 		if (Add.SizeSquared() > 0.1)
 		{
 			B.Reach(U, M, F, ToWorld.InverseTransformPosition(W + Add), FVector::ZeroVector);

@@ -8,6 +8,7 @@
 #include "BSNade.h"
 #include "BSOnline.h"
 #include "BSProfile.h"
+#include "BSReport.h"
 #include "BSFriends.h"
 #include "BSWorld.h"
 #include "CanvasItem.h"
@@ -488,6 +489,19 @@ void ABSHUD::DrawHUD()
 		{
 			// how was it? One key, and a line for whoever has more to say
 			const float Y = Ht - 78.f * U, X0 = Cx - 40.f * U;
+			Text(Pc->bSkip ? TEXT("Waiting") : TEXT("SPACE  continue"), Wd - 40.f * U, Y + 7.f * U, Pc->bSkip ? Dim : Pale, Get(20.f * U, C5, 60), 2);
+			if (Pc->MyStars && !Pc->bNoted)
+			{
+				// and what was it about: the next key opens a line to write on
+				const float W1 = 124.f * U, Xs = Cx - 3.f * W1;
+				for (int32 I = 0; I < 6; ++I)
+				{
+					DrawRect(Hx(0x0a0b0c, 0.75f), Xs + I * W1, Y, W1 - 6.f * U, 40.f * U);
+					Text(FString::FromInt(I + 1), Xs + I * W1 + 13.f * U, Y + 7.f * U, Gold, Get(20.f * U, C6));
+					Text(UBSReports::Abouts[I], Xs + I * W1 + 34.f * U, Y + 7.f * U, Pale, Get(20.f * U, C5, 40));
+				}
+				return;
+			}
 			Text(TEXT("How was it?"), X0 - 22.f * U, Y + 5.f * U, Ink, Get(24.f * U, C6, 40), 2);
 			for (int32 I = 0; I < 5; ++I)
 			{
@@ -496,7 +510,7 @@ void ABSHUD::DrawHUD()
 				DrawRect(bOn ? A_(Gold, 0.95f) : Hx(0x0a0b0c, 0.75f), X, Y, 40.f * U, 40.f * U);
 				Text(FString::FromInt(I + 1), X + 20.f * U, Y + 6.f * U, bOn ? Hx(0x14150f) : Pale, Get(22.f * U, C6), 1);
 			}
-			Text(Pc->bNoted ? TEXT("Thank you") : TEXT("T  say more"), X0 + 250.f * U, Y + 7.f * U, Pc->bNoted ? Gold : Pale, Get(20.f * U, C5, 60));
+			Text(Pc->bNoted ? TEXT("Thank you") : TEXT(""), X0 + 250.f * U, Y + 7.f * U, Pc->bNoted ? Gold : Pale, Get(20.f * U, C5, 60));
 		}
 	}
 	else if (Pc->bScores || Pc->Pretend == 1 || (Mine && Mine->bDead && !Other && Gs->Mode == EBSMode::Free))

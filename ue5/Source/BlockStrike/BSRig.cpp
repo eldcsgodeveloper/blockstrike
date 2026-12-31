@@ -421,19 +421,44 @@ void UBSRig::Dress()
 	Seen().Add(Gloves);
 }
 
+void UBSRig::Keep()
+{
+	From = Arms->BoneSpaceTransforms;
+	FromP.Reset();
+	for (const UStaticMeshComponent* C : Parts) { FromP.Add(C->GetRelativeTransform()); }
+	Blend = 1.f;
+}
+
+namespace
+{
+	/** Between two of the 30 recorded pictures a second: a curve through them, not a straight line, or every fast move changes its speed 30 times a second. Where something stops dead or is put somewhere else, the curve stops there too. */
+	FVector3f Curve(const FVector3f& P0, const FVector3f& P1, const FVector3f& P2, const FVector3f& P3, float K)
+	{
+		const FVector3f A = P1 - P0, B = P2 - P1, C = P3 - P2;
+		const float La = A.Size(), Lb = B.Size(), Lc = C.Size();
+		FVector3f M1 = (A + B) * 0.5f, M2 = (B + C) * 0.5f;
+		const float L1 = M1.Size(), L2 = M2.Size(), T1 = 2.f * FMath::Min(La, Lb), T2 = 2.f * FMath::Min(Lb, Lc);
+		if (L1 > T1) { M1 *= L1 > 1.e-6f ? T1 / L1 : 0.f; }
+		if (L2 > T2) { M2 *= L2 > 1.e-6f ? T2 / L2 : 0.f; }
+		const float K2 = K * K, K3 = K2 * K;
+		return P1 * (2.f * K3 - 3.f * K2 + 1.f) + M1 * (K3 - 2.f * K2 + K) + P2 * (-2.f * K3 + 3.f * K2) + M2 * (K3 - K2);
+	}
+	FQuat4f Curve(const FQuat4f& Q0, const FQuat4f& Q1, const FQuat4f& Q2, const FQuat4f& Q3, float K)
+	{
+		// as turns away from the first of the two, which is small enough to be handled like a place
+		const FQuat4f Iq = Q1.Inverse();
+		auto Off = [&Iq](const FQuat4f& Q) { FQuat4f D = Iq * Q; D.EnforceShortestArcWith(FQuat4f::Identity); return D.ToRotationVector(); };
+		return (Q1 * FQuat4f::MakeFromRotationVector(Curve(Off(Q0), FVector3f::ZeroVector, Off(Q2), Off(Q3), K))).GetNormalized();
+	}
+}
+
 void UBSRig::Play(FName Clip, float Rate)
 {
 	if (!Has(Clip))
 	{
 		return;
 	}
-	if (Arms && Clip != TEXT("draw"))
-	{
-		From = Arms->BoneSpaceTransforms;
-		FromP.Reset();
-		for (const UStaticMeshComponent* C : Parts) { FromP.Add(C->GetRelativeTransform()); }
-		Blend = 1.f;
-	}
+	if (Arms && Clip != TEXT("draw")) { Keep(); }
 	Now = Clip;
 	Speed = Rate;
 	T = 0.f;
@@ -443,10 +468,7 @@ void UBSRig::Stop()
 {
 	if ((Now == TEXT("inspect") || Now == TEXT("draw")) && Arms)
 	{
-		From = Arms->BoneSpaceTransforms;
-		FromP.Reset();
-		for (const UStaticMeshComponent* C : Parts) { FromP.Add(C->GetRelativeTransform()); }
-		Blend = 1.f;
+		Keep();
 		Now = NAME_None;
 	}
 }
@@ -468,9 +490,10 @@ void UBSRig::Step(float Dt)
 		{
 			Now = NAME_None;
 			C = nullptr;
+			Keep(); // the last picture of a move isn't always the pose at rest
 		}
 	}
-	Blend = FMath::Max(0.f, Blend - Dt * 14.f);
+	Blend = FMath::Max(0.f, Blend - Dt * 11.f);
 	// springs in small steps, so they feel the same at any frame rate
 	{
 		const FBSGun& G = BSGuns::List[FMath::Clamp(Item, 0, BSGuns::Num - 1)];
@@ -506,6 +529,8 @@ void UBSRig::Pose(const FClip& C, float Frame, float Mix)
 {
 	const int32 Nb = Bones.Num(), Np = Set->Parts.Num(), A = FMath::Clamp(FMath::FloorToInt32(Frame), 0, C.Frames - 1), B = FMath::Min(A + 1, C.Frames - 1);
 	const float K = FMath::Clamp(Frame - A, 0.f, 1.f);
+	const int32 A0 = FMath::Max(0, A - 1), B1 = FMath::Min(B + 1, C.Frames - 1);
+	Mix = Mix * Mix * (3.f - 2.f * Mix);
 	TArray<FTransform>& Out = Arms->BoneSpaceTransforms;
 	for (int32 I = 0; I < Nb && Map.IsValidIndex(I); ++I)
 	{
@@ -513,7 +538,7 @@ void UBSRig::Pose(const FClip& C, float Frame, float Mix)
 		{
 			continue;
 		}
-		FTransform X(FQuat(FQuat4f::Slerp(C.Rot[A * Nb + I], C.Rot[B * Nb + I], K)), FVector(FMath::Lerp(C.Pos[A * Nb + I], C.Pos[B * Nb + I], K)), FVector(C.Scale[I]));
+		FTransform X(FQuat(Curve(C.Rot[A0 * Nb + I], C.Rot[A * Nb + I], C.Rot[B * Nb + I], C.Rot[B1 * Nb + I], K)), FVector(Curve(C.Pos[A0 * Nb + I], C.Pos[A * Nb + I], C.Pos[B * Nb + I], C.Pos[B1 * Nb + I], K)), FVector(C.Scale[I]));
 		if (Mix > 0.f && From.IsValidIndex(Map[I]) && I > 0)
 		{
 			X.Blend(X, From[Map[I]], Mix);
@@ -529,8 +554,11 @@ void UBSRig::Pose(const FClip& C, float Frame, float Mix)
 	const float Rear = !Pt || Pt->Bolt <= 0.f ? 0.f : bOpen && Now.IsNone() ? 1.f : Slide > 0.f ? (Slide > 0.65f ? (1.f - Slide) / 0.35f : Slide / 0.65f) : 0.f;
 	for (int32 I = 0; I < Np && Parts.IsValidIndex(I); ++I)
 	{
-		FQuat Pq(FQuat4f::Slerp(C.PRot[A * Np + I], C.PRot[B * Np + I], K));
-		FVector Pp(FMath::Lerp(C.PPos[A * Np + I], C.PPos[B * Np + I], K));
+		// a part that comes into sight or goes out of it has been put somewhere else: nothing to join there
+		const int32 F0 = C.PVis[A0 * Np + I] == C.PVis[A * Np + I] ? A0 : A, F3 = C.PVis[B1 * Np + I] == C.PVis[B * Np + I] ? B1 : B;
+		const float Kp = C.PVis[A * Np + I] == C.PVis[B * Np + I] ? K : 0.f;
+		FQuat Pq(Curve(C.PRot[F0 * Np + I], C.PRot[A * Np + I], C.PRot[B * Np + I], C.PRot[F3 * Np + I], Kp));
+		FVector Pp(Curve(C.PPos[F0 * Np + I], C.PPos[A * Np + I], C.PPos[B * Np + I], C.PPos[F3 * Np + I], Kp));
 		Pp = Align.TransformPosition(Pp);
 		Pq = Aq * Pq;
 		if (Mix > 0.f && FromP.IsValidIndex(I)) { Pp = FMath::Lerp(Pp, FromP[I].GetLocation(), Mix); Pq = FQuat::Slerp(Pq, FromP[I].GetRotation(), Mix); }

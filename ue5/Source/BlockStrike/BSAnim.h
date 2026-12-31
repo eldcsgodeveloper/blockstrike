@@ -38,7 +38,8 @@ struct FBSLayer
 
 struct FBSLeg
 {
-	FVector At = FVector::ZeroVector, Off = FVector::ZeroVector;
+	/** Where it was put down, how far it is drawn from where the move has it, and where that was a picture ago. */
+	FVector At = FVector::ZeroVector, Off = FVector::ZeroVector, Last = FVector::ZeroVector;
 	float K = 0.f, Low = 1000.f, Was = 0.f, Lift = 0.f;
 	bool bOn = false;
 };
@@ -55,7 +56,8 @@ struct FBSAnimProxy : public FAnimInstanceProxy
 	virtual bool Evaluate(FPoseContext& Output) override;
 
 	TArray<FBSLayer, TInlineAllocator<10>> Layers;
-	FBSLayer Over, Kneel, Hurt;
+	/** Ache is the wince before this one, on its way out. */
+	FBSLayer Over, Kneel, Hurt, Ache;
 	FTransform ToWorld;
 	FRotator Bend = FRotator::ZeroRotator, Nod = FRotator::ZeroRotator, Arm = FRotator::ZeroRotator;
 	float Hips = 0.f, Dt = 0.f, Speed = 0.f, Reload = -1.f, HandK = 0.f, Floor[2] = { 0.f, 0.f }, Sink = 0.f, Daze = 0.f;
@@ -83,15 +85,15 @@ public:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
 	TArray<FBSLayer, TInlineAllocator<10>> Layers;
-	FBSLayer Over, Kneel, Hurt;
+	FBSLayer Over, Kneel, Hurt, Ache;
 	float Aim = 0.f, Hips = 0.f, Dip = 0.f, DipV = 0.f, Jolt = 0.f, Recoil = 0.f, SwingT = 9.f, HandK = 0.f, RaiseT = 1.f, Reload = -1.f, Feet = 0.f, Speed = 0.f, FallV = 0.f, Top = 0.f, AirT = 0.f, Clock = 0.f, Nudge = 0.f, Stride = 0.f, Wall = 0.f, Daze = 0.f;
 	float Floor[2] = { 0.f, 0.f };
-	FVector2f Tilt = FVector2f::ZeroVector, Gain = FVector2f::ZeroVector, JoltDir = FVector2f(-1.f, 0.f);
+	FVector2f Tilt = FVector2f::ZeroVector, Gain = FVector2f::ZeroVector, JoltDir = FVector2f(-1.f, 0.f), JoltTo = FVector2f(-1.f, 0.f);
 	FVector Was = FVector::ZeroVector;
 	/** His speed as his legs feel it: a moment behind the real one. */
 	FVector2f Pace = FVector2f::ZeroVector;
 	int32 Item = -1;
-	bool bWasGround = true, bJoltHead = false, bFast = false, bStep = false, bLimp = false, bNew = true, bGround = true, bTurning = false;
+	bool bWasGround = true, bJoltHead = false, bJolt = false, bFast = false, bStep = false, bLimp = false, bNew = true, bGround = true, bTurning = false;
 
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override { return new FBSAnimProxy(this); }

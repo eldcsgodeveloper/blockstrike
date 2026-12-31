@@ -1509,13 +1509,13 @@ namespace
 						SNew(SBox).WidthOverride(520.f)
 						[
 							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth()[SNew(SBorder).BorderImage(White()).BorderBackgroundColor_Lambda([this]() { return FSlateColor(bAll ? Ink : Sand); }).VAlign(VAlign_Center).Padding(FMargin(13.f, 0.f))[SNew(STextBlock).Font(Get(18.f, C6, 20)).ColorAndOpacity(Night).Text_Lambda([this]() { return FText::FromString(bNote ? TEXT("Feedback") : bAll ? TEXT("All") : TEXT("Team")); })]]
+							+ SHorizontalBox::Slot().AutoWidth()[SNew(SBorder).BorderImage(White()).BorderBackgroundColor_Lambda([this]() { return FSlateColor(bAll ? Ink : Sand); }).VAlign(VAlign_Center).Padding(FMargin(13.f, 0.f))[SNew(STextBlock).Font(Get(18.f, C6, 20)).ColorAndOpacity(Night).Text_Lambda([this]() { return FText::FromString(bNote ? (Owner.IsValid() && Owner->MyAbout < 6 ? UBSReports::Abouts[Owner->MyAbout] : TEXT("Feedback")) : bAll ? TEXT("All") : TEXT("Team")); })]]
 							+ SHorizontalBox::Slot().FillWidth(1.f)
 							[
 								SNew(SBox).HeightOverride(42.f)
 								[
-									SAssignNew(Text, SEditableTextBox).Style(&Field()).Font(Get(16.f, B4)).MaximumLength(bNote ? 300 : 120)
-									.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { if (Owner.IsValid() && !T.IsEmpty()) { if (bNote) { Owner->bNoted = true; Owner->ServerRate(uint8(Owner->MyStars), T.ToString().Left(300)); } else { Owner->ServerSay(T.ToString().Left(120), bAll); } } Close(); } })
+									SAssignNew(Text, SEditableTextBox).Style(&Field()).Font(Get(16.f, B4)).MaximumLength(bNote ? 500 : 120)
+									.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How) { if (How == ETextCommit::OnEnter) { if (Owner.IsValid() && !T.IsEmpty()) { if (bNote) { Owner->bNoted = true; Owner->ServerRate(uint8(Owner->MyStars), Owner->MyAbout, T.ToString().Left(500)); } else { Owner->ServerSay(T.ToString().Left(120), bAll); } } Close(); } })
 									.OnKeyDownHandler_Lambda([this](const FGeometry&, const FKeyEvent& E) { if (E.GetKey() == EKeys::Escape) { Close(); return FReply::Handled(); } if (E.GetKey() == EKeys::Tab) { bAll = bOnlyAll || !bAll; return FReply::Handled(); } return FReply::Unhandled(); })
 								]
 							]
@@ -2742,6 +2742,19 @@ void SBSMenu::Report(const FBSReport& R)
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Copy"), [Q]() { FPlatformApplicationMisc::ClipboardCopy(*Q->Words()); }, Tape.IsEmpty(), 90.f, 42.f)]
 						]
 						+ SVerticalBox::Slot().FillHeight(1.f)[SNew(SBSDraw).Do(Side)]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)
+						[
+							SNew(SBox).HeightOverride(42.f)
+							[
+								SNew(SEditableTextBox).Style(&Field()).Font(Get(16.f, B4)).HintText(FText::FromString(TEXT("Feedback"))).MaximumLength(500)
+								.OnTextCommitted_Lambda([this, Old = R](const FText& T, ETextCommit::Type How)
+								{
+									UBSReports* X = UBSReports::Get(Owner.Get());
+									const UBSProfile* Me = UBSProfile::Get(Owner.Get());
+									if (How == ETextCommit::OnEnter && X && Me && !T.IsEmpty()) { X->RateOld(Me->Name, Old, T.ToString()); Shut(); }
+								})
+							]
+						]
 					]
 				]
 			]

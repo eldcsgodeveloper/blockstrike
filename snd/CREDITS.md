@@ -8,3 +8,5 @@
 `brk.ogg` (glass, lamps, wood, doors, pots and boxes breaking): built from the same packs by `dev/sound/brk.py`.
 
 `wx.ogg` (rain and thunder): built from the same packs by `dev/sound/wx.py`.
+
+Scarline 1.18.0 (`ue5/tools/realsound.py`): steps, body, grenades, bomb, breaking things, case, wind and round ends built only from the recordings listed above.

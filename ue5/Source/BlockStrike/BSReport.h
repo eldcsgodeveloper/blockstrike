@@ -33,6 +33,18 @@ struct FBSReport
 	bool Unpack(const TArray<uint32>& P);
 };
 
+/** What somebody thought of a match or a mission: kept apart from the reports, and carried to the PC the game is made on. */
+struct FBSNote
+{
+	int64 At = 0;
+	FString Who, Version, Map, Kind, About, Text;
+	int32 Stars = 0;
+	/** Already handed over. */
+	bool bGiven = false;
+	FString Json() const;
+	bool Read(const FString& Line);
+};
+
 /** How the game runs on this PC, sent to the host after every round. */
 USTRUCT()
 struct FBSHow
@@ -59,7 +71,17 @@ public:
 	virtual void Deinitialize() override;
 	void Keep(const FBSReport& R);
 	/** Somebody has said how the last match was. */
-	void Rate(const FString& Name, int32 Stars, const FString& Text);
+	void Rate(const FString& Name, int32 Stars, const FString& About, const FString& Text, const FString& Map, const FString& Kind);
+	/** The same later, from the list of matches. */
+	void RateOld(const FString& Name, const FBSReport& R, const FString& Text);
+	/** What has been said on this PC and not handed over yet, one a line, at most 7000 letters. */
+	FString Unsent();
+	/** What was said on somebody else's PC. */
+	void TakeNotes(const FString& Lines);
+	/** The game is made on this PC: feedback comes together here. */
+	static bool IsHome();
+	/** What a note can be about. */
+	static const TCHAR* Abouts[6];
 	/** Every match of the last twelve hours, in words. */
 	FString Lately() const;
 	/** The report of a match that ended about then on this map, or null. */
@@ -82,6 +104,9 @@ public:
 
 private:
 	TArray<FBSReport> All;
+	TArray<FBSNote> Said;
+	void Put(const FBSNote& N);
+	void SaveNotes() const;
 	static FString Dir();
 	static void Write(const FBSReport& R);
 	static FString Flag();
